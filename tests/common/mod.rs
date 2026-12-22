@@ -104,6 +104,16 @@ impl FailingExecutor {
         }
     }
 
+    /// Fails on call `on_call` with `error`; answers every other call like `inner`.
+    pub fn with_inner(on_call: usize, error: NodeError, inner: CountingExecutor) -> Self {
+        Self {
+            calls: Arc::new(AtomicUsize::new(0)),
+            on_call: Some(on_call),
+            error,
+            inner,
+        }
+    }
+
     /// Calls made so far.
     pub fn calls(&self) -> usize {
         self.calls.load(Ordering::SeqCst)

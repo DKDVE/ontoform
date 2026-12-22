@@ -9,6 +9,7 @@ mod extract;
 mod overrides;
 mod prompt;
 mod questions;
+mod report;
 mod run;
 mod score;
 mod stats;
@@ -31,6 +32,7 @@ pub use prompt::{
     MAX_TOKENS, NODE_ID, PREAMBLE, TIMEOUT_MS,
 };
 pub use questions::{load_questions, GoldQuery, Quadrant, Question, QUESTIONS_PATH};
+pub use report::render_report;
 pub use run::{
     run_arm, ArmResult, ExecutorFactory, QuestionResult, RecordCutOff, ReplayOnly, RunConfig,
     RunToml, Slot, DAG_AGENT_CUT_OFF_PREFIX, DEFAULT_RUNS, RIG_LENGTH_NO_ANSWER, RUN_TOML,

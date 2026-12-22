@@ -818,3 +818,100 @@ async fn wall_clock_net_stops_the_run() {
     }
     assert_eq!(error.exit_code(), 1);
 }
+
+/// AC8: the report has every required field, with one reply of each outcome.
+#[tokio::test]
+async fn report_has_required_fields() {
+    use ontoform::bench::{
+        load_overrides, load_questions, render_report, scoring_queries, InvalidReason,
+        NoAnswerReason, Outcome,
+    };
+    let acme = acme_dir();
+    let questions = load_questions(&acme).unwrap();
+    let overrides = load_overrides(&acme, &questions).unwrap();
+    let fence = |sql: &str| format!("```sql\n{sql}\n```");
+    let mut replies = std::collections::HashMap::new();
+    let plan = [
+        fence(&scoring_queries(&questions[0], &overrides)[0].sql),
+        fence("SELECT 1"),
+        fence("SELECT * FROM no_such_table"),
+        fence("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c"),
+        fence("DELETE FROM claim"),
+        "I do not know.".to_owned(),
+    ];
+    for (q, reply) in questions.iter().zip(plan) {
+        replies.insert(q.prompt.clone(), reply);
+    }
+    // Question 7 (call 7 with one run) is cut off.
+    let inner = common::CountingExecutor::new(replies, "I do not know.");
+    let executor = common::FailingExecutor::with_inner(
+        7,
+        NodeError::BudgetExhausted("reply was cut off at 2048 tokens".into()),
+        inner,
+    );
+    let temp = common::copy_bench();
+    let mut config = record_config(temp.path(), Some(1));
+    config.query_instruction_limit = Some(10_000);
+    let result = run_with(&config, &executor).await.unwrap();
+    let outcomes: Vec<Outcome> = result
+        .questions
+        .iter()
+        .take(7)
+        .map(|q| q.outcomes[0])
+        .collect();
+    assert_eq!(
+        outcomes,
+        [
+            Outcome::Correct,
+            Outcome::Wrong,
+            Outcome::Invalid(InvalidReason::Error),
+            Outcome::Invalid(InvalidReason::OverLimit),
+            Outcome::Invalid(InvalidReason::Write),
+            Outcome::NoAnswer(NoAnswerReason::NoSql),
+            Outcome::NoAnswer(NoAnswerReason::CutOff),
+        ]
+    );
+
+    let report = render_report(&result);
+    let required = [
+        "| Set | Questions | Replies | correct | wrong | invalid | no_answer |",
+        "| Overall | 44 | 44 | 1 | 1 | 3 | 39 | 1 | 38 |",
+        "| LQLS |",
+        "| HQLS |",
+        "| LQHS |",
+        "| HQHS |",
+        "Accuracy",
+        "Mean accuracy (95% CI)",
+        "seed 20261222, 10000 resamples",
+        "## Overridden questions",
+        "IQ_6da3f7fcefcdd7453548c0956632a211",
+        "IQ_b4236934056faa683bbcded57fb3c8e7",
+        "## CSV files not loaded",
+        "`Underwriting_Assessment.csv`",
+        "Agreement_Party_Role.Effective_Date",
+        "Model name as requested; the provider-reported name is not available in dag-agent 0.1.1",
+        &format!("- Model: `{MODEL}`"),
+        "- Temperature: not set (provider default; dag-agent 0.1.1 sends none)",
+        "- Recorded: 20",
+        "- Runs per question: 1",
+        "- Cache directory: `bench/cache/schema`",
+        "SQLite instruction limit 10000",
+        "- SQLite version: ",
+        &format!("- `{}`, run 01", questions[3].id),
+    ];
+    for field in required {
+        assert!(report.contains(field), "report lacks {field:?}:\n{report}");
+    }
+    for stem in UNCOVERED {
+        assert!(report.contains(&format!("`{stem}.csv`")));
+    }
+    // The recorded date comes from the cache, never the replay clock: a replay prints the
+    // same bytes.
+    let mut replay_config = config.clone();
+    replay_config.record = false;
+    assert_eq!(
+        render_report(&replay(&replay_config).await.unwrap()),
+        report
+    );
+    assert!(!report.contains(&temp.path().to_string_lossy().into_owned()));
+}
