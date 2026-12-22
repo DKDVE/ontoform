@@ -36,11 +36,11 @@ settle are in [BACKLOG.md](BACKLOG.md).
 
 | # | Item | Spec | Status |
 |---|---|---|---|
-| 00 | ACME harness and schema-only baseline | — | Not started |
-| 01 | Ontology model (TOML) and `check` | — | Not started |
-| 02 | `extract` via dag-agent | — | Not started |
-| 03 | `eval`: baseline, generated and reference ontologies | — | Not started |
-| 04 | `serve` over MCP | — | Not started |
-| 05 | `export` to RDF/OWL (Turtle) | — | Not started |
-| 06 | `diff` and a GitHub Action | — | Not started |
-| 07 | Publish 0.1 | — | Not started |
+| 00 | ACME harness and schema-only baseline | [00-acme-harness.md](00-acme-harness.md) | In review |
+| 01 | Ontology model (TOML) and `check` | [01-ontology-model-check.md](01-ontology-model-check.md) | In review |
+| 02 | `extract` via dag-agent | [02-extract.md](02-extract.md) | In review |
+| 03 | `eval`: baseline, generated and reference ontologies | [03-eval.md](03-eval.md) | In review |
+| 04 | `serve` over MCP | [04-serve-mcp.md](04-serve-mcp.md) | In review |
+| 05 | `export` to RDF/OWL (Turtle) | [05-export-turtle.md](05-export-turtle.md) | In review |
+| 06 | `diff` and a GitHub Action | [06-diff-github-action.md](06-diff-github-action.md) | In review |
+| 07 | Publish 0.1 | [07-publish-0-1.md](07-publish-0-1.md) | In review |
