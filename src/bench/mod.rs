@@ -7,6 +7,7 @@ mod db;
 mod error;
 mod extract;
 mod overrides;
+mod prompt;
 mod questions;
 mod score;
 mod stats;
@@ -23,6 +24,10 @@ pub use extract::{
 pub use overrides::{
     gold_results, load_overrides, scoring_queries, GoldResult, Override, ScoringQuery,
     OVERRIDES_PATH,
+};
+pub use prompt::{
+    check_model, context_bytes, node_inputs, node_spec, run_context, Arm, DEFAULT_CONTEXT_LIMIT,
+    MAX_TOKENS, NODE_ID, PREAMBLE, TIMEOUT_MS,
 };
 pub use questions::{load_questions, GoldQuery, Quadrant, Question, QUESTIONS_PATH};
 pub use score::{is_ordered, results_equal, score, values_equal, RELATIVE_TOLERANCE};
