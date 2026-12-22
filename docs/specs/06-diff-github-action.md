@@ -80,12 +80,20 @@ Further decisions for this item (2026-12-22, fourth round):
 - **06.16 — Action inputs.** Kebab-case: `version`, `ontology` (path), `base-ref`,
   `deny-warnings` (default `false`) and `comment` (default `true`).
 
+Further decision for this item (2026-12-22, fifth round):
+
+- **06.17 — DDL input.** The Action has a sixth input, `ddl`, the path of the DDL that `check`
+  validates against.
+- **06.18 — Input defaults.** `ontology` defaults to `ontology.toml`. `base-ref` defaults to the
+  pull request's base branch and is required outside a pull request; if it is missing there, the
+  Action fails with a message saying so. `ddl` is required and has no default.
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |
 |---|---|---|
 | Reproducible | + | `diff` is a pure function of two files, with stable ordering; no LLM. The Action installs one pinned ontoform version (AC6), so the same pull request gives the same result over time. |
-| Lightweight | − | Reuses item 01's parser; no new runtime dependency for `diff`. But the Action builds ontoform from source with `cargo install` on every run (06.8), which costs CI minutes. Containment: item 07 adds a prebuilt-binary download (Decision 07.7); whether the install also uses `--no-default-features`, since the Action needs only `check` and `diff`, is Open question 3 (plan stage). |
+| Lightweight | − | Reuses item 01's parser; no new runtime dependency for `diff`. But the Action builds ontoform from source with `cargo install` on every run (06.8), which costs CI minutes. Containment: item 07 adds a prebuilt-binary download (Decision 07.7); whether the install also uses `--no-default-features`, since the Action needs only `check` and `diff`, is Open question 2 (plan stage). |
 | Honest numbers | 0 | Produces no numbers; the Action does not run `eval`. |
 
 ## Non-goals
@@ -137,14 +145,17 @@ Further decisions for this item (2026-12-22, fourth round):
   the JSON output validates against a committed JSON Schema file, one object per change.
   (checked by: `tests/diff.rs::outputs_are_deterministic_and_json_schema`)
 - [ ] AC6 — `action.yml` at the repository root is a composite action whose inputs are exactly
-  `version`, `ontology`, `base-ref`, `deny-warnings` (default `false`) and `comment` (default
-  `true`), plus any input Open question 1 adds (06.16); `deny-warnings: true` passes
+  `version`, `ontology`, `ddl`, `base-ref`, `deny-warnings` (default `false`) and `comment`
+  (default `true`) (06.16, 06.17); `ontology` defaults to `ontology.toml`, `base-ref` to the pull
+  request's base branch, and `ddl` is required with no default (06.18). Outside a pull request, a
+  missing `base-ref` fails the Action with a message saying `base-ref` is required. `check` runs
+  with the `ddl` path; `deny-warnings: true` passes
   `--deny-warnings` to `check`, and `comment: false` posts no comment. It fetches the version of the ontology
   at `base-ref`, runs `check` and `diff --format json`, treats `diff` exit code 1 as
   success and exit code 2 as failure, showing `diff`'s error message in the failed run, and
   installs one pinned ontoform version with `cargo install --locked ontoform --version
   <version>` (06.8), except in the repository's own CI, which installs from the checked-out
-  source by a mechanism the plan names (Open question 4); `<version>` is the `version` input,
+  source by a mechanism the plan names (Open question 3); `<version>` is the `version` input,
   defaulting to the version matching the Action's own release tag (06.10); at a ref that is not
   a release tag and with no `version` given, the Action fails with a message saying that
   `version` is required (06.11). Every `uses:` in it that refers to an action outside this
@@ -178,9 +189,8 @@ Further decisions for this item (2026-12-22, fourth round):
   want to remove it.
 - **A full build on every run.** `cargo install` compiles ontoform and its dependencies each time
   the Action runs, until item 07 adds the prebuilt download (see the Lightweight row).
-- **`check` needs the DDL, and no input names it.** `check` validates against the DDL (item 01,
-  Decision X2) and refuses to run without one (item 01 AC3), but 06.16's inputs have no DDL path
-  (Open question 1).
+- **`check` needs the DDL.** `check` validates against the DDL (item 01, Decision X2) and refuses
+  to run without one (item 01 AC3), so the Action passes it the `ddl` input (06.17).
 - **Missed renames.** A rename without `renamed_from` (06.2) shows as a removal and an addition;
   reviewers then miss that references were meant to follow.
 - **Comment spam.** An Action that posts a new comment on every push floods the pull request; it
@@ -190,20 +200,16 @@ Further decisions for this item (2026-12-22, fourth round):
 
 ## Open questions
 
-1. How the Action gives `check` the DDL, which it requires (item 01 AC3) but which none of 06.16's
-   inputs names (a sixth input such as `ddl`, or another way); and whether `ontology` and
-   `base-ref` are required or have defaults (for example `ontology.toml` and the pull request's
-   base branch). AC6 follows the answer.
-2. (plan stage) How the Action fetches the base version of the ontology at `base-ref` (for example
+1. (plan stage) How the Action fetches the base version of the ontology at `base-ref` (for example
    `git show`).
-3. (plan stage) Whether the Action installs with `--no-default-features`, since it needs only
+2. (plan stage) Whether the Action installs with `--no-default-features`, since it needs only
    `check` and `diff` (see the Lightweight row), and whether it caches the build.
-4. (plan stage) How the repository's own CI makes the Action use ontoform built from the
+3. (plan stage) How the repository's own CI makes the Action use ontoform built from the
    checked-out source (06.8): an input such as `path`, or skipping the install when `ontoform` is
    already on `PATH`; and how the `version` default is derived from the Action's ref (06.10).
-5. (plan stage) How the comment's Markdown is produced from the JSON output (06.6), or whether
+4. (plan stage) How the comment's Markdown is produced from the JSON output (06.6), or whether
    the Action also calls `--format markdown`.
-6. (plan stage) Whether `tests/action.rs` needs a YAML parser as a dev-dependency.
+5. (plan stage) Whether `tests/action.rs` needs a YAML parser as a dev-dependency.
 
 ## How
 
