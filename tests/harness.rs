@@ -100,3 +100,38 @@ fn ddl_parses_and_uncovered_csvs_are_reported() {
         assert_eq!(*rows, data_rows, "row count of {table}");
     }
 }
+
+/// AC1: 44 questions, each in one quadrant, 13/11/10/10; one question has two gold queries.
+#[test]
+fn reads_44_questions_with_quadrants() {
+    use ontoform::bench::{load_questions, Quadrant};
+    let questions = load_questions(&acme_dir()).unwrap();
+    assert_eq!(questions.len(), 44);
+    let count = |q: Quadrant| questions.iter().filter(|x| x.quadrant == q).count();
+    assert_eq!(count(Quadrant::Lqls), 13);
+    assert_eq!(count(Quadrant::Hqls), 11);
+    assert_eq!(count(Quadrant::Lqhs), 10);
+    assert_eq!(count(Quadrant::Hqhs), 10);
+    assert_eq!(questions.iter().filter(|q| q.gold.len() == 2).count(), 1);
+    assert_eq!(questions.iter().map(|q| q.gold.len()).sum::<usize>(), 45);
+
+    // Gold queries of one question with different quadrant prefixes fail.
+    let temp = common::copy_bench();
+    let path = temp
+        .path()
+        .join("acme")
+        .join(ontoform::bench::QUESTIONS_PATH);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let two = questions.iter().find(|q| q.gold.len() == 2).unwrap();
+    let title = format!("\"{}\"", two.gold[1].title);
+    let prefix = two.quadrant.as_str();
+    let other = if prefix == "LQLS" { "HQHS" } else { "LQLS" };
+    let changed = text.replacen(&title, &title.replacen(prefix, other, 1), 1);
+    assert_ne!(changed, text);
+    std::fs::write(&path, changed).unwrap();
+    let error = load_questions(&temp.path().join("acme")).unwrap_err();
+    assert!(
+        error.to_string().contains("different quadrant prefixes"),
+        "{error}"
+    );
+}
