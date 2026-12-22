@@ -70,8 +70,9 @@ pub enum Outcome {
 /// In order: a reply starting with [`CUT_OFF_MARKER`] is [`NoAnswerReason::CutOff`]; the first
 /// fenced block tagged `sql` or `sqlite` (ASCII case ignored), else the first untagged fenced
 /// block, is the SQL, run as written so a fenced write or broken query scores `invalid` (00.11,
-/// AC14), and an empty block is [`NoAnswerReason::NoSql`]; a block with any other tag is not SQL; a reply with no fenced block is the SQL
-/// if it parses as exactly one read-only query (P3), otherwise [`NoAnswerReason::NoSql`].
+/// AC14), and an empty block is [`NoAnswerReason::NoSql`]; a block with any other tag is not
+/// SQL; a reply with no fenced block is the SQL if it parses as exactly one read-only query
+/// (P3), otherwise [`NoAnswerReason::NoSql`].
 ///
 /// # Errors
 ///

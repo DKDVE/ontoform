@@ -619,14 +619,11 @@ async fn one_cache_file_per_run() {
     assert!(!all.contains("temperature"));
     assert!(!all.contains("run-0") && !all.contains("run 1") && !all.contains("run 5"));
 
-    // After the person's live recording (step 13), the committed caches too.
-    let committed = bench_dir().join("cache/schema");
-    if committed.join("run.toml").is_file() {
-        check_cache_files(&committed, &questions, 5);
-    }
+    // The committed baseline (recorded 2026-12-22, five runs).
+    check_cache_files(&bench_dir().join("cache/schema"), &questions, 5);
 }
 
-/// AC10: a replay of the committed caches calls nothing; with the fixtures until step 13.
+/// AC10: a replay of the fixture caches and of the committed caches calls nothing.
 #[tokio::test]
 async fn no_call_bypasses_cache() {
     let temp = common::copy_bench();
@@ -638,14 +635,11 @@ async fn no_call_bypasses_cache() {
     assert_eq!(failing.calls(), 0);
     assert_eq!(result.questions.len(), 44);
 
-    let committed = bench_dir();
-    if committed.join("cache/schema/run.toml").is_file() {
-        let failing = common::FailingExecutor::always(NodeError::ProviderError("no".into()));
-        run_with(&RunConfig::new(Arm::Schema, &committed), &failing)
-            .await
-            .unwrap();
-        assert_eq!(failing.calls(), 0);
-    }
+    let failing = common::FailingExecutor::always(NodeError::ProviderError("no".into()));
+    run_with(&RunConfig::new(Arm::Schema, bench_dir()), &failing)
+        .await
+        .unwrap();
+    assert_eq!(failing.calls(), 0);
 }
 
 /// Writes the fixture caches from a mock. Run by hand when the prompt, the SQLite version or
@@ -1116,7 +1110,7 @@ fn dir_size(dir: &Path) -> u64 {
         .sum()
 }
 
-/// AC11: `bench/cache/` stays within 10 MB (empty until the live recording of step 13).
+/// AC11: `bench/cache/` stays within 10 MB.
 #[test]
 fn cache_within_size_limit() {
     assert!(dir_size(&bench_dir().join("cache")) <= 10_000_000);
