@@ -1,0 +1,142 @@
+# Backlog
+
+These are the inputs for the specs: the goal of each item and the questions its spec must settle.
+They are starting points, not decisions. There is no code yet, so claims about the code do not
+exist; claims about dag-agent, rmcp or the benchmark must be checked against the published crate
+or repository before a spec relies on them.
+
+The project goals: **reproducible, lightweight, honest numbers.**
+
+- **Reproducible:** every LLM call goes through dag-agent's `ResponseCache`, and a committed
+  cache file replays a run with no API key and no network.
+- **Lightweight:** one binary, few dependencies, heavy pieces behind Cargo features.
+- **Honest numbers:** every benchmark number names its model, date, run count and cache file,
+  and results are reported whether or not they favour ontoform.
+
+The benchmark is ACME Insurance from
+[datadotworld/cwd-benchmark-data](https://github.com/datadotworld/cwd-benchmark-data)
+(Apache-2.0). On 2026-12-22 its `ACME_Insurance/` folder held a Postgres DDL
+(`DDL/ACME_small.ddl`), CSV data and an R2RML mapping (`data/`), the hand-built reference
+ontology (`ontology/insurance.ttl`) and the questions (`investigation/acme-benchmark.ttl`).
+
+---
+
+## 00 — ACME harness and schema-only baseline
+
+**Goal:** a reproducible harness that loads the ACME data, asks an agent every benchmark
+question with the database schema only, and scores its answers, so later items have a baseline
+to beat.
+
+To settle in the spec:
+- How the data is obtained: vendored at a pinned commit, a git submodule, or downloaded and
+  checked by hash. What the Apache-2.0 licence requires (NOTICE, attribution) in each case.
+- Which database runs the queries (SQLite, DuckDB, Postgres in a container), and how the
+  Postgres DDL and CSVs load into it without changing their meaning.
+- How the questions and expected answers are read from `acme-benchmark.ttl`, how many there
+  are, and how they split by question and schema complexity.
+- What counts as a correct answer: exact result-set match, order-insensitive match, numeric
+  tolerance. Who decides when the benchmark's own answer looks wrong.
+- Which model(s), how many runs per question, and how variance across runs is reported.
+- Where the replay cache and the recorded results live in the repository, and their size.
+- Whether the agent writes SQL only, or SPARQL too (the reference ontology comes with R2RML).
+
+## 01 — Ontology model (TOML) and `check`
+
+**Goal:** a TOML format for concepts, relationships, metrics and rules that reads well in a
+pull request, and `ontoform check`, which validates it deterministically and never calls an LLM.
+
+To settle in the spec:
+- The shape of the file: one file or many, keys and ordering, how a concept maps to tables and
+  columns, how a metric is defined (SQL expression, aggregation, filters), how a rule is written.
+- What `check` validates: unique and resolvable names, references to tables and columns that
+  exist in the schema, relationship cardinality, metric expressions that parse, rules that
+  reference known concepts.
+- Where the schema comes from for `check`: a DDL file, a live connection, or a snapshot file.
+- Diagnostic format (human and machine-readable), exit codes, and whether warnings can fail CI.
+- Whether `check` also normalises formatting (a `fmt` mode), so diffs stay small.
+- Versioning of the format itself, and how an older file is handled.
+
+## 02 — `extract` via dag-agent
+
+**Goal:** `ontoform extract` drafts an ontology file from a schema and docs with a dag-agent
+pipeline, every LLM call recorded in a `ResponseCache` so a draft can be replayed byte for byte.
+
+To settle in the spec:
+- The pipeline's nodes (for example: concepts, relationships, metrics, rules, then a merge) and
+  what each node sees as input.
+- Which inputs count as "docs": README files, column comments, a glossary, free text.
+- How the output is made valid TOML that passes `check`, and what happens when it does not
+  (repair loop, partial output, failure). Every repair attempt also goes through the cache.
+- Whether `extract` can update an existing ontology without discarding human edits.
+- How the ACME reference ontology is kept out of the inputs, so item 03 does not measure leakage.
+- Which dag-agent 0.1 public API it uses, and what it must do if that API is missing something.
+
+## 03 — `eval`: baseline, generated and reference ontologies
+
+**Goal:** `ontoform eval` runs the ACME harness three ways — schema only, the generated
+ontology from 02, and the benchmark's hand-built reference ontology — and reports accuracy side
+by side with model, date, run count and cache file.
+
+To settle in the spec:
+- How the reference ontology (`insurance.ttl`, OWL) is given to the agent on equal terms with
+  the generated one: converted to ontoform TOML, or both served as Turtle, or both over MCP (04).
+- How the ontology reaches the agent in each arm: in the prompt, through MCP tools, or both; and
+  that every arm gets the same model, prompt template and budget otherwise.
+- The report format (table in the README, JSON for CI) and what is committed.
+- Which differences count as real: confidence intervals or a stated minimum number of runs.
+- What is reported per complexity quadrant, and how failures (no answer, invalid SQL) are counted.
+
+## 04 — `serve` over MCP
+
+**Goal:** `ontoform serve` exposes an ontology to agents over MCP using rmcp, so an agent can
+look up concepts, relationships, metrics and rules instead of reading the whole file.
+
+To settle in the spec:
+- The tools and resources it exposes (for example: search concepts, get a concept, list metrics
+  with their SQL, explain a relationship) and their input and output schemas.
+- Transport: stdio, HTTP, or both, and which is the default.
+- Whether it serves the ontology only or also runs queries against the database.
+- Whether it reloads the file when it changes, and what happens if the new file fails `check`.
+- Which rmcp version, and whether the server sits behind a Cargo feature.
+
+## 05 — `export` to RDF/OWL (Turtle)
+
+**Goal:** `ontoform export` writes the ontology as RDF/OWL in Turtle, so it can be used by
+existing semantic tooling and compared with the ACME reference ontology.
+
+To settle in the spec:
+- The mapping from TOML to OWL: classes, object and datatype properties, how metrics and rules
+  (which OWL has no direct construct for) are represented, and the base IRI.
+- Whether it also writes R2RML mappings from concepts to tables.
+- Deterministic output: stable ordering and blank-node naming, so the same TOML gives the same
+  bytes.
+- Whether to depend on an RDF crate or write Turtle directly, and how the output is validated
+  (parse it back, or check it with an external tool in CI).
+- Whether import from Turtle (the reverse direction) is in scope or a later item.
+
+## 06 — `diff` and a GitHub Action
+
+**Goal:** `ontoform diff` shows what changed between two versions of an ontology in business
+terms (concept added, metric definition changed), and a GitHub Action runs `check` and posts that
+diff on pull requests.
+
+To settle in the spec:
+- What `diff` compares: two files, two git revisions, or both; and its output formats
+  (text, Markdown for a PR comment, JSON).
+- How renames are told apart from a removal plus an addition.
+- What the Action does: `check` only, `check` plus `diff` comment, and whether it can run
+  `eval` from a committed cache. Permissions it needs and how it installs the binary.
+- Where the Action lives (this repository or its own), and how it is versioned.
+
+## 07 — Publish 0.1
+
+**Goal:** `cargo install ontoform` works, and the README shows the ACME results with model,
+date, run count and cache file.
+
+To settle in the spec:
+- Crate metadata, licence, MSRV, and which Cargo features are on by default.
+- Whether the library API is public or the crate is binary-only for 0.1.
+- Release binary size target and how it is measured.
+- What the README states about results, and what it says the numbers do not show.
+- Attribution for the ACME benchmark data in the published crate, and whether any of it ships
+  in the crate at all.
