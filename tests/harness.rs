@@ -430,3 +430,33 @@ fn two_gold_and_column_rules() {
     assert!(!score(&more, gold));
     assert!(!score(&fewer, gold));
 }
+
+/// AC14: a write scores invalid and leaves every gold result unchanged.
+#[test]
+fn model_sql_cannot_write() {
+    use ontoform::bench::{
+        gold_results, judge_reply, load_overrides, load_questions, Database, InvalidReason,
+        Outcome, QueryLimits,
+    };
+    let acme = acme_dir();
+    let questions = load_questions(&acme).unwrap();
+    let overrides = load_overrides(&acme, &questions).unwrap();
+    let db = Database::load(&acme).unwrap();
+    let limits = QueryLimits::default();
+    let before = gold_results(&db, &questions, &overrides, &limits).unwrap();
+    for reply in [
+        "```sql\nDELETE FROM claim\n```",
+        "```sql\nCREATE TEMP TABLE claim AS SELECT * FROM main.claim LIMIT 0\n```",
+    ] {
+        let outcome = judge_reply(reply, &db, &before[0], &limits).unwrap();
+        assert!(
+            matches!(
+                outcome,
+                Outcome::Invalid(InvalidReason::Write | InvalidReason::Error)
+            ),
+            "{reply}: {outcome:?}"
+        );
+    }
+    let after = gold_results(&db, &questions, &overrides, &limits).unwrap();
+    assert_eq!(before, after);
+}

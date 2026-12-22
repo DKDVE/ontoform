@@ -5,6 +5,7 @@
 mod data;
 mod db;
 mod error;
+mod extract;
 mod overrides;
 mod questions;
 mod score;
@@ -15,6 +16,9 @@ pub use db::{
     DDL_PATH, PROGRESS_STEP,
 };
 pub use error::{BenchError, ChecksumProblem};
+pub use extract::{
+    extract_sql, judge_reply, InvalidReason, NoAnswerReason, Outcome, CUT_OFF_MARKER,
+};
 pub use overrides::{
     gold_results, load_overrides, scoring_queries, GoldResult, Override, ScoringQuery,
     OVERRIDES_PATH,

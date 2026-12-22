@@ -156,6 +156,11 @@ impl Database {
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .map_err(|e| BenchError::Sqlite(e.to_string()))?;
+        // As when loading: the DDL's foreign keys name tables it does not define, and the
+        // bundled SQLite turns them on by default, which makes a DELETE fail to prepare
+        // instead of being refused as a write.
+        conn.execute_batch("PRAGMA foreign_keys = OFF;")
+            .map_err(|e| BenchError::Sqlite(e.to_string()))?;
         Ok(QueryConnection { conn })
     }
 
