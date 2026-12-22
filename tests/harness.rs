@@ -19,9 +19,10 @@ fn acme_dir() -> PathBuf {
     bench_dir().join("acme")
 }
 
-/// AC3: every vendored file matches its checksum; a changed, missing or extra file is named.
-#[test]
-fn vendored_data_matches_checksums() {
+/// AC3: every vendored file matches its checksum; a changed, missing or extra file is named,
+/// and the library and the binary refuse the run before any call.
+#[tokio::test]
+async fn vendored_data_matches_checksums() {
     let acme = acme_dir();
     verify_checksums(&acme).expect("committed data matches SHA256SUMS");
     assert!(acme.join("LICENSE").is_file());
@@ -53,6 +54,33 @@ fn vendored_data_matches_checksums() {
         assert_eq!(error.exit_code(), 2);
         assert!(error.to_string().contains(file));
     }
+
+    // The library and the binary refuse the run before any call.
+    let temp = common::copy_bench();
+    std::fs::write(temp.path().join("acme/data/Claim.csv"), "changed\n").unwrap();
+    let counting = common::CountingExecutor::new(Default::default(), "x");
+    let error = run_with(&record_config(temp.path(), Some(1)), &counting)
+        .await
+        .unwrap_err();
+    assert_eq!(error.exit_code(), 2);
+    assert!(error.to_string().contains("data/Claim.csv"));
+    assert_eq!(counting.calls(), 0);
+
+    let bench = temp.path().to_str().unwrap();
+    let out = ontoform(&[
+        "eval",
+        "--arm",
+        "schema",
+        "--record",
+        "--model",
+        MODEL,
+        "--bench-dir",
+        bench,
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("data/Claim.csv"));
+    assert!(out.stdout.is_empty());
+    assert!(!temp.path().join("cache").exists());
 }
 
 /// The 16 CSV files with no DDL table (AC4).
@@ -914,4 +942,108 @@ async fn report_has_required_fields() {
         report
     );
     assert!(!report.contains(&temp.path().to_string_lossy().into_owned()));
+}
+
+/// Runs the binary with no API key in the environment.
+fn ontoform(args: &[&str]) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_ontoform"))
+        .args(args)
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("DAG_AGENT_BASE_URL")
+        .output()
+        .unwrap()
+}
+
+/// AC9: aliases are refused before any call; an exact version is accepted.
+#[tokio::test]
+async fn refuses_alias_model() {
+    for model in ["openai:auto", "openai:latest", "openai:x-latest"] {
+        let temp = common::copy_bench();
+        let mut config = record_config(temp.path(), Some(1));
+        config.model = Some(model.to_owned());
+        let counting = common::CountingExecutor::new(Default::default(), "x");
+        let error = run_with(&config, &counting).await.unwrap_err();
+        assert!(matches!(error, BenchError::AliasModel { .. }), "{error}");
+        assert_eq!(error.exit_code(), 2);
+        assert_eq!(counting.calls(), 0);
+
+        let bench = temp.path().to_str().unwrap();
+        let out = ontoform(&[
+            "eval",
+            "--arm",
+            "schema",
+            "--record",
+            "--model",
+            model,
+            "--bench-dir",
+            bench,
+        ]);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&out.stderr).contains(model));
+        assert!(!temp.path().join("cache").exists());
+    }
+    let temp = common::copy_bench();
+    let counting = common::CountingExecutor::new(Default::default(), "x");
+    run_with(&record_config(temp.path(), Some(1)), &counting)
+        .await
+        .unwrap();
+    assert_eq!(counting.calls(), 44);
+}
+
+/// AC12: a context over the limit fails naming the arm, before any call; the limit is
+/// configurable.
+#[tokio::test]
+async fn oversized_context_fails() {
+    // The default limit admits the schema arm.
+    let temp = common::copy_bench();
+    let counting = common::CountingExecutor::new(Default::default(), "x");
+    let config = record_config(temp.path(), Some(1));
+    assert_eq!(config.context_limit, 65_536);
+    run_with(&config, &counting).await.unwrap();
+
+    let temp = common::copy_bench();
+    let mut config = record_config(temp.path(), Some(1));
+    config.context_limit = 1_000;
+    let counting = common::CountingExecutor::new(Default::default(), "x");
+    let error = run_with(&config, &counting).await.unwrap_err();
+    assert!(
+        matches!(&error, BenchError::ContextTooLarge { arm, limit: 1_000, .. } if arm == "schema"),
+        "{error}"
+    );
+    assert_eq!(error.exit_code(), 2);
+    assert_eq!(counting.calls(), 0);
+
+    let bench = temp.path().to_str().unwrap();
+    let out = ontoform(&[
+        "eval",
+        "--arm",
+        "schema",
+        "--record",
+        "--model",
+        MODEL,
+        "--context-limit",
+        "1000",
+        "--bench-dir",
+        bench,
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("arm `schema`"));
+}
+
+/// The binary replays the fixtures offline and prints the report.
+#[test]
+fn binary_replays_fixtures_offline() {
+    let temp = common::copy_bench();
+    common::copy_fixture_cache(temp.path());
+    let bench = temp.path().to_str().unwrap();
+    let first = ontoform(&["eval", "--arm", "schema", "--bench-dir", bench]);
+    assert_eq!(
+        first.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let second = ontoform(&["eval", "--arm", "schema", "--bench-dir", bench]);
+    assert_eq!(first.stdout, second.stdout);
+    assert!(String::from_utf8_lossy(&first.stdout).starts_with("# ACME Insurance benchmark"));
 }

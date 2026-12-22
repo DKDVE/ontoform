@@ -578,6 +578,16 @@ stripped release binary with default features and with `eval` and records both h
 earlier binary, so the default-feature size is also sqlparser's cost, and item 01's "before"
 measurement is told to take it from here.
 
+Measured in step 12 (2026-12-22, Intel Core i5-10300H, 8 threads, WSL2, rustc 1.100.1, each a
+cold `cargo build --release` into an empty target directory, stripped with `strip`):
+
+| Build | Stripped binary | Cold release build |
+|---|---|---|
+| default features | 772,512 bytes | 72.1 s |
+| `--features eval` | 21,743,624 bytes | 331.7 s |
+
+`cargo tree -d -e normal,dev --features eval` lists one `rig` version (0.47.2).
+
 ### Cache and determinism
 
 - Every model call goes through `CachedExecutor` over `ResponseCache` (step 10); the CLI never
