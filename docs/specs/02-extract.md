@@ -12,7 +12,8 @@ Sources cited below. There is no ontoform code yet, so every `path:line` points 
 ## What
 
 A person points `ontoform extract` at a DDL and, optionally, Markdown or text documentation, and
-gets a fresh draft `ontology.toml` in the format of item 01 that passes `ontoform check`. The
+gets a fresh draft `ontology.toml` in the format of item 01 that passes `ontoform check`, except
+for an `error[missing-key]` on each concept whose table has no primary key (02.15). The
 draft is made by a five-node dag-agent pipeline, and every model response is recorded in a cache
 file. Running `extract` again with the same inputs and the same cache file gives the same draft
 byte for byte, without an API key or network, so a reviewer can reproduce exactly the draft that
@@ -85,6 +86,19 @@ Further decisions for this item (2026-12-22, third round):
 - **02.14 — Keys.** `extract` always writes `key` explicitly on every concept with a table, taken
   from that table's DDL primary key (item 01, Decision 01.12).
 
+Further decisions for this item (2026-12-22, fourth round):
+
+- **02.15 — Tables without a primary key.** For a concept whose table has no primary key,
+  `extract` writes no `key`, puts a `# TODO: choose a key` comment above the concept, lists such
+  tables on stderr and exits 0; `check` then reports `error[missing-key]` as designed (item 01).
+- **02.16 — Reviewer scope.** The reviewer may correct or remove entries but never add: if its
+  output contains a concept, relationship, metric or rule id absent from its input, the attempt
+  fails and goes through the repair loop (02.4).
+
+Because of 02.15, a `missing-key` error on a concept whose table has no primary key does not
+trigger a repair, since no model answer can fix it; the repair loop (02.4) acts on every other
+error.
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |
@@ -96,7 +110,8 @@ Further decisions for this item (2026-12-22, third round):
 ## Non-goals
 
 - No hand-editing UI or interactive review: the output is a file for a pull request.
-- No guarantee that the draft is correct; only that it passes `check` and replays.
+- No guarantee that the draft is correct; only that it passes `check` (apart from the
+  `missing-key` errors of 02.15) and replays.
 - No updating of an existing ontology (02.5).
 - No reading of table data: inputs are the DDL and the `--docs` files.
 - No RDF/OWL input; the reference ontology, the R2RML mapping and the benchmark questions are
@@ -117,7 +132,8 @@ Further decisions for this item (2026-12-22, third round):
 - [ ] AC4 — Every model call `extract` makes goes through dag-agent's `ResponseCache`: with an
   inner executor that fails on any call, a full replay of the committed cache still succeeds.
   (checked by: `tests/extract.rs::no_call_bypasses_cache`)
-- [ ] AC5 — When a draft fails `check`, its errors are sent back to the model, at most 3 times
+- [ ] AC5 — When a draft fails `check` with any error other than `missing-key` on a concept whose
+  table has no primary key (02.15), its errors are sent back to the model, at most 3 times
   (02.4), each attempt through the cache; after the third failed repair `extract` exits with
   code 1, prints the last attempt's diagnostics on stderr and writes no file.
   (checked by: `tests/extract.rs::invalid_draft_is_repaired_then_refused`, with a mock executor
@@ -159,9 +175,18 @@ Further decisions for this item (2026-12-22, third round):
   files moved together under a different root directory and `--docs` given in a different order,
   produces the same cache keys and the same draft: no prompt contains a file path, and docs appear
   in the prompt in bytewise order of their paths (02.10), which the test checks. (checked by: `tests/extract.rs::machine_independent`)
-- [ ] AC14 — In every draft, each concept with a table has a `key` equal to that table's DDL
+- [ ] AC14 — In every draft, each concept whose table has a primary key has a `key` equal to that
   primary key, in the DDL's column order (02.14); a fixture DDL with a composite primary key
   checks the multi-column case. (checked by: `tests/extract.rs::draft_writes_ddl_keys`)
+- [ ] AC15 — With a fixture DDL in which one table has no primary key, `extract` writes that
+  table's concept with no `key` and a `# TODO: choose a key` comment directly above it, prints the
+  table's name on stderr, makes no repair attempt for its `missing-key` error, and exits 0; `check`
+  on the draft then reports `error[missing-key]` for it (02.15).
+  (checked by: `tests/extract.rs::table_without_primary_key`)
+- [ ] AC16 — A reviewer output containing a concept, relationship, metric or rule id that is
+  absent from its input fails that attempt and is sent back through the repair loop, counting
+  toward the limit of 3 (02.16); a reviewer output that only corrects or removes entries is
+  accepted. (checked by: `tests/extract.rs::reviewer_cannot_add`, with a mock executor)
 
 ## Constraints from CLAUDE.md
 
@@ -203,16 +228,13 @@ Further decisions for this item (2026-12-22, third round):
 
 ## Open questions
 
-1. What `extract` does with a table that has no primary key, since 02.14 takes `key` from it and
-   item 01 makes a missing `key` an error: for example refuse before any call with exit code 2
-   naming the table, or keep such tables out of concepts. (Every ACME table has one.)
-2. What the reviewer node may change in the earlier nodes' output; this decides what the draft
-   contains.
-3. (plan stage) Which dag-agent 0.1 public API is used (`engine::execute` with a
+1. (plan stage) Which dag-agent 0.1 public API is used (`engine::execute` with a
    `CachedExecutor`, or the pipeline file format). A node's input comes only from its upstream
    nodes in a static DAG, so the repair loop means ontoform builds repair node specs or calls
    `CachedExecutor` itself.
-4. (plan stage) The JSON schema the model is asked to return.
+2. (plan stage) The JSON schema the model is asked to return.
+3. (plan stage) Whether the `missing-key` diagnostics of 02.15 are sent to the model along
+   with other errors when a repair runs.
 
 ## How
 

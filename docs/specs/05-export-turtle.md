@@ -62,6 +62,16 @@ Further decision for this item (2026-12-22, third round):
   concept with a table and no `key` as an error, with or without the DDL (item 01, Decision
   01.12).
 
+Further decisions for this item (2026-12-22, fourth round):
+
+- **05.10 — The `ofm:` vocabulary.** Namespace `https://dkdve.github.io/ontoform/ns#`; terms
+  `ofm:Metric`, `ofm:Rule`, `ofm:aggregation`, `ofm:measure`, `ofm:filter`, `ofm:grain`,
+  `ofm:statement` and `ofm:predicate`.
+- **05.11 — Output.** `export --out-dir <dir>` (default `export/`) writes `ontology.ttl` and
+  `mapping.r2rml.ttl`; nothing is written to stdout.
+- **05.12 — Local names.** Names are percent-encoded as IRI path segments. Several key values are
+  each percent-encoded and joined with `/`: `{base}{concept}/{k1}/{k2}`.
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |
@@ -82,8 +92,9 @@ Further decision for this item (2026-12-22, third round):
 
 ## Acceptance criteria
 
-- [ ] AC1 — `ontoform export` on item 01's committed ACME example writes an ontology document and
-  an R2RML document, each byte-identical to a committed expected file.
+- [ ] AC1 — `ontoform export` on item 01's committed ACME example writes `ontology.ttl` and
+  `mapping.r2rml.ttl` into `export/` by default, or into the directory given with `--out-dir`,
+  each byte-identical to a committed expected file, and writes nothing to stdout (05.11).
   (checked by: `tests/export.rs::acme_export_matches`)
 - [ ] AC2 — Exporting the same input 100 times, and exporting a copy of the input with its
   entries reordered, gives byte-identical output, with LF line endings only and exactly one
@@ -92,12 +103,18 @@ Further decision for this item (2026-12-22, third round):
   every concept is exactly one `owl:Class`, every relationship one `owl:ObjectProperty`, every
   attribute one `owl:DatatypeProperty`, every metric one individual of `ofm:Metric` and every
   rule one individual of `ofm:Rule` (05.1, 05.2), and each of those totals equals the number of
-  entries of that kind, so there are no extra terms.
+  entries of that kind, so there are no extra terms. Each `ofm:Metric` carries `ofm:aggregation`
+  and `ofm:measure`, plus `ofm:filter` and one `ofm:grain` per grain attribute when present; each
+  `ofm:Rule` carries `ofm:statement`, plus `ofm:predicate` when present; the `ofm:` prefix is
+  `https://dkdve.github.io/ontoform/ns#`, and no other `ofm:` term appears (05.10).
   (checked by: `tests/export.rs::parses_and_counts_match`)
 - [ ] AC4 — In the R2RML document every concept with a table has one `rr:TriplesMap` whose
-  logical table is that table, with exactly one `rr:subjectMap` whose template is the base IRI,
-  the concept's name, `/`, and the concept's `key` columns (05.7), and one predicate-object map
-  per attribute to its column; an abstract concept has none. (checked by: `tests/export.rs::r2rml_matches_mappings`)
+  logical table is that table, with exactly one `rr:subjectMap` whose template is
+  `{base}{concept}/{k1}/{k2}…`: the base IRI, the concept's name percent-encoded as an IRI path
+  segment, then one `/`-separated slot per `key` column (05.7, 05.12), and one predicate-object
+  map per attribute to its column; an abstract concept has none. A fixture with a name containing
+  a space and a non-ASCII letter, and a two-column key, checks the encoding.
+  (checked by: `tests/export.rs::r2rml_matches_mappings`)
 - [ ] AC5 — Every IRI minted for an ontology entry (concept, relationship, attribute, metric,
   rule) starts with the base IRI from `ontology.toml`, or with `urn:ontoform:<name>#` when none
   is set (05.4); vocabulary IRIs (`owl:`, `rdfs:`, `skos:`, `rr:`, `ofm:`) are not affected.
@@ -107,9 +124,9 @@ Further decision for this item (2026-12-22, third round):
   a description has none, and no `rdfs:comment` appears anywhere in either document (05.8).
   (checked by: `tests/export.rs::labels_and_descriptions`)
 - [ ] AC7 — `export` takes no DDL (05.6). It runs `check`'s diagnostics that need no DDL (item 01
-  AC9) and refuses an ontology for which any error-level one fails, printing the diagnostics,
-  exiting with item 01's codes (1 for error diagnostics, 2 for a missing or unparsable file) and
-  writing no output. Warnings, such as the abstract-concept report, go to stderr and do not stop
+  AC9) and refuses an ontology for which any error-level one fails, printing the diagnostics on
+  stderr with stdout left empty, exiting with item 01's codes (1 for error diagnostics, 2 for a
+  missing or unparsable file) and writing no output. Warnings, such as the abstract-concept report, go to stderr and do not stop
   the export unless `--deny-warnings` is given (item 01, Decision 01.8). A concept with a table
   and no `key` is one of these errors (05.9), tested by its own fixture.
   (checked by: `tests/export.rs::refuses_invalid_ontology`)
@@ -151,13 +168,7 @@ Further decision for this item (2026-12-22, third round):
 
 ## Open questions
 
-1. The `ofm:` vocabulary's namespace IRI and the properties of `ofm:Metric` and
-   `ofm:Rule`.
-2. Where the two documents are written: two files, a directory, or stdout.
-3. How names become IRI local names (spaces, non-ASCII), including escaping
-   `<name>` in the default `urn:ontoform:<name>#`, and how several key values are joined and
-   escaped in a subject IRI (05.7).
-4. (plan stage) Which RDF crate, if any, is the dev-dependency parser for AC3.
+1. (plan stage) Which RDF crate, if any, is the dev-dependency parser for AC3.
 
 ## How
 

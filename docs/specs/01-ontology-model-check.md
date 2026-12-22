@@ -83,6 +83,16 @@ Further decisions for this item (2026-12-22, third round):
 - **01.14 — Grain.** A metric's grain is an optional list of attribute names of the metric's
   concept; `check` reports an error for each one that does not exist.
 
+Further decisions for this item (2026-12-22, fourth round):
+
+- **01.15 — Diagnostic codes.** Codes are kebab-case names (for example `unknown-column`,
+  `missing-key`), printed as `error[unknown-column]` or `warning[...]`, and listed in the README.
+  They are stable from 0.1: new codes may be added, existing ones are never renamed or removed.
+- **01.16 — Cardinality.** The allowed values are `one-to-one`, `one-to-many`, `many-to-one` and
+  `many-to-many`.
+- **01.17 — Key without a table.** A `key` on a concept without a table is
+  `warning[key-without-table]`.
+
 Fields this format must carry because later items decided so: a name and an optional base IRI
 (item 05, Decision 05.4), an optional description on entries (item 05, Decision 05.1), and an
 optional `renamed_from` on entries (item 06, Decision 06.2), plus `key`, required on every
@@ -128,15 +138,18 @@ a library entry point for those items. The `ontoform check` command always takes
 - [ ] AC2 — For each diagnostic code `check` defines, a committed fixture triggers exactly that
   code, with the file and line of the offending entry. The codes include at least: duplicate
   name; concept mapped to an unknown table; attribute mapped to an unknown column; relationship
-  naming an unknown concept; join column not in the concept's table; unknown cardinality value;
+  naming an unknown concept; join column not in the concept's table; cardinality other than the four values of 01.16;
   metric with an unknown aggregation or measure column; metric filter that does not parse in the
   SQLite dialect; rule predicate that does not parse in the SQLite dialect; metric filter or rule
   predicate naming an unknown table or column; metric filter or measure column naming a column
   outside its concept's table (01.10); concept with a table that has no `key` (01.12); `key`
   column not in the concept's table in the DDL (01.12); grain naming an attribute the metric's
   concept does not have (01.14); metric belonging to an unknown or abstract concept; missing
-  ontology name; abstract concept (a warning, 01.13); unsupported format version. The test enumerates every variant of the code
-  type, and each variant is tagged as needing the DDL or not.
+  ontology name; abstract concept (a warning, 01.13); `key` on a concept without a table
+  (`warning[key-without-table]`, 01.17); unsupported format version. The test enumerates every
+  variant of the code type, and each variant is tagged as needing the DDL or not. Every code
+  name is kebab-case, and the human-readable output prints it as `error[<code>]` or
+  `warning[<code>]` (01.15).
   (checked by: `tests/check.rs::each_code_has_a_fixture`)
 - [ ] AC3 — Any error-level diagnostic makes `check` exit with code 1; running `ontoform check`
   without a DDL path is a usage error with exit code 2; an `ontology.toml` or DDL that is missing,
@@ -153,7 +166,8 @@ a library entry point for those items. The `ontoform check` command always takes
 - [ ] AC6 — The ACME DDL, which has no statement terminators, is read as 13 tables with their
   columns, using `sqlparser`'s SQLite dialect. (checked by: `tests/check.rs::reads_acme_ddl`)
 - [ ] AC7 — A machine-readable output mode prints one JSON object per diagnostic with code,
-  severity, file, line, column and message. (checked by: `tests/check.rs::json_output_fields`)
+  severity, file, line, column and message; the code is the kebab-case name of 01.15.
+  (checked by: `tests/check.rs::json_output_fields`)
 - [ ] AC8 — The format carries a version number; a file with a newer version than the binary
   supports is refused with the "unsupported format version" code, not misread.
   (checked by: `tests/check.rs::refuses_newer_format`)
@@ -171,6 +185,13 @@ a library entry point for those items. The `ontoform check` command always takes
   metrics are accepted without a diagnostic; a concept with a table and no `key` is an error both
   with and without the DDL (01.12).
   (checked by: `tests/check.rs::fields_for_later_items`)
+- [ ] AC12 — Codes are stable (01.15). A test checks that the names of the code type's variants
+  equal the names in the committed `tests/fixtures/codes.txt`, and that `README.md` at the
+  repository root lists exactly those names. From 0.1 on, a `.claude/scripts/verify.sh` step
+  compares `codes.txt` with its version at the latest release tag (local git, no network) and
+  fails if any name there is missing now, so a rename or removal cannot pass by editing both
+  files. (checked by: `tests/check.rs::codes_are_stable_and_documented` and that `verify.sh`
+  step)
 
 ## Constraints from CLAUDE.md
 
@@ -199,14 +220,10 @@ a library entry point for those items. The `ontoform check` command always takes
 
 ## Open questions
 
-1. The exact diagnostic code names, which appear in the output and the JSON (AC7) and which the
-   What section promises are stable.
-2. The allowed cardinality values, which decide which files pass `check` and what `extract`
-   writes (AC2's "unknown cardinality value").
-3. Whether `key` on a concept without a table is reported or ignored.
-4. (plan stage) Where the JSON output schema is documented.
-5. (plan stage) Whether `benches/check.rs` uses criterion, a dev-dependency.
-6. (plan stage) How the DDL is split into statements.
+1. (plan stage) The full list of code names, following 01.15's kebab-case convention.
+2. (plan stage) Where the JSON output schema is documented.
+3. (plan stage) Whether `benches/check.rs` uses criterion, a dev-dependency.
+4. (plan stage) How the DDL is split into statements.
 
 ## How
 

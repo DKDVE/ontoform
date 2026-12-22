@@ -67,12 +67,25 @@ Further decisions for this item (2026-12-22, third round):
   already has the entry under its current name (the rename was merged earlier), the
   `renamed_from` is stale: `diff` ignores it with a note, never an error.
 
+Further decisions for this item (2026-12-22, fourth round):
+
+- **06.13 — Stale `renamed_from` exit code.** A stale `renamed_from` alone does not change the
+  exit code: `diff` exits 0 when nothing else changed.
+- **06.14 — Both names in the base.** If the base file has both the `renamed_from` name and the
+  entry's current name, the `renamed_from` is stale (06.12): no rename is reported, and the old
+  entry is reported removed if the new file no longer has it.
+- **06.15 — Copied entry.** If the new file keeps entry A and adds B with `renamed_from = "A"`
+  (the base has A and not B), B is a plain addition, with a note that `renamed_from` was ignored
+  because A still exists; never an error.
+- **06.16 — Action inputs.** Kebab-case: `version`, `ontology` (path), `base-ref`,
+  `deny-warnings` (default `false`) and `comment` (default `true`).
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |
 |---|---|---|
 | Reproducible | + | `diff` is a pure function of two files, with stable ordering; no LLM. The Action installs one pinned ontoform version (AC6), so the same pull request gives the same result over time. |
-| Lightweight | − | Reuses item 01's parser; no new runtime dependency for `diff`. But the Action builds ontoform from source with `cargo install` on every run (06.8), which costs CI minutes. Containment: item 07 adds a prebuilt-binary download (Decision 07.7); whether the install also uses `--no-default-features`, since the Action needs only `check` and `diff`, is Open question 4 (plan stage). |
+| Lightweight | − | Reuses item 01's parser; no new runtime dependency for `diff`. But the Action builds ontoform from source with `cargo install` on every run (06.8), which costs CI minutes. Containment: item 07 adds a prebuilt-binary download (Decision 07.7); whether the install also uses `--no-default-features`, since the Action needs only `check` and `diff`, is Open question 3 (plan stage). |
 | Honest numbers | 0 | Produces no numbers; the Action does not run `eval`. |
 
 ## Non-goals
@@ -104,9 +117,11 @@ Further decisions for this item (2026-12-22, third round):
   current name, `diff` exits 2 (06.12, AC4). If the old file already has the entry under its
   current name, the `renamed_from` is stale: `diff` prints a note naming the entry, reports no
   rename, and exits as if the field were absent (0 when nothing else changed). Fixtures cover a
-  rename, an unknown name, a stale `renamed_from`, and an old file holding both the
-  `renamed_from` name and the current name (stale: no rename, the old entry is reported removed). A new
-  file that keeps the `renamed_from` entry as well is Open question 1.
+  rename, an unknown name, a stale `renamed_from` (exit 0 when nothing else changed, 06.13), an
+  old file holding both the `renamed_from` name and the current name (stale: no rename, the old
+  entry is reported removed, 06.14), and a copied entry, where the new file keeps A and adds B
+  with `renamed_from = "A"` (B is a plain addition with a note that `renamed_from` was ignored
+  because A still exists; never exit 2, 06.15).
   (checked by: `tests/diff.rs::renames_need_renamed_from`)
 - [ ] AC3 — Reordering keys, reformatting whitespace or reordering entries in a file, with no
   change in meaning, produces an empty diff and exit code 0 (06.7).
@@ -121,12 +136,15 @@ Further decisions for this item (2026-12-22, third round):
   endings only; every "changed" entry carries the old and new values in all three formats; and
   the JSON output validates against a committed JSON Schema file, one object per change.
   (checked by: `tests/diff.rs::outputs_are_deterministic_and_json_schema`)
-- [ ] AC6 — `action.yml` at the repository root is a composite action; it fetches the base
-  version of the ontology, runs `check` and `diff --format json`, treats `diff` exit code 1 as
+- [ ] AC6 — `action.yml` at the repository root is a composite action whose inputs are exactly
+  `version`, `ontology`, `base-ref`, `deny-warnings` (default `false`) and `comment` (default
+  `true`), plus any input Open question 1 adds (06.16); `deny-warnings: true` passes
+  `--deny-warnings` to `check`, and `comment: false` posts no comment. It fetches the version of the ontology
+  at `base-ref`, runs `check` and `diff --format json`, treats `diff` exit code 1 as
   success and exit code 2 as failure, showing `diff`'s error message in the failed run, and
   installs one pinned ontoform version with `cargo install --locked ontoform --version
   <version>` (06.8), except in the repository's own CI, which installs from the checked-out
-  source by a mechanism the plan names (Open question 5); `<version>` is the `version` input,
+  source by a mechanism the plan names (Open question 4); `<version>` is the `version` input,
   defaulting to the version matching the Action's own release tag (06.10); at a ref that is not
   a release tag and with no `version` given, the Action fails with a message saying that
   `version` is required (06.11). Every `uses:` in it that refers to an action outside this
@@ -160,8 +178,9 @@ Further decisions for this item (2026-12-22, third round):
   want to remove it.
 - **A full build on every run.** `cargo install` compiles ontoform and its dependencies each time
   the Action runs, until item 07 adds the prebuilt download (see the Lightweight row).
-- **`check` needs the DDL.** `check` validates against the DDL (item 01, Decision X2), so the
-  Action must be given the DDL's path as well as the ontology's.
+- **`check` needs the DDL, and no input names it.** `check` validates against the DDL (item 01,
+  Decision X2) and refuses to run without one (item 01 AC3), but 06.16's inputs have no DDL path
+  (Open question 1).
 - **Missed renames.** A rename without `renamed_from` (06.2) shows as a removal and an addition;
   reviewers then miss that references were meant to follow.
 - **Comment spam.** An Action that posts a new comment on every push floods the pull request; it
@@ -171,20 +190,20 @@ Further decisions for this item (2026-12-22, third round):
 
 ## Open questions
 
-1. What `diff` reports when the new file keeps entry A and adds B with `renamed_from = "A"`, while
-   the old file has A and not B (for example a copied entry): an error (exit 2), or a plain
-   addition, with or without a note. AC2's fixtures follow the answer.
-2. The Action's input names (ontology path, DDL path), which users write in their workflow files.
-3. (plan stage) How the Action fetches the base version of the ontology (for example `git show`
-   of the base commit).
-4. (plan stage) Whether the Action installs with `--no-default-features`, since it needs only
+1. How the Action gives `check` the DDL, which it requires (item 01 AC3) but which none of 06.16's
+   inputs names (a sixth input such as `ddl`, or another way); and whether `ontology` and
+   `base-ref` are required or have defaults (for example `ontology.toml` and the pull request's
+   base branch). AC6 follows the answer.
+2. (plan stage) How the Action fetches the base version of the ontology at `base-ref` (for example
+   `git show`).
+3. (plan stage) Whether the Action installs with `--no-default-features`, since it needs only
    `check` and `diff` (see the Lightweight row), and whether it caches the build.
-5. (plan stage) How the repository's own CI makes the Action use ontoform built from the
+4. (plan stage) How the repository's own CI makes the Action use ontoform built from the
    checked-out source (06.8): an input such as `path`, or skipping the install when `ontoform` is
    already on `PATH`; and how the `version` default is derived from the Action's ref (06.10).
-6. (plan stage) How the comment's Markdown is produced from the JSON output (06.6), or whether
+5. (plan stage) How the comment's Markdown is produced from the JSON output (06.6), or whether
    the Action also calls `--format markdown`.
-7. (plan stage) Whether `tests/action.rs` needs a YAML parser as a dev-dependency.
+6. (plan stage) Whether `tests/action.rs` needs a YAML parser as a dev-dependency.
 
 ## How
 
