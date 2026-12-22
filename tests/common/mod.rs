@@ -9,7 +9,9 @@ use tempfile::TempDir;
 /// Copies `bench/acme/` into a fresh temporary `bench/` directory and returns it.
 pub fn copy_bench() -> TempDir {
     let temp = tempfile::tempdir().expect("temp dir");
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("bench").join("acme");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("bench")
+        .join("acme");
     copy_dir(&source, &temp.path().join("acme"));
     temp
 }

@@ -3,7 +3,9 @@
 //! renders the report.
 
 mod data;
+mod db;
 mod error;
 
 pub use data::{verify_checksums, CHECKSUM_FILE};
+pub use db::{Database, DATA_DIR, DDL_PATH};
 pub use error::{BenchError, ChecksumProblem};

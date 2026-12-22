@@ -33,7 +33,9 @@ fn vendored_data_matches_checksums() {
         let temp = common::copy_bench();
         let target = temp.path().join("acme").join(file);
         match problem {
-            ChecksumProblem::Changed => std::fs::write(&target, "CREATE TABLE x (a int)\n").unwrap(),
+            ChecksumProblem::Changed => {
+                std::fs::write(&target, "CREATE TABLE x (a int)\n").unwrap()
+            }
             ChecksumProblem::Missing => std::fs::remove_file(&target).unwrap(),
             ChecksumProblem::Extra => std::fs::write(&target, "a\n1\n").unwrap(),
         }
@@ -47,5 +49,54 @@ fn vendored_data_matches_checksums() {
         }
         assert_eq!(error.exit_code(), 2);
         assert!(error.to_string().contains(file));
+    }
+}
+
+/// The 16 CSV files with no DDL table (AC4).
+const UNCOVERED: [&str; 16] = [
+    "Agreement",
+    "Agreement_Assessment",
+    "Assesment_Party_Role",
+    "Assessment",
+    "Assessment_Result",
+    "FireClaim",
+    "Geographic_Location",
+    "Insurable_Object",
+    "Location_Address",
+    "Occurrence",
+    "Organization",
+    "Party",
+    "Party_Role",
+    "Person",
+    "Physical_Location",
+    "Underwriting_Assessment",
+];
+
+/// AC4: the 13 statements parse and load; the 16 uncovered CSV files are listed, not loaded.
+#[test]
+fn ddl_parses_and_uncovered_csvs_are_reported() {
+    let ddl = std::fs::read_to_string(acme_dir().join("DDL/ACME_small.ddl")).unwrap();
+    assert_eq!(ontoform::schema::split_ddl(&ddl).unwrap().len(), 13);
+    let schema = ontoform::schema::parse_ddl(&ddl).unwrap();
+    assert_eq!(schema.tables.len(), 13);
+
+    let db = ontoform::bench::Database::load(&acme_dir()).unwrap();
+    assert_eq!(db.unloaded_csv_files(), UNCOVERED);
+    assert_eq!(db.loaded_tables().len(), 13);
+    // Build decision B1: exactly these columns load an empty field as ''.
+    assert_eq!(
+        db.empty_text_columns(),
+        [
+            "Agreement_Party_Role.Effective_Date",
+            "Policy_Amount.Geographic_Location_Identifier",
+            "Policy_Coverage_Detail.Coverage_Identifier",
+            "Policy_Coverage_Detail.Coverage_Part_Code",
+        ]
+    );
+    for (table, rows) in db.loaded_tables() {
+        let csv =
+            std::fs::read_to_string(acme_dir().join("data").join(format!("{table}.csv"))).unwrap();
+        let data_rows = csv.lines().filter(|l| !l.trim().is_empty()).count() - 1;
+        assert_eq!(*rows, data_rows, "row count of {table}");
     }
 }

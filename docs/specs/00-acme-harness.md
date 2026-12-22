@@ -318,6 +318,21 @@ applied; the approved text above is unchanged.
   one read-only query with `sqlparser`; otherwise it is `no_answer`.
 - **P4 — Branch.** Build branches start from `main`.
 
+### Build decisions (person, 2026-12-22)
+
+Taken by the project owner during the build, where the approved plan could not be followed as
+written.
+
+- **B1 — Empty fields in NOT NULL columns.** An empty CSV field loads as `NULL`, except in a
+  column the DDL declares `NOT NULL`, where it loads as `''` (empty text). Reason: the plan's
+  "an empty field loads as `NULL`" is rejected by SQLite for four columns that are empty in
+  every row of their CSV, and the DDL text is never rewritten. No gold query uses these columns
+  (checked 2026-12-22). The report lists every column where the rule applied, and
+  `tests/harness.rs::ddl_parses_and_uncovered_csvs_are_reported` asserts that list is exactly
+  `Agreement_Party_Role.Effective_Date`, `Policy_Amount.Geographic_Location_Identifier`,
+  `Policy_Coverage_Detail.Coverage_Identifier` and `Policy_Coverage_Detail.Coverage_Part_Code`,
+  so a data or DDL change that adds to it fails the test.
+
 ### Answers to the plan-stage questions
 
 1. **Replay-only by default.** `ontoform eval` never calls a provider unless `--record` is given.
