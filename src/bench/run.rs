@@ -294,8 +294,6 @@ fn has_cache_files(dir: &Path) -> Result<bool, BenchError> {
     Ok(false)
 }
 
-/// The configuration the run uses: from `run.toml` when it exists, checked against the flags
-/// and the build; otherwise from the flags (record only).
 /// The pinned clock `run.toml` records (B2).
 fn run_clock(run: &RunToml) -> Result<PinnedClock, BenchError> {
     let date = run.clock.as_deref().ok_or_else(|| {
@@ -307,6 +305,8 @@ fn run_clock(run: &RunToml) -> Result<PinnedClock, BenchError> {
     PinnedClock::from_date(date)
 }
 
+/// The configuration the run uses: from `run.toml` when it exists, checked against the flags
+/// and the build; otherwise from the flags (record only).
 fn resolve_run(config: &RunConfig, existing: Option<RunToml>) -> Result<RunToml, BenchError> {
     let preamble_hash = sha256_hex(PREAMBLE.as_bytes());
     let sqlite_version = rusqlite::version().to_owned();

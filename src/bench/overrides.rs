@@ -111,11 +111,11 @@ fn read_overrides_file(
             ));
         }
     }
-    if let Some(both) = file
-        .reviewed
-        .iter()
-        .find(|r| file.overrides.iter().any(|o| o.query == r.query))
-    {
+    if let Some(both) = file.reviewed.iter().find(|r| {
+        file.overrides
+            .iter()
+            .any(|o| o.question == r.question && o.query == r.query)
+    }) {
         return Err(BenchError::format(
             &path,
             format!(

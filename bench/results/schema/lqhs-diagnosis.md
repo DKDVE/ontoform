@@ -22,6 +22,11 @@ To test the main cause, each reply's role-code literals were swapped for the cod
 (`'Agent'` → `'AG'`; `'Holder'`, `'Policyholder'`, `'PolicyHolder'` → `'PH'`) and the reply was
 scored again. This is a what-if only, and no score was changed.
 
+The per-reply probe and the what-if were one-off scripts and are not committed. The scores
+themselves replay from the cache (`ontoform eval --arm schema`), but the per-reply
+classification below was made by reading each reply's SQL, and it can only be re-checked by
+hand.
+
 ## Per question
 
 Shapes are rows × columns. "Cut-off" means the reply hit `max_tokens` (2,048) and is scored

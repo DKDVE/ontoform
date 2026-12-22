@@ -609,6 +609,15 @@ async fn one_cache_file_per_run() {
         assert_eq!(result.run.runs, n);
         assert_eq!(executor.calls(), 44 * n as usize);
         check_cache_files(&temp.path().join("cache/schema"), &questions, n);
+        // B2: a recording that starts a cache pins the clock to today's UTC date.
+        let today = ontoform::bench::PinnedClock::today().to_string();
+        assert_eq!(result.run.clock.as_deref(), Some(today.as_str()));
+        ontoform::bench::PinnedClock::from_date(&today).unwrap();
+        let written = std::fs::read_to_string(temp.path().join("cache/schema/run.toml")).unwrap();
+        assert!(
+            written.contains(&format!("clock = \"{today}\"")),
+            "{written}"
+        );
     }
     // The prompt: identical for every run, with no run number and no temperature.
     let spec = ontoform::bench::node_spec(MODEL);

@@ -4,6 +4,8 @@
 //! date/time functions called without a time value) reads the time from the connection's VFS.
 //! Query connections open the database through a VFS that wraps the platform default and
 //! answers only the two clock methods with the pinned instant, so the SQL runs as written.
+//! SQLite's profiling timer (`SQLITE_TRACE_PROFILE`) reads the same clock, so it reads zero
+//! durations on these connections; the harness times queries with `std::time::Instant`.
 
 use std::ffi::{c_int, CString};
 use std::fmt;
@@ -121,7 +123,10 @@ fn register(name: &str, now_ms: i64) -> Result<(), BenchError> {
     // SAFETY: `default` is non-null and points at an initialised `sqlite3_vfs`, a plain C
     // struct of integers and pointers, so a bitwise copy is a valid value. The copy keeps the
     // default's `pAppData` and methods, which read their state through the VFS pointer they
-    // are given, so they work unchanged on the copy.
+    // are given, so they work unchanged on the copy. The read includes `pNext`, which
+    // `sqlite3_vfs_register` writes; it does not race because every registration in this
+    // process goes through this function while the `REGISTERED` lock is held. A call to
+    // `sqlite3_vfs_register` anywhere else would break that.
     let mut base = unsafe { std::ptr::read(default) };
     let c_name = CString::new(name).map_err(|e| sqlite(e.to_string()))?;
     base.pNext = std::ptr::null_mut();
@@ -135,6 +140,7 @@ fn register(name: &str, now_ms: i64) -> Result<(), BenchError> {
     // (`#[repr(C)]`), so the cast pointer is one. 0 keeps the default VFS the default.
     let rc = unsafe { ffi::sqlite3_vfs_register(vfs.cast::<ffi::sqlite3_vfs>(), 0) };
     if rc != ffi::SQLITE_OK {
+        // The name and the struct stay leaked: at most once per date, and SQLite may hold them.
         return Err(sqlite(format!(
             "SQLite refused the pinned-clock VFS (code {rc})"
         )));
