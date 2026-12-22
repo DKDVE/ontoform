@@ -1,6 +1,6 @@
 # 05 — `export` to RDF/OWL (Turtle)
 
-**Status:** In review
+**Status:** Approved
 **Backlog item:** 05 · **Depends on:** 01
 
 Sources cited below. Every `path:line` points to:
