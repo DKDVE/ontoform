@@ -5,9 +5,17 @@
 mod data;
 mod db;
 mod error;
+mod overrides;
 mod questions;
 
 pub use data::{verify_checksums, CHECKSUM_FILE};
-pub use db::{Database, DATA_DIR, DDL_PATH};
+pub use db::{
+    Database, QueryConnection, QueryError, QueryLimits, QueryOutcome, ResultSet, Value, DATA_DIR,
+    DDL_PATH, PROGRESS_STEP,
+};
 pub use error::{BenchError, ChecksumProblem};
+pub use overrides::{
+    gold_results, load_overrides, scoring_queries, GoldResult, Override, ScoringQuery,
+    OVERRIDES_PATH,
+};
 pub use questions::{load_questions, GoldQuery, Quadrant, Question, QUESTIONS_PATH};

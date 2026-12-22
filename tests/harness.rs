@@ -135,3 +135,150 @@ fn reads_44_questions_with_quadrants() {
         "{error}"
     );
 }
+
+/// Days since 1970-01-01 of a `YYYY-MM-DD` date (proleptic Gregorian).
+fn days(date: &str) -> i64 {
+    let parts: Vec<i64> = date.split('-').map(|p| p.parse().unwrap()).collect();
+    let (y, m, d) = (parts[0], parts[1], parts[2]);
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// AC2: every gold query runs or is overridden; every replacement runs; the DATE_DIFF
+/// replacement keeps BigQuery's sign (00.20).
+#[test]
+fn gold_sql_runs_or_is_overridden() {
+    use ontoform::bench::{
+        gold_results, load_overrides, load_questions, Database, QueryLimits, QueryOutcome, Value,
+    };
+    let acme = acme_dir();
+    let questions = load_questions(&acme).unwrap();
+    let overrides = load_overrides(&acme, &questions).unwrap();
+    assert!(!overrides.is_empty());
+    for o in &overrides {
+        assert!(!o.question.is_empty() && !o.reason.trim().is_empty() && !o.sql.trim().is_empty());
+    }
+    let db = Database::load(&acme).unwrap();
+    let limits = QueryLimits::default();
+    for question in &questions {
+        for gold in &question.gold {
+            let runs = matches!(
+                db.query(&gold.sql, &limits).unwrap(),
+                QueryOutcome::Rows { .. }
+            );
+            let overridden = overrides
+                .iter()
+                .any(|o| o.question == question.id && o.query == gold.id);
+            assert!(
+                runs || overridden,
+                "gold query {} fails with no override",
+                gold.id
+            );
+        }
+    }
+    let results = gold_results(&db, &questions, &overrides, &limits).unwrap();
+    let largest = results
+        .iter()
+        .flatten()
+        .map(|g| g.instructions)
+        .max()
+        .unwrap();
+    println!("largest gold instruction count: {largest}");
+
+    // DATE_DIFF(open, close, "day") = open - close in days, averaged per policy number.
+    let (index, _) = questions
+        .iter()
+        .enumerate()
+        .find(|(_, q)| q.gold.iter().any(|g| g.sql.contains("DATE_DIFF")))
+        .unwrap();
+    let replaced = results[index].iter().find(|g| g.query.overridden).unwrap();
+    let raw = db
+        .query(
+            "select policy_number, claim_open_date, claim_close_date from claim \
+             inner join claim_coverage on claim.claim_identifier = claim_coverage.claim_identifier \
+             inner join policy_coverage_detail on claim_coverage.policy_coverage_detail_identifier = policy_coverage_detail.policy_coverage_detail_identifier \
+             inner join policy on policy.policy_identifier = policy_coverage_detail.policy_identifier \
+             where claim_close_date IS NOT NULL",
+            &limits,
+        )
+        .unwrap();
+    let QueryOutcome::Rows { result: raw, .. } = raw else {
+        panic!("raw query failed")
+    };
+    let mut expected: std::collections::BTreeMap<String, (i64, i64)> = Default::default();
+    for row in &raw.rows {
+        let key = format!("{:?}", row[0]);
+        let (Value::Text(open), Value::Text(close)) = (&row[1], &row[2]) else {
+            panic!("dates are text: {row:?}")
+        };
+        let entry = expected.entry(key).or_default();
+        entry.0 += days(open) - days(close);
+        entry.1 += 1;
+    }
+    assert_eq!(replaced.result.rows.len(), expected.len());
+    let mut negative = false;
+    for row in &replaced.result.rows {
+        let (sum, n) = expected[&format!("{:?}", row[0])];
+        let mean = sum as f64 / n as f64;
+        let Value::Real(got) = row[1] else {
+            panic!("average is real: {row:?}")
+        };
+        assert!((got - mean).abs() < 1e-9, "{got} vs {mean}");
+        assert!(got <= 0.0, "no value is positive");
+        negative |= got < 0.0;
+    }
+    assert!(negative, "close after open gives negative values");
+}
+
+/// AC4: no gold query and no replacement names an unloaded table.
+#[test]
+fn gold_sql_uses_only_loaded_tables() {
+    use ontoform::bench::{load_overrides, load_questions, scoring_queries};
+    use sqlparser::dialect::SQLiteDialect;
+    use sqlparser::parser::Parser;
+    use std::ops::ControlFlow;
+
+    let acme = acme_dir();
+    let questions = load_questions(&acme).unwrap();
+    let overrides = load_overrides(&acme, &questions).unwrap();
+    let mut sqls: Vec<String> = Vec::new();
+    for question in &questions {
+        for gold in &question.gold {
+            sqls.push(gold.sql.clone());
+        }
+        for query in scoring_queries(question, &overrides) {
+            sqls.push(query.sql);
+        }
+    }
+    let mut parsed = 0;
+    for sql in &sqls {
+        // A gold query sqlparser cannot read is checked through its replacement.
+        let Ok(statements) = Parser::parse_sql(&SQLiteDialect {}, sql) else {
+            continue;
+        };
+        parsed += 1;
+        let _ = sqlparser::ast::visit_relations(&statements, |name| {
+            let table = name.to_string();
+            let table = table.rsplit('.').next().unwrap_or(&table);
+            assert!(
+                !UNCOVERED.iter().any(|u| u.eq_ignore_ascii_case(table)),
+                "query names unloaded table {table}: {sql}"
+            );
+            ControlFlow::<()>::Continue(())
+        });
+    }
+    // Every replacement parses, so every question is covered.
+    for o in &overrides {
+        assert!(
+            Parser::parse_sql(&SQLiteDialect {}, &o.sql).is_ok(),
+            "{}",
+            o.sql
+        );
+    }
+    assert!(parsed >= 45);
+}

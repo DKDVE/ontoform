@@ -1,9 +1,12 @@
 //! Loading the benchmark data into SQLite (spec 00, How, "Loading the data").
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use rusqlite::types::Value as SqlValue;
-use rusqlite::Connection;
+use rusqlite::types::{Value as SqlValue, ValueRef};
+use rusqlite::{Connection, OpenFlags};
 use tempfile::TempDir;
 
 use super::error::BenchError;
@@ -141,6 +144,213 @@ impl Database {
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    /// Opens a new read-only connection to the database (00.19).
+    ///
+    /// # Errors
+    ///
+    /// [`BenchError::Sqlite`] if the file cannot be opened.
+    pub fn connect(&self) -> Result<QueryConnection, BenchError> {
+        let conn = Connection::open_with_flags(
+            &self.path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|e| BenchError::Sqlite(e.to_string()))?;
+        Ok(QueryConnection { conn })
+    }
+
+    /// Runs `sql` on a fresh read-only connection that is closed afterwards, as every model
+    /// query is run.
+    ///
+    /// # Errors
+    ///
+    /// [`NetFired`] if the query ran past the wall-clock safety net; never a score.
+    pub fn query(&self, sql: &str, limits: &QueryLimits) -> Result<QueryOutcome, QueryError> {
+        let mut conn = self.connect().map_err(QueryError::Bench)?;
+        conn.run(sql, limits)
+    }
+}
+
+/// How often the progress handler runs, in SQLite virtual-machine instructions.
+pub const PROGRESS_STEP: u64 = 1_000;
+
+/// Limits on one query (plan decision P1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueryLimits {
+    /// SQLite virtual-machine instructions after which the query is aborted and scores
+    /// `invalid`. Enforced to within [`PROGRESS_STEP`].
+    pub instructions: u64,
+    /// Wall-clock safety net: past it the run stops with an error and nothing is scored.
+    pub wall_clock: Duration,
+}
+
+impl QueryLimits {
+    /// The default instruction limit.
+    pub const DEFAULT_INSTRUCTIONS: u64 = 100_000_000;
+    /// The wall-clock safety net.
+    pub const WALL_CLOCK_NET: Duration = Duration::from_secs(30);
+
+    /// Limits with `instructions` and the 30 s wall-clock net.
+    pub fn new(instructions: u64) -> Self {
+        Self {
+            instructions,
+            wall_clock: Self::WALL_CLOCK_NET,
+        }
+    }
+}
+
+impl Default for QueryLimits {
+    fn default() -> Self {
+        Self::new(Self::DEFAULT_INSTRUCTIONS)
+    }
+}
+
+/// One value of a result row.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    /// SQL `NULL`.
+    Null,
+    /// An integer.
+    Integer(i64),
+    /// A floating-point number.
+    Real(f64),
+    /// Text.
+    Text(String),
+    /// A blob.
+    Blob(Vec<u8>),
+}
+
+/// The rows of a query result, all with `columns` values.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ResultSet {
+    /// Number of columns.
+    pub columns: usize,
+    /// The rows, in the order SQLite returned them.
+    pub rows: Vec<Vec<Value>>,
+}
+
+/// What running one query gave.
+#[derive(Debug, Clone, PartialEq)]
+pub enum QueryOutcome {
+    /// The query ran.
+    Rows {
+        /// Its result.
+        result: ResultSet,
+        /// Instructions counted, a multiple of [`PROGRESS_STEP`].
+        instructions: u64,
+    },
+    /// The query failed to prepare or execute (00.11 `invalid`).
+    Failed(String),
+    /// The statement is not read-only and was not run (00.19 `invalid`).
+    NotReadOnly,
+    /// The query passed the instruction limit (P1 `invalid`).
+    OverLimit {
+        /// Instructions counted when it was aborted.
+        instructions: u64,
+    },
+}
+
+/// Why a query produced no outcome at all.
+#[derive(Debug)]
+pub enum QueryError {
+    /// The wall-clock safety net fired (P1): a machine problem, never scored.
+    NetFired,
+    /// The connection could not be opened.
+    Bench(BenchError),
+}
+
+/// A read-only connection that runs queries under [`QueryLimits`].
+#[derive(Debug)]
+pub struct QueryConnection {
+    conn: Connection,
+}
+
+impl QueryConnection {
+    /// Runs one statement under `limits`.
+    ///
+    /// A statement that SQLite does not report as read-only is not stepped. A second statement
+    /// in `sql` makes `prepare` fail. The progress handler counts instructions every
+    /// [`PROGRESS_STEP`] and aborts past the instruction limit or the wall-clock net.
+    ///
+    /// # Errors
+    ///
+    /// [`QueryError::NetFired`] if the wall-clock net fired.
+    pub fn run(&mut self, sql: &str, limits: &QueryLimits) -> Result<QueryOutcome, QueryError> {
+        let counted = Arc::new(AtomicU64::new(0));
+        let over_limit = Arc::new(AtomicBool::new(false));
+        let net_fired = Arc::new(AtomicBool::new(false));
+        let handler = {
+            let counted = Arc::clone(&counted);
+            let over_limit = Arc::clone(&over_limit);
+            let net_fired = Arc::clone(&net_fired);
+            let start = Instant::now();
+            let limit = limits.instructions;
+            let net = limits.wall_clock;
+            move || {
+                let total = counted.fetch_add(PROGRESS_STEP, Ordering::Relaxed) + PROGRESS_STEP;
+                if start.elapsed() > net {
+                    net_fired.store(true, Ordering::Relaxed);
+                    return true;
+                }
+                if total > limit {
+                    over_limit.store(true, Ordering::Relaxed);
+                    return true;
+                }
+                false
+            }
+        };
+        let step = i32::try_from(PROGRESS_STEP).unwrap_or(i32::MAX);
+        self.conn
+            .progress_handler(step, Some(handler))
+            .map_err(|e| QueryError::Bench(BenchError::Sqlite(e.to_string())))?;
+        let outcome = run_statement(&self.conn, sql);
+        // Remove the handler; nothing to report if this fails.
+        let _ = self.conn.progress_handler(step, None::<fn() -> bool>);
+        if net_fired.load(Ordering::Relaxed) {
+            return Err(QueryError::NetFired);
+        }
+        let instructions = counted.load(Ordering::Relaxed);
+        if over_limit.load(Ordering::Relaxed) {
+            return Ok(QueryOutcome::OverLimit { instructions });
+        }
+        Ok(match outcome {
+            Ok(Some(result)) => QueryOutcome::Rows {
+                result,
+                instructions,
+            },
+            Ok(None) => QueryOutcome::NotReadOnly,
+            Err(message) => QueryOutcome::Failed(message),
+        })
+    }
+}
+
+/// Prepares and steps `sql`; `Ok(None)` if it is not read-only.
+fn run_statement(conn: &Connection, sql: &str) -> Result<Option<ResultSet>, String> {
+    let mut statement = conn.prepare(sql).map_err(|e| e.to_string())?;
+    if !statement.readonly() {
+        return Ok(None);
+    }
+    let columns = statement.column_count();
+    let mut rows = statement.query([]).map_err(|e| e.to_string())?;
+    let mut result = ResultSet {
+        columns,
+        rows: Vec::new(),
+    };
+    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+        let mut values = Vec::with_capacity(columns);
+        for index in 0..columns {
+            let value = row.get_ref(index).map_err(|e| e.to_string())?;
+            values.push(match value {
+                ValueRef::Null => Value::Null,
+                ValueRef::Integer(i) => Value::Integer(i),
+                ValueRef::Real(r) => Value::Real(r),
+                ValueRef::Text(t) => Value::Text(String::from_utf8_lossy(t).into_owned()),
+                ValueRef::Blob(b) => Value::Blob(b.to_vec()),
+            });
+        }
+        result.rows.push(values);
+    }
+    Ok(Some(result))
 }
 
 /// Loads one CSV file into `table` and returns its row count. Appends to `empty_as_text`

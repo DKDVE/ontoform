@@ -658,4 +658,7 @@ measurement is told to take it from here.
 - The default instruction limit (100,000,000) is chosen, not measured. Step 5 measures the
   instruction count of every gold and replacement query and records the largest here; if the
   largest is above 1 % of the default, the build stops and asks before going on.
+  Measured 2026-12-22 (step 5, `gold_sql_runs_or_is_overridden`): every gold and replacement
+  query finishes before the first progress-handler call, so the largest recorded count is 0
+  (fewer than 1,000 instructions each), far below 1 % of the default.
 - The three questions of the first plan version are settled by P1–P3.

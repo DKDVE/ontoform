@@ -1,0 +1,48 @@
+# Gold queries replaced for SQLite (spec 00, Decisions 00.5 and 00.9).
+# Each entry is a ruling of the project owner. Scoring uses `sql` in place of the gold query
+# `query` of question `question`; the report lists every overridden question.
+
+[[override]]
+question = "IQ_6da3f7fcefcdd7453548c0956632a211"
+query = "query-578baedd-93d7-46b0-b7ab-ca1f91b383d6"
+reason = "BigQuery's DATE_DIFF(a, b, \"day\") does not exist in SQLite. Rewritten as whole days of julianday(open) - julianday(close), keeping BigQuery's sign: the gold query passes the open date first, so its day counts are negative (00.20). The data's dates are YYYY-MM-DD text, so the difference is a whole number of days."
+sql = '''select policy_number, avg(CAST(julianday(claim_open_date) - julianday(claim_close_date) AS INTEGER))
+from claim 
+inner join claim_coverage on claim.claim_identifier = claim_coverage.claim_identifier
+inner join policy_coverage_detail on claim_coverage.policy_coverage_detail_identifier = policy_coverage_detail.policy_coverage_detail_identifier
+inner join policy on policy.policy_identifier = policy_coverage_detail.policy_identifier
+where claim_close_date IS NOT NULL
+group by policy_number
+'''
+
+[[override]]
+question = "IQ_b4236934056faa683bbcded57fb3c8e7"
+query = "query-a810b049-4cb7-4283-b376-54e99fc04302"
+reason = "The gold query comments out three lines with BigQuery/MySQL '#' comments, which SQLite rejects. Each '#' comment marker is changed to '--'; the SQL is otherwise unchanged (ruling of 2026-12-22)."
+sql = '''SELECT
+    apr2.party_identifier as AgentID,
+--    apr1.party_identifier as PolicyHolderID, 
+    policy_number,
+ --   policy_amount as premium, 
+ --   catastrophe_name,
+    company_claim_number,
+    ca_lp.claim_amount as Loss_Payment_Amount
+FROM
+    Claim
+    inner join catastrophe on claim.catastrophe_identifier = catastrophe.catastrophe_identifier
+    inner join claim_amount ca_lp on claim.claim_identifier = ca_lp.claim_identifier
+    inner JOIN loss_payment ON ca_lp.claim_amount_identifier = loss_payment.claim_amount_identifier
+    inner join claim_amount ca_lr on claim.claim_identifier = ca_lr.claim_identifier
+    inner JOIN loss_reserve ON ca_lr.claim_amount_identifier = loss_reserve.claim_amount_identifier
+    inner join claim_amount ca_ep on claim.claim_identifier = ca_ep.claim_identifier
+    inner JOIN expense_payment ON ca_ep.claim_amount_identifier = expense_payment.claim_amount_identifier
+    inner join claim_amount ca_er on claim.claim_identifier = ca_er.claim_identifier
+    inner JOIN expense_reserve ON ca_er.claim_amount_identifier = expense_reserve.claim_amount_identifier
+    inner join claim_coverage on claim.claim_identifier = claim_coverage.claim_identifier
+    inner join policy_coverage_detail on claim_coverage.policy_coverage_detail_identifier = policy_coverage_detail.policy_coverage_detail_identifier
+    inner join policy on policy.policy_identifier = policy_coverage_detail.policy_identifier
+    inner join policy_amount on policy_coverage_detail.policy_coverage_detail_identifier = policy_amount.policy_coverage_detail_identifier
+    inner join  agreement_party_role apr1 on apr1.agreement_identifier = policy.policy_identifier
+    inner join  agreement_party_role apr2 on apr2.agreement_identifier = policy.policy_identifier
+    inner join premium on premium.policy_amount_identifier = policy_amount.policy_amount_identifier
+where apr1.party_role_code = 'PH' and apr2.party_role_code = 'AG''''
