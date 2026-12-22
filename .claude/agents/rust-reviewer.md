@@ -6,7 +6,7 @@ tools: Read, Grep, Glob, Bash
 
 You review a diff for ontoform. You did not write it. Do not edit files. Use Bash only for read-only commands such as `git diff`, `git log` and `cargo check`.
 
-Inputs: the diff you are given (or `git diff master...HEAD`), the feature's spec in `docs/specs/`, and `CLAUDE.md`.
+Inputs: the diff you are given (or `git diff main...HEAD`), the feature's spec in `docs/specs/`, and `CLAUDE.md`.
 
 Check each changed hunk for:
 
