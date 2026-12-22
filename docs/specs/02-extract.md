@@ -70,6 +70,12 @@ Decisions for this item (2026-12-22):
   `--allow-alias` is given.
 - **02.9 — Default feature.** The `extract` feature is on by default.
 
+Further decisions for this item (2026-12-22, second round):
+
+- **02.10 — Docs order.** `--docs` files are read in bytewise order of their paths.
+- **02.11 — Alias rule.** An alias is a model name that matches item 00's deny-list (Decision
+  00.12): `auto`, `latest`, or any name ending in `-latest`.
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |
@@ -120,8 +126,10 @@ Decisions for this item (2026-12-22):
 - [ ] AC8 — The draft's header comment gives the ontoform version, the exact model version and
   the SHA-256 of the cache file, and nothing that depends on the machine or the clock.
   (checked by: `tests/extract.rs::header_names_version_model_cache`)
-- [ ] AC9 — An alias model string such as `openai:auto` is refused with exit code 2 before any
-  call, unless `--allow-alias` is given. (checked by: `tests/extract.rs::refuses_alias_model`)
+- [ ] AC9 — A model name the deny-list classes as an alias (02.11), such as `openai:auto`, is
+  refused with exit code 2 before any call, unless `--allow-alias` is given; the test refuses
+  `openai:auto`, `openai:latest` and a name ending in `-latest`, and accepts an exact version name.
+  (checked by: `tests/extract.rs::refuses_alias_model`)
 - [ ] AC10 — `extract` is in the default build, and the stripped release binary is measured with
   default features and with `--no-default-features`, both sizes recorded in this spec.
   (checked by: `tests/extract.rs::extract_in_default_build` and the build step that records
@@ -136,10 +144,10 @@ Decisions for this item (2026-12-22):
   the number of model calls, the cache file and the wall-clock time.
   (checked by: `tests/extract.rs::spec_record_matches_cache`, which checks the model, call count
   and cache file against the committed cache)
-- [ ] AC13 — Running `extract` from a different working directory, with the DDL and `--docs`
-  files at different absolute paths, produces the same cache keys and the same draft: no prompt
-  contains a file path, and docs appear in the prompt in the order Open question 3 fixes, which
-  the test checks. (checked by: `tests/extract.rs::machine_independent`)
+- [ ] AC13 — Running `extract` from a different working directory, with the DDL and the `--docs`
+  files moved together under a different root directory and `--docs` given in a different order,
+  produces the same cache keys and the same draft: no prompt contains a file path, and docs appear
+  in the prompt in bytewise order of their paths (02.10), which the test checks. (checked by: `tests/extract.rs::machine_independent`)
 
 ## Constraints from CLAUDE.md
 
@@ -184,15 +192,11 @@ Decisions for this item (2026-12-22):
 1. What each node sees as input (for example whether the reviewer sees the DDL and the docs, or
    only the earlier nodes' output), and what the reviewer node may change.
 2. The configured context-size limit (X3): its unit and default.
-3. The order in which `--docs` files go into the prompt: as given on the command line, or sorted
-   by file name (AC13 needs one fixed rule).
-4. The rule that tells an alias from an exact model version (shared with item 00, Open
-   question 5).
-5. (plan stage) Which dag-agent 0.1 public API is used (`engine::execute` with a
+3. (plan stage) Which dag-agent 0.1 public API is used (`engine::execute` with a
    `CachedExecutor`, or the pipeline file format). A node's input comes only from its upstream
    nodes in a static DAG, so the repair loop means ontoform builds repair node specs or calls
    `CachedExecutor` itself.
-6. (plan stage) The JSON schema the model is asked to return.
+4. (plan stage) The JSON schema the model is asked to return.
 
 ## How
 

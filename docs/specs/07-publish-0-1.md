@@ -42,6 +42,13 @@ Decisions for this item (2026-12-22):
 - **07.5 — Licences.** ontoform is MIT; `bench/acme/` keeps its Apache-2.0 `LICENSE` and `NOTICE`.
 - **07.6 — README.** The README states that `eval` replay needs a clone of the repository.
 
+Further decisions for this item (2026-12-22, second round):
+
+- **07.7 — Prebuilt download in the Action.** Item 06's Action installs with `cargo install` in
+  0.1 and does not depend on this item (Decision 06.8). This item adds a prebuilt-binary
+  download to the Action as an optimisation, using the binaries of 07.3 for the Action's
+  `version`, with `cargo install` kept for any other platform.
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |
@@ -110,6 +117,12 @@ Decisions for this item (2026-12-22):
   `dag-agent:src/nodes/provider.rs:20`, `:297`), it prints a results table byte-identical to the
   README's, which equals item 03's committed expected report. (checked by:
   `tests/readme.rs::results_replay_from_readme_command`)
+- [ ] AC10 — After the release, the Action of item 06 downloads the prebuilt binary for its
+  `version` on x86_64 Linux, macOS and Windows runners (the platforms of 07.3) instead of
+  building it, and falls back to `cargo install --locked ontoform --version <version>` on any
+  other platform (07.7). (checked by: one test pull request run per runner type, opened by a
+  person and linked in this spec, each log showing the download and no build, plus one run on
+  another platform showing the `cargo install` fallback)
 
 ## Constraints from CLAUDE.md
 
@@ -133,8 +146,6 @@ Decisions for this item (2026-12-22):
   but if a later patch release derives keys differently (`ResponseCache::key`,
   `dag-agent:src/replay/mod.rs:236`), lookups miss and a replay fails or makes live calls (Open
   question 1).
-- **Item 06 and this item depend on each other.** The Action of item 06 installs from this
-  item's releases, while this item depends on item 06 (see `06-diff-github-action.md`, Risks).
 - **Apple silicon.** 07.3 names x86_64 for macOS; Apple-silicon Macs run that binary only through
   Rosetta 2, or build with `cargo install`.
 - **Numbers age.** A README result recorded with one model on one date reads as current long after

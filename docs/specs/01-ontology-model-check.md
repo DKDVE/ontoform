@@ -63,12 +63,22 @@ Decisions for this item (2026-12-22):
   exit with code 1.
 - **01.9 — No formatting.** `check` does not format the file; `fmt` is a later item.
 
+Further decisions for this item (2026-12-22, second round):
+
+- **01.10 — Metric scope.** A metric's measure column must belong to its own concept's table.
+  Metrics across tables are a non-goal for 0.1.
+- **01.11 — Keys.** Each concept has an optional `key`, a list of columns, which defaults to the
+  table's primary key in the DDL. `check` reports an error if a concept with a table has neither
+  a `key` nor a DDL primary key. Item 05 needs it for R2RML subject IRIs (Decision 05.7).
+
 Fields this format must carry because later items decided so: a name and an optional base IRI
 (item 05, Decision 05.4), an optional description on entries (item 05, Decision 05.1), and an
-optional `renamed_from` on entries (item 06, Decision 06.2). Whether concepts also need a key
-column for R2RML subject IRIs is item 05's Open question 2.
-Because 01.3 resolves a metric's filter over a concept's columns, a metric names one concept and
-its filter resolves against that concept's table; an entry's name is its label.
+optional `renamed_from` on entries (item 06, Decision 06.2), plus the optional `key` of 01.11.
+Because 01.3 resolves a metric's filter over a concept's columns, and 01.10 puts its measure
+column in that concept's table, a metric names one concept and resolves against that concept's
+table; an entry's name is its label. Every table in the ACME DDL has a primary key (13
+`PRIMARY KEY` clauses for 13 tables, first at `ACME:ACME_Insurance/DDL/ACME_small.ddl:18`), so
+every ACME concept with a table has a default key.
 Items 04 and 05 run without a DDL (Decisions 04.7, 05.6), so `check`'s diagnostics divide into
 those that need the DDL and those that do not, and the second group is available on its own as
 a library entry point for those items. The `ontoform check` command always takes the DDL (X2).
@@ -90,6 +100,7 @@ a library entry point for those items. The `ontoform check` command always takes
 - No reasoning or inference (OWL entailment, rule chaining).
 - No formatting (01.9).
 - No schema migrations: the DDL is input, never changed.
+- No metrics across tables in 0.1 (01.10).
 
 ## Acceptance criteria
 
@@ -104,8 +115,9 @@ a library entry point for those items. The `ontoform check` command always takes
   naming an unknown concept; join column not in the concept's table; unknown cardinality value;
   metric with an unknown aggregation or measure column; metric filter that does not parse in the
   SQLite dialect; rule predicate that does not parse in the SQLite dialect; metric filter or rule
-  predicate naming an unknown table or column; metric filter naming a column outside its
-  concept's table; metric belonging to an unknown or abstract concept; missing ontology name;
+  predicate naming an unknown table or column; metric filter or measure column naming a column
+  outside its concept's table (01.10); concept with a table that has neither a `key` nor a DDL
+  primary key (01.11); `key` column not in the concept's table; metric belonging to an unknown or abstract concept; missing ontology name;
   abstract concept; unsupported format version. The test enumerates every variant of the code
   type, and each variant is tagged as needing the DDL or not.
   (checked by: `tests/check.rs::each_code_has_a_fixture`)
@@ -138,7 +150,9 @@ a library entry point for those items. The `ontoform check` command always takes
   (checked by: a `benches/check.rs` benchmark; a benchmark does not fail a build, so a person
   compares its median with 100 ms by hand when recording it)
 - [ ] AC11 — The ontology name is required (AC2's "missing ontology name"); an optional base IRI
-  and description, and `renamed_from` on named entries, are accepted without a diagnostic.
+  and description, `renamed_from` on named entries, and `key` on concepts are accepted without a
+  diagnostic; a concept without `key` gets its table's DDL primary key, which a test checks for
+  the ACME example's concepts (01.11).
   (checked by: `tests/check.rs::fields_for_later_items`)
 
 ## Constraints from CLAUDE.md
@@ -171,8 +185,8 @@ a library entry point for those items. The `ontoform check` command always takes
 1. Whether the abstract-concept report is a warning (so `--deny-warnings` fails on it, including
    in item 06's Action) or a note that never fails.
 2. What a metric's grain names: an attribute, a concept, or a time unit.
-3. Whether a metric's measure column must belong to its concept's table, or may come from a
-   related concept's table.
+3. How the DDL-free checks (AC9, used by items 04 and 05) treat a concept without an explicit
+   `key`, since its default comes from the DDL (01.11); shared with item 05, Open question 1.
 4. (plan stage) The exact diagnostic code names, and where the JSON output schema is documented.
 5. (plan stage) Whether `benches/check.rs` uses criterion, a dev-dependency.
 6. (plan stage) How the DDL is split into statements.

@@ -61,19 +61,26 @@ Decisions for this item (2026-12-22):
   0.1.
 - **03.3 — Statistics.** The report gives mean accuracy per arm with a 95% bootstrap confidence
   interval over questions × runs. A difference between arms is called real only if their
-  intervals do not overlap. The report states that the benchmark is small (see Open question 1).
+  intervals do not overlap. The report states that the benchmark is small. Corrected on
+  2026-12-22: the benchmark has 44 questions in four quadrants (13, 11, 10, 10); the earlier
+  "11" came from dbt Labs' subset. All 44 are used.
 - **03.4 — Formats.** A Markdown table and JSON.
 - **03.5 — Context size.** The report always gives each arm's context size in bytes; token counts
   only if the provider returns them; nothing is estimated silently.
 - **03.6 — No reviewed arm.** An arm with the generated ontology after human review is a non-goal
   for 0.1 and is listed as a follow-up.
 
+Further decisions for this item (2026-12-22, second round):
+
+- **03.7 — Runs and reporting.** 5 runs per question per arm by default, configurable. The report
+  gives accuracy overall and per quadrant, each with a 95% bootstrap interval.
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |
 |---|---|---|
 | Reproducible | + | All three arms replay from committed per-run cache files (X1); the report is byte-identical on replay, because its date is the date recorded with the live run, not the date of the replay. |
-| Lightweight | − (small) | Adds the bootstrap computation and report writers; the reference arm reads `insurance.ttl` and the R2RML mapping as text, so no RDF parser is needed (03.1). Three arms × 44 questions × 10 runs is 1,320 cache files, within item 00's 10 MB limit. Contained by putting `eval` behind the same off-by-default Cargo feature, `eval`, as item 00's harness. |
+| Lightweight | − (small) | Adds the bootstrap computation and report writers; the reference arm reads `insurance.ttl` and the R2RML mapping as text, so no RDF parser is needed (03.1). Three arms × 44 questions × 5 runs is 660 cache files (03.7), within item 00's 10 MB limit. Contained by putting `eval` behind the same off-by-default Cargo feature, `eval`, as item 00's harness. |
 | Honest numbers | + | Puts the generated arm between a floor (DDL only) and a reference, reports every arm and quadrant with confidence intervals and context sizes, and calls a difference real only when intervals do not overlap (03.3). |
 
 ## Non-goals
@@ -95,13 +102,13 @@ Decisions for this item (2026-12-22):
 - [ ] AC2 — A replay of the committed caches with no API key set and an inner executor that fails
   on any call prints Markdown and JSON reports byte-identical to the committed expected reports.
   (checked by: `tests/eval.rs::reports_replay_offline`)
-- [ ] AC3 — Each report states, per arm, overall and per quadrant: questions, correct, wrong,
-  no-answer and invalid-SQL counts, mean accuracy and its 95% bootstrap confidence interval over
+- [ ] AC3 — Each report states, per arm, overall and per quadrant: questions and the `correct`,
+  `wrong`, `invalid` and `no_answer` counts (item 00, Decision 00.11), mean accuracy and its 95% bootstrap confidence interval over
   questions × runs; each arm's context size in bytes, and token counts only where the provider
   returned them; plus the exact model version, the provider's temperature setting, the date or
   date range of each arm's live runs (from the cache entries' `ts`,
-  `dag-agent:src/replay/mod.rs:50`), the number of runs and each arm's cache directory. A report missing any of these fails
-  the test. (checked by: `tests/eval.rs::report_has_required_fields`)
+  `dag-agent:src/replay/mod.rs:50`), the number of runs (default 5, 03.7) and each arm's cache
+  directory. A report missing any of these fails the test. (checked by: `tests/eval.rs::report_has_required_fields`)
 - [ ] AC4 — The bootstrap is deterministic: it uses a fixed, recorded seed, and the same caches
   give the same intervals on every replay. A difference is labelled "real" in the report only when
   the two intervals do not overlap, as a test on constructed inputs shows for both cases.
@@ -167,28 +174,25 @@ Decisions for this item (2026-12-22):
   while the reference arm's `insurance.ttl` (12,563 bytes) plus R2RML mapping (43,876 bytes) is
   56,439 bytes, about nine times as much. A longer context costs more and may change accuracy on
   its own; AC3 reports the sizes so readers can see this, and the configured limit (Open
-  question 2) must allow the reference arm.
+  question 1) must allow the reference arm.
 - **Silent truncation is avoided only by construction.** dag-agent cuts a source document at
   8,000 characters and adds only a note (`dag-agent:src/nodes/llm.rs:29`, `:370`). X3 keeps every
   context in the prompt, and AC7 checks that the reference context is complete.
 - **Overlap is a conservative rule.** Two 95% intervals can overlap while the difference is still
   significant, so 03.3 will miss some real differences; it will rarely call a noise difference
   real.
-- **Questions, not runs, limit the interval.** Ten runs of the same question are not ten
+- **Questions, not runs, limit the interval.** Five runs of the same question are not five
   independent questions; the bootstrap over questions × runs must resample in a way that does not
-  treat them as independent (Open question 3).
+  treat them as independent (Open question 2).
 - **Training-data leakage.** The benchmark repository has been public since 2023-10-12 (the
   `created_at` field of the GitHub API); the model may know the benchmark and its ontology. AC9
   states this; nothing in this item can remove it.
 
 ## Open questions
 
-1. Confirm the "small benchmark" statement. The answer to this question said "11 questions"; the
-   benchmark has 44 questions (11 of them in the `HQLS` quadrant, 10–13 per quadrant). This spec
-   uses 44 and 10–13 per quadrant (AC9) until a person confirms or corrects it.
-2. The configured context-size limit (X3) and its default; it must be above 56,439 bytes plus the
+1. The configured context-size limit (X3) and its default; it must be above 56,439 bytes plus the
    prompt template for the reference arm to run.
-3. (plan stage) How the bootstrap resamples questions × runs (for example questions first, then
+2. (plan stage) How the bootstrap resamples questions × runs (for example questions first, then
    runs within each question), the number of resamples, and the seed.
 
 ## How

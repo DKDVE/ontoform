@@ -48,6 +48,13 @@ Decisions for this item (2026-12-22):
 - **05.5 — No import.** Turtle import is a later item.
 - **05.6 — No schema.** `export` needs no DDL.
 
+Further decisions for this item (2026-12-22, second round):
+
+- **05.7 — Subject IRIs.** R2RML subject IRIs are `{base}{concept}/{key values}`, using the
+  concept's `key` from item 01 (Decision 01.11).
+- **05.8 — Descriptions.** Descriptions are written only as `skos:definition`; `rdfs:comment` is
+  never written. This settles which of the two properties named in 05.1 is used.
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |
@@ -81,15 +88,16 @@ Decisions for this item (2026-12-22):
   entries of that kind, so there are no extra terms.
   (checked by: `tests/export.rs::parses_and_counts_match`)
 - [ ] AC4 — In the R2RML document every concept with a table has one `rr:TriplesMap` whose
-  logical table is that table, with exactly one `rr:subjectMap` and one predicate-object map per
-  attribute to its column; an abstract concept has none. (checked by: `tests/export.rs::r2rml_matches_mappings`)
+  logical table is that table, with exactly one `rr:subjectMap` whose template is the base IRI,
+  the concept's name, `/`, and the concept's `key` columns (05.7), and one predicate-object map
+  per attribute to its column; an abstract concept has none. (checked by: `tests/export.rs::r2rml_matches_mappings`)
 - [ ] AC5 — Every IRI minted for an ontology entry (concept, relationship, attribute, metric,
   rule) starts with the base IRI from `ontology.toml`, or with `urn:ontoform:<name>#` when none
   is set (05.4); vocabulary IRIs (`owl:`, `rdfs:`, `skos:`, `rr:`, `ofm:`) are not affected.
   (checked by: `tests/export.rs::base_iri_and_default`)
 - [ ] AC6 — Every minted term has exactly one `rdfs:label` equal to its name in `ontology.toml`,
-  and every entry with a description has it as `rdfs:comment` or `skos:definition` (which one
-  is Open question 1); an entry without a description has neither.
+  every entry with a description has exactly one `skos:definition` holding it, an entry without
+  a description has none, and no `rdfs:comment` appears anywhere in either document (05.8).
   (checked by: `tests/export.rs::labels_and_descriptions`)
 - [ ] AC7 — `export` takes no DDL (05.6). It runs `check`'s diagnostics that need no DDL (item 01
   AC9) and refuses an ontology for which any error-level one fails, printing the diagnostics,
@@ -121,10 +129,11 @@ Decisions for this item (2026-12-22):
   (05.4) is not resolvable on the web.
 - **Blank nodes and ordering.** Turtle serializers differ in how they order triples and name
   blank nodes; without a fixed rule, AC2 fails.
-- **Subject IRIs need a key.** Every `rr:TriplesMap` needs a subject map, which the ACME
-  mapping builds from a key column (`Claim-{claim_identifier}`,
-  `data.world_P&C_Insurance_Ontology_V1.r2rml:20`). Item 01's concept model (Decision 01.2) has a
-  table and attributes but no key column, so where subject IRIs come from is Open question 2.
+- **Subject IRIs need a key, and the default key needs the DDL.** Every `rr:TriplesMap` needs a
+  subject map, which the ACME mapping builds from a key column (`Claim-{claim_identifier}`,
+  `data.world_P&C_Insurance_Ontology_V1.r2rml:20`). 05.7 uses item 01's `key`, but a concept
+  without an explicit `key` takes its table's DDL primary key (Decision 01.11), and `export`
+  takes no DDL (05.6). How `export` finds the key for such a concept is Open question 1.
 - **Table names in R2RML.** The ACME R2RML names tables with a database prefix
   (`myinsurancecompany.omg-pc-database.claim`, `data.world_P&C_Insurance_Ontology_V1.r2rml:21`);
   ontoform's R2RML uses the table names as written in `ontology.toml`, so the two mappings are not
@@ -135,16 +144,18 @@ Decisions for this item (2026-12-22):
 
 ## Open questions
 
-1. (plan stage) Which TOML field maps to `rdfs:comment` and which to `skos:definition` (05.1),
-   given the description field item 01 carries.
-2. Where R2RML subject IRIs come from: a key column added to item 01's concept model, or another
-   rule (see Risks).
-3. (plan stage) The `ofm:` vocabulary's namespace IRI and the properties of `ofm:Metric` and
+1. How `export` gets the key of a concept that has no explicit `key` (see Risks): refuse such a
+   concept and ask for an explicit `key`, have `extract` always write `key` out, or let `export`
+   take an optional DDL, which would reopen 05.6 and the "No DDL input" non-goal. Until it is
+   answered, AC1 and AC4 cannot pass for concepts without an explicit `key`. Shared with item 01,
+   Open question 3.
+2. (plan stage) The `ofm:` vocabulary's namespace IRI and the properties of `ofm:Metric` and
    `ofm:Rule`.
-4. (plan stage) Which RDF crate, if any, is the dev-dependency parser for AC3.
-5. (plan stage) Where the two documents are written: two files, a directory, or stdout.
-6. (plan stage) How names become IRI local names (spaces, non-ASCII), including escaping
-   `<name>` in the default `urn:ontoform:<name>#`.
+3. (plan stage) Which RDF crate, if any, is the dev-dependency parser for AC3.
+4. (plan stage) Where the two documents are written: two files, a directory, or stdout.
+5. (plan stage) How names become IRI local names (spaces, non-ASCII), including escaping
+   `<name>` in the default `urn:ontoform:<name>#`, and how several key values are joined and
+   escaped in a subject IRI (05.7).
 
 ## How
 
