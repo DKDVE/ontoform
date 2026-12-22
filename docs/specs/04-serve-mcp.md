@@ -1,21 +1,21 @@
 # 04 — `serve` over MCP
 
-**Status:** Approved
+**Status:** In review
 **Backlog item:** 04 · **Depends on:** 01
 
-Sources cited below. There is no ontoform code yet. Facts about rmcp come from its crates.io
-record for version 3.16.0 (published 2026-12-17, Apache-2.0, `rust-version` 1.88), read on
-2026-12-22; they have no `path:line`. Other sources:
+Sources cited below. Facts about rmcp come from its crates.io record for version 3.16.0 (published
+2026-12-17, Apache-2.0, `rust-version` 1.88), read on 2026-12-22; they have no `path:line`. Other
+sources:
 - `CLAUDE.md` in this repository, and other specs in `docs/specs/`.
 
 ## What
 
 A person runs `ontoform serve` on an `ontology.toml`, and any MCP client that speaks stdio —
 Claude Code, Claude Desktop, an agent framework — can look up the business meaning of the data:
-search concepts, get a concept with its table and columns, have a metric explained, and find the
-join path between two concepts. The whole ontology file is also available as an MCP resource.
-The server only reads the ontology; it never changes it, never queries a database and never
-calls an LLM.
+search concepts (by name or by the meaning of a coded value), get a concept with its table,
+columns and coded values with their meanings, have a metric explained, and find the join path
+between two concepts. The whole ontology file is also available as an MCP resource. The server
+only reads the ontology; it never changes it, never queries a database and never calls an LLM.
 
 ## Why
 
@@ -39,6 +39,16 @@ Decisions for this item (2026-12-22):
 - **04.6 — Feature.** A Cargo feature `mcp`, on by default; the binary size is measured with and
   without it.
 - **04.7 — No schema.** `serve` needs no DDL: `join_path` uses the ontology's relationships.
+
+Further decisions for this item (2026-12-22, second round: code values, after item 01's Decision
+01.18):
+
+- **04.8 — Values over MCP.** `get_concept` returns each attribute's `values`, every code with its
+  meaning. `search_concepts` also matches the meanings of attribute values, so a search for
+  "agent" finds the concept whose attribute has `AG = "Agent"`, and the result names the attribute
+  and the code that matched. Reason: the codes and their meanings are what an agent needs to
+  filter correctly (item 00's LQHS diagnosis, `bench/results/schema/lqhs-diagnosis.md`, finding
+  1).
 
 ## Effect on the three goals
 
@@ -97,6 +107,14 @@ Decisions for this item (2026-12-22):
   size)
 - [ ] AC9 — After the ontology file is changed on disk, the running server keeps answering from
   the version it read at start (04.4). (checked by: `tests/serve.rs::no_reload`)
+- [ ] AC10 — On a fixture ontology whose concept `Party Role` has an attribute with `values = { AG
+  = "Agent", PH = "PolicyHolder" }`, `get_concept` returns that attribute with both codes and
+  their meanings, and `search_concepts` with the query "agent" returns `Party Role`, naming the
+  attribute and the code `AG` that matched; the fixture also has a concept named `Agent
+  Commission`, and the same response returns it as a match by name together with `Party Role`,
+  matched only through a value meaning. Both responses match committed expected responses byte for
+  byte, and an attribute without `values` returns none (04.8). (checked by:
+  `tests/serve.rs::values_in_concepts_and_search`)
 
 ## Constraints from CLAUDE.md
 
@@ -132,6 +150,9 @@ Decisions for this item (2026-12-22):
 2. (plan stage) Whether "not found" is a tool result with `isError: true` or a JSON-RPC error.
 3. (plan stage) Which rmcp minor version and features, and how the golden responses in AC2 are
    kept free of version strings that change on upgrade.
+4. (plan stage) How `search_concepts` matches value meanings (whole words or substrings; AC10
+   already requires case to be ignored) and how results matched by name and by a value meaning
+   are ordered (04.8).
 
 ## How
 

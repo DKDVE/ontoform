@@ -66,7 +66,7 @@ Further decisions for this item (2026-12-22, fourth round):
 
 - **05.10 — The `ofm:` vocabulary.** Namespace `https://dkdve.github.io/ontoform/ns#`; terms
   `ofm:Metric`, `ofm:Rule`, `ofm:aggregation`, `ofm:measure`, `ofm:filter`, `ofm:grain`,
-  `ofm:statement` and `ofm:predicate`.
+  `ofm:statement` and `ofm:predicate`. (`ofm:values` added by 05.14, 2026-12-22.)
 - **05.11 — Output.** `export --out-dir <dir>` (default `export/`) writes `ontology.ttl` and
   `mapping.r2rml.ttl`; nothing is written to stdout.
 - **05.12 — Local names.** Names are percent-encoded as IRI path segments. Several key values are
@@ -82,6 +82,14 @@ Further decisions for this item (2026-12-22, fifth round: code values, after ite
   `{base}{concept}/{attribute}/values/{code}`, each segment percent-encoded as in 05.12. Schemes
   and value concepts carry no `rdfs:label`; their names are the code and the meaning above. Values
   are not part of the R2RML mapping.
+
+Further decisions for this item (2026-12-22, sixth round):
+
+- **05.14 — `ofm:values`.** The vocabulary of 05.10 gains `ofm:values`: the attribute's
+  `owl:DatatypeProperty` is its subject and the attribute's `skos:ConceptScheme` (05.13) its
+  object. Resolves Open question 2.
+- **05.15 — No empty codes.** An empty code cannot reach `export`: it is `error[invalid-values]`
+  in `check` (item 01, Decision 01.20), which `export` runs (AC7). Resolves Open question 4.
 
 ## Effect on the three goals
 
@@ -113,20 +121,23 @@ Further decisions for this item (2026-12-22, fifth round: code values, after ite
   final newline. (checked by: `tests/export.rs::output_is_stable`)
 - [ ] AC3 — Both documents parse as Turtle with an independent parser; in the ontology document
   every concept is exactly one `owl:Class`, every relationship one `owl:ObjectProperty`, every
-  attribute one `owl:DatatypeProperty`, every metric one individual of `ofm:Metric` and every
-  rule one individual of `ofm:Rule` (05.1, 05.2), and each of those totals equals the number of
-  entries of that kind, so there are no extra terms. Each `ofm:Metric` carries `ofm:aggregation`
-  and `ofm:measure`, plus `ofm:filter` and one `ofm:grain` per grain attribute when present; each
-  `ofm:Rule` carries `ofm:statement`, plus `ofm:predicate` when present; the `ofm:` prefix is
+  attribute one `owl:DatatypeProperty`, every metric one individual of `ofm:Metric` and every rule
+  one individual of `ofm:Rule` (05.1, 05.2), and each of those totals equals the number of entries
+  of that kind, so there are no extra terms. Each `ofm:Metric` carries `ofm:aggregation` and
+  `ofm:measure`, plus `ofm:filter` and one `ofm:grain` per grain attribute when present; each
+  `ofm:Rule` carries `ofm:statement`, plus `ofm:predicate` when present; each attribute with
+  `values` carries exactly one `ofm:values` (05.14); the `ofm:` prefix is
   `https://dkdve.github.io/ontoform/ns#`, and no other `ofm:` term appears (05.10).
   (checked by: `tests/export.rs::parses_and_counts_match`)
 - [ ] AC9 — For a fixture with two attributes carrying `values` (one with a code that needs
-  percent-encoding), the ontology document has one `skos:ConceptScheme` per such attribute and
-  one `skos:Concept` per value, each with exactly one `skos:notation` equal to the code, one
+  percent-encoding), the ontology document has one `skos:ConceptScheme` per such attribute and one
+  `skos:Concept` per value, each with exactly one `skos:notation` equal to the code, one
   `skos:prefLabel` equal to the meaning and one `skos:inScheme` naming its attribute's scheme, at
   the IRIs of 05.13; the totals equal the numbers in the fixture, and an attribute without
-  `values` mints no scheme. How the scheme is linked to the attribute's `owl:DatatypeProperty` is
-  Open question 2. (checked by: `tests/export.rs::values_as_skos`)
+  `values` mints no scheme. The attribute's `owl:DatatypeProperty` has exactly one `ofm:values`
+  whose object is its scheme (05.14); an attribute without `values` has none. A fixture with an
+  empty key is refused with `error[invalid-values]` and writes nothing (05.15, AC7).
+  (checked by: `tests/export.rs::values_as_skos`)
 - [ ] AC4 — In the R2RML document every concept with a table has one `rr:TriplesMap` whose
   logical table is that table, with exactly one `rr:subjectMap` whose template is
   `{base}{concept}/{k1}/{k2}…`: the base IRI, the concept's name percent-encoded as an IRI path
@@ -196,19 +207,20 @@ Further decisions for this item (2026-12-22, fifth round: code values, after ite
 ## Open questions
 
 1. (plan stage) Which RDF crate, if any, is the dev-dependency parser for AC3.
-2. Linking a values scheme to its attribute (raised 2026-12-22; not plan stage, as it adds a
-   term to the published vocabulary of 05.10 or uses one from outside it). SKOS has no property
-   from a datatype property to a concept scheme. Proposal: a new term `ofm:values`, with the
-   attribute's `owl:DatatypeProperty` as subject and the `skos:ConceptScheme` as object; AC3's
-   list of `ofm:` terms then grows by one.
+2. Resolved 2026-12-22 by 05.14. Linking a values scheme to its attribute (raised 2026-12-22;
+   not plan stage, as it adds a term to the published vocabulary of 05.10 or uses one from
+   outside it). SKOS has no property from a datatype property to a concept scheme. Proposal: a
+   new term `ofm:values`, with the attribute's `owl:DatatypeProperty` as subject and the
+   `skos:ConceptScheme` as object; AC3's list of `ofm:` terms then grows by one.
 3. (plan stage) The literal form of `skos:notation` and `skos:prefLabel` (plain string or typed,
    with or without a language tag), fixed for byte-stable output (AC2).
-4. An empty code (raised 2026-12-22 by the spec review; not plan stage, as it decides an IRI
-   that `export` publishes). Under 05.13 a value with an empty code would get the IRI
-   `{base}{concept}/{attribute}/values/` and an empty `skos:notation`. If item 01's Open
-   question 6 is decided as proposed (an empty key is `error[invalid-values]`), `export` refuses
-   such a file (AC7) and this case cannot occur. If it is decided otherwise, proposal: an empty
-   code is percent-encoded like any other, giving the IRI above, with `skos:notation ""`.
+4. Resolved 2026-12-22 by 05.15. An empty code (raised 2026-12-22 by the spec review; not plan
+   stage, as it decides an IRI that `export` publishes). Under 05.13 a value with an empty code
+   would get the IRI `{base}{concept}/{attribute}/values/` and an empty `skos:notation`. If item
+   01's Open question 6 is decided as proposed (an empty key is `error[invalid-values]`),
+   `export` refuses such a file (AC7) and this case cannot occur. If it is decided otherwise,
+   proposal: an empty code is percent-encoded like any other, giving the IRI above, with
+   `skos:notation ""`.
 
 ## How
 

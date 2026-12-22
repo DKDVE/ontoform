@@ -105,9 +105,14 @@ diagnosis):
   (`bench/results/schema/lqhs-diagnosis.md`, finding 1).
 - **01.19 — `check` stays DDL-only.** `check` validates the syntax of `values` (a table whose
   meanings are non-empty strings) and reports `error[invalid-values]` otherwise, but never reads
-  data to confirm that the values occur in the column: `check` reads only `ontology.toml` and
-  the DDL. `invalid-values` needs no DDL, so it is in the schema-free group (AC2, AC9) that
-  items 04 and 05 run.
+  data to confirm that the values occur in the column: `check` reads only `ontology.toml` and the
+  DDL. `invalid-values` needs no DDL, so it is in the schema-free group (AC2, AC9) that items 04
+  and 05 run.
+
+Further decision for this item (2026-12-22, sixth round):
+
+- **01.20 — Empty keys.** An empty key in `values` (`"" = "..."`) is `error[invalid-values]`: an
+  empty field is not a value (item 02, Decision 02.20). Resolves Open question 6.
 
 Fields this format must carry because later items decided so: a name and an optional base IRI
 (item 05, Decision 05.4), an optional description on entries (item 05, Decision 05.1), and an
@@ -155,21 +160,21 @@ a library entry point for those items. The `ontoform check` command always takes
   them with more than one column.
   (checked by: `tests/check.rs::acme_example_passes`)
 - [ ] AC2 — For each diagnostic code `check` defines, a committed fixture triggers exactly that
-  code, with the file and line of the offending entry. The codes include at least: duplicate
-  name; concept mapped to an unknown table; attribute mapped to an unknown column; relationship
-  naming an unknown concept; join column not in the concept's table; cardinality other than the four values of 01.16;
-  metric with an unknown aggregation or measure column; metric filter that does not parse in the
-  SQLite dialect; rule predicate that does not parse in the SQLite dialect; metric filter or rule
-  predicate naming an unknown table or column; metric filter or measure column naming a column
-  outside its concept's table (01.10); concept with a table that has no `key` (01.12); `key`
-  column not in the concept's table in the DDL (01.12); grain naming an attribute the metric's
-  concept does not have (01.14); metric belonging to an unknown or abstract concept; missing
-  ontology name; abstract concept (a warning, 01.13); `key` on a concept without a table
-  (`warning[key-without-table]`, 01.17); malformed `values` on an attribute
-  (`error[invalid-values]`, 01.19); unsupported format version. The test enumerates every
-  variant of the code type, and each variant is tagged as needing the DDL or not. Every code
-  name is kebab-case, and the human-readable output prints it as `error[<code>]` or
-  `warning[<code>]` (01.15).
+  code, with the file and line of the offending entry. The codes include at least: duplicate name;
+  concept mapped to an unknown table; attribute mapped to an unknown column; relationship naming
+  an unknown concept; join column not in the concept's table; cardinality other than the four
+  values of 01.16; metric with an unknown aggregation or measure column; metric filter that does
+  not parse in the SQLite dialect; rule predicate that does not parse in the SQLite dialect;
+  metric filter or rule predicate naming an unknown table or column; metric filter or measure
+  column naming a column outside its concept's table (01.10); concept with a table that has no
+  `key` (01.12); `key` column not in the concept's table in the DDL (01.12); grain naming an
+  attribute the metric's concept does not have (01.14); metric belonging to an unknown or abstract
+  concept; missing ontology name; abstract concept (a warning, 01.13); `key` on a concept without
+  a table (`warning[key-without-table]`, 01.17); malformed `values` on an attribute
+  (`error[invalid-values]`, 01.19, 01.20); unsupported format version. The test enumerates every
+  variant of the code type, and each variant is tagged as needing the DDL or not. Every code name
+  is kebab-case, and the human-readable output prints it as `error[<code>]` or `warning[<code>]`
+  (01.15).
   (checked by: `tests/check.rs::each_code_has_a_fixture`)
 - [ ] AC3 — Any error-level diagnostic makes `check` exit with code 1; running `ontoform check`
   without a DDL path is a usage error with exit code 2; an `ontology.toml` or DDL that is missing,
@@ -213,11 +218,12 @@ a library entry point for those items. The `ontoform check` command always takes
   files. (checked by: `tests/check.rs::codes_are_stable_and_documented` and that `verify.sh`
   step)
 - [ ] AC13 — An attribute with `values = { AG = "Agent", PH = "Policyholder" }` passes `check`
-  without a diagnostic; `values` that is not a table, has a meaning that is not a string, or has
-  an empty meaning gives `error[invalid-values]` with the attribute's file and line (01.19), also
-  through the schema-free entry point (AC9). A
-  `values` key that does not occur in the column's data still passes: `check` opens no file
-  other than `ontology.toml` and the DDL. (checked by: `tests/check.rs::attribute_values`)
+  without a diagnostic; `values` that is not a table, has a meaning that is not a string, has an
+  empty meaning, or has an empty key (01.20) gives `error[invalid-values]` with the attribute's
+  file and line (01.19), also through the schema-free entry point (AC9). A `values` key that does
+  not occur in the column's data still passes: `check` opens no file other than `ontology.toml`
+  and the DDL.
+  (checked by: `tests/check.rs::attribute_values`)
 
 ## Constraints from CLAUDE.md
 
@@ -269,11 +275,12 @@ a library entry point for those items. The `ontoform check` command always takes
    may list its values with their meanings, e.g. `values = { AG = "Agent", PH = "Policyholder"
    }`. The companion proposal for 02 (an opt-in `--sample-values` flag) is in spec 02's Open
    questions.
-6. Whether an empty key (`"" = "..."`) is allowed in `values` (raised 2026-12-22 by the spec
-   review; not plan stage, as it decides whether `check` reports `error[invalid-values]`, AC13).
-   Proposal, aligned with item 02's Open question 8, with which it must be decided together: an
-   empty key is not a value and gives `error[invalid-values]`, so no empty code reaches
-   `extract`'s output or `export` (item 05, 05.13).
+6. Resolved 2026-12-22 by 01.20 (approved as proposed). Whether an empty key (`"" = "..."`) is
+   allowed in `values` (raised 2026-12-22 by the spec review; not plan stage, as it decides
+   whether `check` reports `error[invalid-values]`, AC13). Proposal, aligned with item 02's Open
+   question 8, with which it must be decided together: an empty key is not a value and gives
+   `error[invalid-values]`, so no empty code reaches `extract`'s output or `export` (item 05,
+   05.13).
 7. (plan stage) Whether `check`'s reference-checking needs `sqlparser`'s `visitor` feature,
    which today only `eval` turns on (`Cargo.toml:47`).
 

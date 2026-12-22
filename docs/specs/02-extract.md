@@ -136,7 +136,13 @@ diagnosis, and item 03's refusal of a draft without the sampling line.
   or a foreign key, is sampled; a column that is, on its own, the whole primary key is never
   sampled, even if it is also a foreign key. The extension must be lowercase `.csv`, as in item
   00. The meanings are proposed by the model from the codes alone; no lookup table outside the
-  DDL, such as ACME's `Party_Role.csv`, is read. This narrows 02.17's "every column".
+  DDL, such as ACME's `Party_Role.csv`, is read. This narrows 02.17's "every column". Added
+  2026-12-22 (seventh round): an empty field is not a value, so the distinct values and the
+  threshold count non-empty fields only, and a column with no non-empty field is not sampled or
+  listed (resolving Open question 8; item 01, Decision 01.20). A column is also sampled only if at
+  least one non-empty value repeats, that is, its distinct non-empty values are fewer than its
+  non-empty rows, so identifiers such as claim and policy numbers are excluded even when they are
+  not the primary key.
 - **02.21 — The committed ACME draft samples values.** The committed ACME draft (AC1) and item
   03's generated arm are built with `--sample-values bench/acme/data`. Comparing the generated
   arm with and without sampled values is a possible later item, not part of 0.1.
@@ -156,7 +162,7 @@ error.
 |---|---|---|
 | Reproducible | + | Every model response goes through `ResponseCache`; a committed cache replays the draft byte for byte with no key or network. JSON-to-TOML conversion is deterministic (02.3). Sampled values enter the prompt in a fixed order, so they are part of the cache key; changed data means a new recording, not a silent drift. |
 | Lightweight | − | Adds dag-agent and its HTTP and LLM client dependencies, and the `extract` feature is on by default (02.9), so a plain build includes them. Containment: dag-agent is an optional dependency without its default `tui` feature (`dag-agent:Cargo.toml:70`), and the `--no-default-features` build used for `check` (item 01 AC5) excludes it; binary sizes with and without the feature are recorded (AC10). `--sample-values` reads CSV files with the `csv` crate only (02.20), not item 00's bundled SQLite (`Cargo.toml:18`). `csv` is today optional behind `eval` (`Cargo.toml:19`, `:37-48`) and would move into the default build through `extract`; no C build is added. |
-| Honest numbers | 0 | Produces no numbers. `--sample-values` gives the generated ontology data the schema-only arm never sees (on ACME, five text columns with non-empty values, among them the `AG`/`PH` codes; whether all-empty columns are listed is Open question 8; see Risks), and the committed ACME draft uses it (02.21); the header records it (02.18) so item 03 reports it (03.11). Keeps the reference ontology, the R2RML mapping and the benchmark questions and gold SQL out of the inputs (02.2); it cannot rule out training-data leakage, which item 03 must report. |
+| Honest numbers | 0 | Produces no numbers. `--sample-values` gives the generated ontology data the schema-only arm never sees (on ACME, two text columns: the `AG`/`PH` codes and `Year`; see Risks), and the committed ACME draft uses it (02.21); the header records it (02.18) so item 03 reports it (03.11). Keeps the reference ontology, the R2RML mapping and the benchmark questions and gold SQL out of the inputs (02.2); it cannot rule out training-data leakage, which item 03 must report. |
 
 ## Non-goals
 
@@ -176,9 +182,11 @@ error.
 ## Acceptance criteria
 
 - [ ] AC1 — `ontoform extract` on the ACME DDL with `--sample-values bench/acme/data` (02.21) and
-  the committed cache, no API key set and an
-  inner executor that fails on any call, writes an `ontology.toml` byte-identical to the
-  committed expected draft. (checked by: `tests/extract.rs::acme_draft_replays_offline`)
+  the committed cache, no API key set and an inner executor that fails on any call, writes an
+  `ontology.toml` byte-identical to the committed expected draft, whose header lists exactly
+  `Agreement_Party_Role.Party_Role_Code` and `Policy_Amount.Amount_Type_Code` as sampled (02.18,
+  02.20).
+  (checked by: `tests/extract.rs::acme_draft_replays_offline`)
 - [ ] AC2 — The draft written in AC1 passes `ontoform check` against the ACME DDL with exit
   code 0. (checked by: `tests/extract.rs::acme_draft_passes_check`)
 - [ ] AC3 — The pipeline has exactly the five nodes of 02.1, in that dependency order, and each
@@ -254,19 +262,25 @@ error.
   (checked by: `tests/extract.rs::no_data_without_sample_values`)
 - [ ] AC18 — With `--sample-values` on a fixture directory whose DDL writes types in lower case
   (`varchar`, `char`) and whose CSV files have stems in another case than the table names, exactly
-  these columns have their distinct values in every node's prompt, in bytewise order (02.17,
-  02.20): text columns with 3 and 49 distinct values, a text column with 2 distinct values that is
-  one of two primary-key columns, and a text column with 2 distinct values that is a foreign key
-  and not in the primary key. These are not sampled: a text column with 50 values, a text column
-  that is the table's whole primary key, and an integer column with 3 values. Three files are
-  never read: a CSV whose stem names no DDL table, a non-`.csv` file (a `.r2rml` file, as in
-  `bench/acme/data/`), and a file with the upper-case extension `.CSV` named after a DDL table
-  that has no lower-case `.csv`. Each holds distinctive strings that appear in no prompt and no
-  draft; the test does not rely on file permissions, which do not stop root or work on every
-  platform. With the threshold set to 4, only the 3-value column, the composite-primary-key column
-  and the foreign-key column are sampled. The fixture has no empty fields, so the result does not
-  depend on Open question 8. The draft written from a mock reply carries those columns' `values`
-  (item 01, 01.18), passes `check`, and its header names the sampled columns (02.18). An over-long
+  these columns have their distinct non-empty values in every node's prompt, in bytewise order
+  (02.17, 02.20): a text column with 3 distinct values in more rows than that, and a text column
+  with 49 distinct values in more than 49 non-empty rows, plus some empty fields (counting the
+  empty field as a value would make 50 and wrongly exclude it); a text column with 2 distinct
+  values in 4 rows that is one of two primary-key columns; and a text column with 2 distinct
+  values in 4 rows that is a foreign key and not in the primary key. These are not sampled: a text
+  column with 50 distinct values in more than 50 non-empty rows (excluded by the threshold alone);
+  a text column that is the table's whole primary key, whose CSV repeats one value so that only
+  the whole-key rule excludes it; an integer column with 3 values; a text column whose 5 non-empty
+  values are all different, plus some empty fields (an identifier; comparing distinct values with
+  all rows instead of non-empty rows would wrongly sample it); and a text column that is empty in
+  every row. Three files are never read: a CSV whose stem names no DDL table, a non-`.csv` file (a
+  `.r2rml` file, as in `bench/acme/data/`), and a file with the upper-case extension `.CSV` named
+  after a DDL table that has no lower-case `.csv`. Each holds distinctive strings that appear in
+  no prompt and no draft; the test does not rely on file permissions, which do not stop root or
+  work on every platform. With the threshold set to 4, only the 3-value column, the
+  composite-primary-key column and the foreign-key column are sampled. The draft written from a
+  mock reply carries those columns' `values` (item 01, 01.18), passes `check`, and its header
+  names exactly the sampled columns, not the all-empty or identifier columns (02.18). An over-long
   prompt caused by sampled values fails with the node-naming error of AC11, naming the first node
   (concepts).
   (checked by: `tests/extract.rs::sample_values_under_threshold`)
@@ -324,17 +338,19 @@ error.
   an error rather than a silent cut. Sampled values (02.17) count toward the same limit.
 - **What sampling gives on ACME.** Every DDL table's CSV has at most 12 data rows
   (`bench/acme/data/Policy_Amount.csv` has 13 lines with its header), so every text column is
-  under the threshold of 50. Under 02.20, five text columns hold values other than empty fields
-  (checked 2026-12-22): `Agreement_Party_Role.Party_Role_Code` (`AG`, `PH`; one of four
-  primary-key columns), `Catastrophe.Catastrophe_Name` (four names), `Claim.Company_Claim_Number`
-  and `Policy.Policy_Number` (two business identifiers each, which are sampled because they are
-  text and not a whole key), and `Policy_Amount.Amount_Type_Code` (`Year`). The other text columns
-  are empty in every row (Open question 8). `*_Identifier` columns, amounts and dates are not text
-  in the DDL and are never sampled.
-- **Small tables blur the threshold.** On ACME every text column is under the threshold, so it
-  cannot tell codes from identifiers: the claim and policy numbers are sampled, sent to the
-  provider, and the model is asked for their "meanings". On tables of real size such identifiers
-  have far more distinct values than the threshold; the ACME outcome does not carry over.
+  under the threshold of 50. Of the 18 text columns, 13 are empty in every row and are not sampled
+  (02.20). Of the other five, the repeat rule of 02.20 excludes `Claim.Company_Claim_Number` and
+  `Policy.Policy_Number` (2 distinct values in 2 rows each) and `Catastrophe.Catastrophe_Name` (4
+  names in 4 rows). Two columns are sampled (checked 2026-12-22):
+  `Agreement_Party_Role.Party_Role_Code` (`AG`, `PH` in 4 rows; one of four primary-key columns)
+  and `Policy_Amount.Amount_Type_Code` (`Year` in 6 non-empty rows). `*_Identifier` columns,
+  amounts and dates are not text in the DDL and are never sampled. On valid data a single-column
+  primary key never repeats a value, so the repeat rule already excludes it; the whole-key rule of
+  02.20 matters only for data that breaks its own key.
+- **Small tables blur the repeat rule.** The repeat rule (02.20) keeps identifiers out, but on
+  tables as small as ACME's it also drops genuine categories whose values happen to occur once
+  each, such as the four catastrophe names. On tables of real size, categories repeat and
+  identifiers stay over the threshold, so the ACME outcome does not carry over.
 - **Meanings are the model's guess.** The meanings of `AG` and `PH` (and of `UW`, which no ACME
   row uses) are in `bench/acme/data/Party_Role.csv` (`AG,Agent`, `PH,PolicyHolder`), a table the
   DDL only refers to through a foreign key (`ACME:ACME_Insurance/DDL/ACME_small.ddl:137`) and
@@ -381,23 +397,26 @@ error.
 7. Resolved 2026-12-22 by 02.22. Whether `extract` refuses, or repairs through 02.4, a `values`
    key that is not among the sampled values (raised 2026-12-22 by the spec review; not plan
    stage, as it decides what a draft may contain).
-8. Whether an empty field counts as a distinct value (raised 2026-12-22 by the spec review; not
-   plan stage, as it decides which columns the header lists, 02.18, and item 03 reports, 03.11).
-   On ACME, 13 of the 18 text columns are empty in every row. Proposal: an empty field is not a
-   value; a column whose fields are all empty is not sampled and not listed. This question and
-   item 01's Open question 6 must be decided together: if an empty key fails `check` but an
-   empty field is a value, a draft that lists the empty field as a value fails `check`, and
-   `extract` exits 1 if the model keeps it through 3 repairs (AC5); on ACME this concerns mixed
-   columns such as `Policy_Amount.Amount_Type_Code` (empty and `Year`). Related: item 01's Open
-   question 6 (whether `check` allows an empty key in `values`); under 05.13 an empty code would
-   get an IRI ending in `/values/` and an empty `skos:notation`, which item 05's Open question 4
-   covers.
+8. Resolved 2026-12-22 by 02.20 and item 01's 01.20 (approved as proposed). Whether an empty
+   field counts as a distinct value (raised 2026-12-22 by the spec review; not plan stage, as it
+   decides which columns the header lists, 02.18, and item 03 reports, 03.11). On ACME, 13 of
+   the 18 text columns are empty in every row. Proposal: an empty field is not a value; a column
+   whose fields are all empty is not sampled and not listed. This question and item 01's Open
+   question 6 must be decided together: if an empty key fails `check` but an empty field is a
+   value, a draft that lists the empty field as a value fails `check`, and `extract` exits 1 if
+   the model keeps it through 3 repairs (AC5); on ACME this concerns mixed columns such as
+   `Policy_Amount.Amount_Type_Code` (empty and `Year`). Related: item 01's Open question 6
+   (whether `check` allows an empty key in `values`); under 05.13 an empty code would get an IRI
+   ending in `/values/` and an empty `skos:notation`, which item 05's Open question 4 covered;
+   05.15 has since resolved it.
 9. (plan stage) The exact syntax of the header's sampling line (02.18), which item 03 parses
    (Decision 03.11), and the order of columns in the prompt (for example DDL order).
 10. (plan stage) Whether `extract` notes on stderr that it dropped `values` from a reply when
     sampling is off (02.22).
 11. (plan stage) The name of the threshold option, and what happens to a DDL table with no CSV
     in `<DIR>` (skipped, or a warning).
+12. (plan stage) Whether a field made only of whitespace counts as empty (02.20; item 01,
+    Decision 01.20).
 
 ## How
 
