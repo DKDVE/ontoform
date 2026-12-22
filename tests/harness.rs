@@ -4,7 +4,10 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use ontoform::bench::{verify_checksums, BenchError, ChecksumProblem};
+use dag_agent::engine::{NodeError, NodeExecutor};
+use ontoform::bench::{
+    run_arm, verify_checksums, Arm, ArmResult, BenchError, ChecksumProblem, RunConfig, Slot,
+};
 
 /// The repository's `bench/` directory.
 fn bench_dir() -> PathBuf {
@@ -459,4 +462,359 @@ fn model_sql_cannot_write() {
     }
     let after = gold_results(&db, &questions, &overrides, &limits).unwrap();
     assert_eq!(before, after);
+}
+
+const MODEL: &str = "openai:mock-model-2026-12-22";
+
+/// A recording config for a temp bench directory.
+fn record_config(bench: &Path, runs: Option<u32>) -> RunConfig {
+    let mut config = RunConfig::new(Arm::Schema, bench);
+    config.record = true;
+    config.model = Some(MODEL.to_owned());
+    config.runs = runs;
+    config
+}
+
+/// Runs an arm with a clone of `executor` behind every cache file.
+async fn run_with<E>(config: &RunConfig, executor: &E) -> Result<ArmResult, BenchError>
+where
+    E: NodeExecutor + Clone + 'static,
+{
+    let factory = |_: &Slot| -> Box<dyn NodeExecutor> { Box::new(executor.clone()) };
+    run_arm(config, &factory).await
+}
+
+/// A replay that fails on any call.
+async fn replay(config: &RunConfig) -> Result<ArmResult, BenchError> {
+    let factory = |slot: &Slot| -> Box<dyn NodeExecutor> {
+        Box::new(ontoform::bench::ReplayOnly::new(slot.clone()))
+    };
+    run_arm(config, &factory).await
+}
+
+/// The lines of a cache file, parsed.
+fn entries(path: &Path) -> Vec<dag_agent::replay::CacheEntry> {
+    std::fs::read(path)
+        .unwrap()
+        .split(|b| *b == b'\n')
+        .filter(|l| !l.is_empty())
+        .map(|l| dag_agent::replay::CacheEntry::from_json_line(l).unwrap())
+        .collect()
+}
+
+/// The file, entry and `ts` checks of AC7 over an arm's cache directory.
+fn check_cache_files(cache: &Path, questions: &[ontoform::bench::Question], runs: u32) {
+    for q in questions {
+        let dir = cache.join(&q.id);
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        let expected: Vec<String> = (1..=runs).map(|r| format!("run-{r:02}.jsonl")).collect();
+        assert_eq!(names, expected, "files of {}", q.id);
+        let mut ts = Vec::new();
+        let mut input_hashes = Vec::new();
+        for name in &names {
+            let lines = entries(&dir.join(name));
+            assert_eq!(lines.len(), 1, "{}/{name} holds one entry", q.id);
+            ts.push(lines[0].ts.clone());
+            input_hashes.push(lines[0].components.as_ref().unwrap().input_hash.clone());
+        }
+        let mut distinct = ts.clone();
+        distinct.sort();
+        distinct.dedup();
+        assert_eq!(distinct.len(), ts.len(), "distinct ts for {}", q.id);
+        assert!(input_hashes.iter().all(|h| *h == input_hashes[0]));
+    }
+}
+
+/// AC7: one cache file per run, each one entry, distinct `ts`, same prompt.
+#[tokio::test]
+async fn one_cache_file_per_run() {
+    let questions = ontoform::bench::load_questions(&acme_dir()).unwrap();
+    for runs in [None, Some(3)] {
+        let temp = common::copy_bench();
+        let executor = common::CountingExecutor::new(common::mock_replies(&acme_dir()), "x");
+        let result = run_with(&record_config(temp.path(), runs), &executor)
+            .await
+            .unwrap();
+        let n = runs.unwrap_or(5);
+        assert_eq!(result.run.runs, n);
+        assert_eq!(executor.calls(), 44 * n as usize);
+        check_cache_files(&temp.path().join("cache/schema"), &questions, n);
+    }
+    // The prompt: identical for every run, with no run number and no temperature.
+    let spec = ontoform::bench::node_spec(MODEL);
+    let inputs = ontoform::bench::node_inputs("DDL", &questions[0].prompt);
+    let message =
+        dag_agent::nodes::user_message(&spec, &inputs, &ontoform::bench::run_context()).unwrap();
+    let all = format!("{}\n{message}", spec.agent.preamble).to_lowercase();
+    assert!(!all.contains("temperature"));
+    assert!(!all.contains("run-0") && !all.contains("run 1") && !all.contains("run 5"));
+
+    // After the person's live recording (step 13), the committed caches too.
+    let committed = bench_dir().join("cache/schema");
+    if committed.join("run.toml").is_file() {
+        check_cache_files(&committed, &questions, 5);
+    }
+}
+
+/// AC10: a replay of the committed caches calls nothing; with the fixtures until step 13.
+#[tokio::test]
+async fn no_call_bypasses_cache() {
+    let temp = common::copy_bench();
+    common::copy_fixture_cache(temp.path());
+    let failing = common::FailingExecutor::always(NodeError::ProviderError("no".into()));
+    let result = run_with(&RunConfig::new(Arm::Schema, temp.path()), &failing)
+        .await
+        .unwrap();
+    assert_eq!(failing.calls(), 0);
+    assert_eq!(result.questions.len(), 44);
+
+    let committed = bench_dir();
+    if committed.join("cache/schema/run.toml").is_file() {
+        let failing = common::FailingExecutor::always(NodeError::ProviderError("no".into()));
+        run_with(&RunConfig::new(Arm::Schema, &committed), &failing)
+            .await
+            .unwrap();
+        assert_eq!(failing.calls(), 0);
+    }
+}
+
+/// Writes the fixture caches from a mock. Run by hand when the prompt, the SQLite version or
+/// the data change: `cargo test --features eval --test harness record_fixture_caches -- --ignored`.
+#[tokio::test]
+#[ignore = "writes tests/fixtures/harness; run by hand"]
+async fn record_fixture_caches() {
+    let temp = common::copy_bench();
+    let executor = common::CountingExecutor::new(common::mock_replies(&acme_dir()), "x");
+    run_with(&record_config(temp.path(), Some(1)), &executor)
+        .await
+        .unwrap();
+    let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/harness/cache");
+    let _ = std::fs::remove_dir_all(&target);
+    let status = std::process::Command::new("cp")
+        .arg("-r")
+        .arg(temp.path().join("cache"))
+        .arg(&target)
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+/// AC16: a failed call stops the run naming question and run; a resume calls only for the
+/// missing runs; a resume with other flags, or caches without run.toml, are refused.
+#[tokio::test]
+async fn failed_call_stops_and_resumes() {
+    let temp = common::copy_bench();
+    let config = record_config(temp.path(), Some(2));
+    let failing =
+        common::FailingExecutor::on_call(Some(7), NodeError::ProviderError("down".into()));
+    let error = run_with(&config, &failing).await.unwrap_err();
+    let questions = ontoform::bench::load_questions(&acme_dir()).unwrap();
+    // Call 7 is question 4 (index 3), run 1.
+    match &error {
+        BenchError::CallFailed { question, run, .. } => {
+            assert_eq!(question, &questions[3].id);
+            assert_eq!(*run, 1);
+        }
+        other => panic!("expected CallFailed, got {other:?}"),
+    }
+    assert_eq!(error.exit_code(), 1);
+    assert!(temp.path().join("cache/schema/run.toml").is_file());
+
+    // A resume with other flags is refused before any call.
+    for (model, runs) in [
+        (Some("openai:other-model-1"), Some(2)),
+        (Some(MODEL), Some(3)),
+    ] {
+        let mut other = config.clone();
+        other.model = model.map(str::to_owned);
+        other.runs = runs;
+        let counting = common::CountingExecutor::new(Default::default(), "x");
+        let error = run_with(&other, &counting).await.unwrap_err();
+        assert_eq!(error.exit_code(), 2, "{error}");
+        assert_eq!(counting.calls(), 0);
+    }
+
+    let counting = common::CountingExecutor::new(common::mock_replies(&acme_dir()), "x");
+    run_with(&config, &counting).await.unwrap();
+    assert_eq!(counting.calls(), 44 * 2 - 6);
+
+    // Cache files without run.toml.
+    std::fs::remove_file(temp.path().join("cache/schema/run.toml")).unwrap();
+    for record in [true, false] {
+        let mut c = config.clone();
+        c.record = record;
+        let counting = common::CountingExecutor::new(Default::default(), "x");
+        let error = run_with(&c, &counting).await.unwrap_err();
+        assert!(
+            matches!(error, BenchError::CacheWithoutRunToml { .. }),
+            "{error}"
+        );
+        assert_eq!(error.exit_code(), 2);
+        assert_eq!(counting.calls(), 0);
+    }
+}
+
+/// P2: cut-off replies are cached as a marker and replay as no_answer/cut_off.
+#[tokio::test]
+async fn cut_off_reply_is_recorded() {
+    use ontoform::bench::{NoAnswerReason, Outcome, CUT_OFF_MARKER, RIG_LENGTH_NO_ANSWER};
+    for message in ["reply was cut off at 2048 tokens", RIG_LENGTH_NO_ANSWER] {
+        let temp = common::copy_bench();
+        let config = record_config(temp.path(), Some(1));
+        let failing = common::FailingExecutor::always(NodeError::BudgetExhausted(message.into()));
+        let result = run_with(&config, &failing).await.unwrap();
+        assert!(result
+            .questions
+            .iter()
+            .all(|q| q.outcomes == [Outcome::NoAnswer(NoAnswerReason::CutOff)]));
+        let first = config.cache_file(&result.questions[0].id, 1);
+        assert!(entries(&first)[0].response.starts_with(CUT_OFF_MARKER));
+
+        let mut replay_config = config.clone();
+        replay_config.record = false;
+        let replayed = replay(&replay_config).await.unwrap();
+        assert_eq!(replayed.questions, result.questions);
+    }
+    // Other errors still stop the run.
+    for error in [
+        NodeError::ProviderError("down".into()),
+        NodeError::BudgetExhausted("max turns reached".into()),
+    ] {
+        let temp = common::copy_bench();
+        let failing = common::FailingExecutor::always(error);
+        let error = run_with(&record_config(temp.path(), Some(1)), &failing)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, BenchError::CallFailed { .. }), "{error}");
+    }
+    // A live reply starting with the marker stops the run and is not cached.
+    let temp = common::copy_bench();
+    let config = record_config(temp.path(), Some(1));
+    let marker = common::CountingExecutor::new(Default::default(), &format!("{CUT_OFF_MARKER}x"));
+    let error = run_with(&config, &marker).await.unwrap_err();
+    assert!(matches!(error, BenchError::CallFailed { .. }), "{error}");
+    let questions = ontoform::bench::load_questions(&acme_dir()).unwrap();
+    let file = config.cache_file(&questions[0].id, 1);
+    assert!(!file.exists() || std::fs::read(&file).unwrap().is_empty());
+}
+
+/// Writes `SHA256SUMS` for a temp copy of `bench/acme/` after a test changed a file.
+fn reseal(acme: &Path) {
+    let mut files = Vec::new();
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                walk(root, &p, out);
+            } else {
+                out.push(
+                    p.strip_prefix(root)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/"),
+                );
+            }
+        }
+    }
+    walk(acme, acme, &mut files);
+    files.retain(|f| f != "SHA256SUMS");
+    files.sort();
+    let mut text = String::new();
+    for f in files {
+        use sha2::Digest;
+        let digest = sha2::Sha256::digest(std::fs::read(acme.join(&f)).unwrap());
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        text.push_str(&format!("{hex}  {f}\n"));
+    }
+    std::fs::write(acme.join("SHA256SUMS"), text).unwrap();
+}
+
+/// P1: the instruction limit gives the same outcome every time; run.toml pins it and the
+/// SQLite version; a gold query over the limit refuses the run.
+#[tokio::test]
+async fn instruction_limit_is_deterministic() {
+    use ontoform::bench::{Database, QueryLimits, QueryOutcome};
+    let db = Database::load(&acme_dir()).unwrap();
+    let endless =
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c";
+    let limits = QueryLimits::new(10_000);
+    let first = db.query(endless, &limits).unwrap();
+    assert!(matches!(first, QueryOutcome::OverLimit { .. }));
+    for _ in 0..10 {
+        assert_eq!(db.query(endless, &limits).unwrap(), first);
+    }
+    assert!(matches!(
+        db.query("SELECT count(*) FROM claim", &limits).unwrap(),
+        QueryOutcome::Rows { .. }
+    ));
+
+    // A replay with another limit, or a run.toml naming another SQLite version, exits 2.
+    let temp = common::copy_bench();
+    common::copy_fixture_cache(temp.path());
+    let mut other = RunConfig::new(Arm::Schema, temp.path());
+    other.query_instruction_limit = Some(5);
+    assert_eq!(replay(&other).await.unwrap_err().exit_code(), 2);
+    let run_toml = temp.path().join("cache/schema/run.toml");
+    let text = std::fs::read_to_string(&run_toml).unwrap();
+    let version = rusqlite::version();
+    std::fs::write(&run_toml, text.replace(version, "3.0.0")).unwrap();
+    let error = replay(&RunConfig::new(Arm::Schema, temp.path()))
+        .await
+        .unwrap_err();
+    assert_eq!(error.exit_code(), 2);
+    assert!(error.to_string().contains("SQLite version"), "{error}");
+
+    // Every real gold query finishes within one progress step (spec, For the person), so a
+    // replacement that never ends stands in for a gold query over the limit.
+    let temp = common::copy_bench();
+    let acme = temp.path().join("acme");
+    let questions = ontoform::bench::load_questions(&acme).unwrap();
+    let q = &questions[0];
+    let overrides = std::fs::read_to_string(acme.join("gold-overrides.toml")).unwrap();
+    std::fs::write(
+        acme.join("gold-overrides.toml"),
+        format!(
+            "{overrides}\n[[override]]\nquestion = \"{}\"\nquery = \"{}\"\nreason = \"test\"\nsql = '''{endless}'''\n",
+            q.id, q.gold[0].id
+        ),
+    )
+    .unwrap();
+    reseal(&acme);
+    let counting = common::CountingExecutor::new(Default::default(), "x");
+    let mut config = record_config(temp.path(), Some(1));
+    config.query_instruction_limit = Some(10_000);
+    let error = run_with(&config, &counting).await.unwrap_err();
+    assert!(
+        matches!(&error, BenchError::GoldOverLimit { question, .. } if *question == q.id),
+        "{error}"
+    );
+    assert_eq!(error.exit_code(), 2);
+    assert_eq!(counting.calls(), 0);
+}
+
+/// P1: the wall-clock net stops the run with an error naming question and run.
+#[tokio::test]
+async fn wall_clock_net_stops_the_run() {
+    let temp = common::copy_bench();
+    let mut config = record_config(temp.path(), Some(1));
+    config.query_instruction_limit = Some(u64::MAX / 2);
+    config.wall_clock_net = std::time::Duration::from_millis(1);
+    let endless = "```sql\nWITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c\n```";
+    let executor = common::CountingExecutor::new(Default::default(), endless);
+    let error = run_with(&config, &executor).await.unwrap_err();
+    let questions = ontoform::bench::load_questions(&acme_dir()).unwrap();
+    match &error {
+        BenchError::WallClock { what, .. } => {
+            assert!(
+                what.contains(&questions[0].id) && what.contains("run 01"),
+                "{what}"
+            );
+        }
+        other => panic!("expected WallClock, got {other:?}"),
+    }
+    assert_eq!(error.exit_code(), 1);
 }
