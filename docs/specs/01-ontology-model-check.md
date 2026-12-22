@@ -224,6 +224,24 @@ a library entry point for those items. The `ontoform check` command always takes
 2. (plan stage) Where the JSON output schema is documented.
 3. (plan stage) Whether `benches/check.rs` uses criterion, a dev-dependency.
 4. (plan stage) How the DDL is split into statements.
+5. Code values (raised 2026-12-22 by the item 00 LQHS diagnosis; not plan stage, as
+   it changes behaviour). The LQHS failures of the schema-only baseline come mostly from code
+   values that exist only in the data:
+
+   > "30 of the 48 wrong, invalid or cut-off replies return no rows because they filter
+   > `Agreement_Party_Role.Party_Role_Code` on a guessed value (`'Agent'`, `'AGENT'`,
+   > `'Holder'`, `'Policyholder'`, `'PolicyHolder'`). The data uses `AG` and `PH`. These codes
+   > appear only in the CSV rows, not in the DDL, so the schema-only arm has no way to know
+   > them." (`bench/results/schema/lqhs-diagnosis.md`, finding 1; baseline
+   > `openai:gpt-oss-120b`, recorded 2026-12-22, 5 runs, `bench/cache/schema`: LQHS 4.0%, 2 of
+   > 50 correct)
+
+   The diagnosis also finds that fixing the codes alone turns none of those replies correct
+   (finding 2), so code values are necessary context, not sufficient. 01 has no way to record
+   what a column's values mean. Proposal, for the person to decide: an attribute may list its
+   values with their meanings, e.g. `values = { AG = "Agent", PH = "Policyholder" }`. The
+   companion proposal for 02 (an opt-in `--sample-values` flag) is in spec 02's Open questions.
+
 
 ## How
 
