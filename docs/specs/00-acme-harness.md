@@ -173,11 +173,11 @@ Further decisions for this item (2026-12-22, third round):
   rows (multiset, not equal), and numbers differing by 1e-7 and 1e-5 relative (equal and not
   equal). The ordered/unordered decision is computed from the gold (or replacement) SQL alone
   (00.10). (checked by: `tests/harness.rs::scoring_rules`)
-- [ ] AC6 — A replay of the committed caches with no API key set and an inner executor that fails
+- [x] AC6 — A replay of the committed caches with no API key set and an inner executor that fails
   on any call completes, makes zero provider calls, and prints a report byte-identical to the
   committed expected report. (checked by: `tests/harness.rs::baseline_replays_offline`, and the
   replay step that replaces the TODO in `.claude/scripts/verify.sh`)
-- [ ] AC7 — With N runs configured (default 5), the schema arm has exactly N cache files per
+- [x] AC7 — With N runs configured (default 5), the schema arm has exactly N cache files per
   question, `bench/cache/schema/<question-id>/run-01.jsonl` to `run-NN.jsonl`; each file holds
   the entries of one run only, the files of one question have distinct `ts` values (dag-agent's
   recording time, `dag-agent:src/replay/mod.rs:50`), and no recorded prompt contains a run number
@@ -197,15 +197,15 @@ Further decisions for this item (2026-12-22, third round):
   `-latest`, is refused before any call with exit code 2 (00.12); the test refuses `openai:auto`,
   `openai:latest` and a name ending in `-latest`, and accepts an exact version name.
   (checked by: `tests/harness.rs::refuses_alias_model`)
-- [ ] AC10 — Every model call goes through dag-agent's `ResponseCache`: with an inner executor
+- [x] AC10 — Every model call goes through dag-agent's `ResponseCache`: with an inner executor
   that fails on any call, a full replay of the committed caches still succeeds.
   (checked by: `tests/harness.rs::no_call_bypasses_cache`)
-- [ ] AC11 — The total size of `bench/cache/` is at most 10 MB.
+- [x] AC11 — The total size of `bench/cache/` is at most 10 MB.
   (checked by: `tests/harness.rs::cache_within_size_limit`)
 - [x] AC12 — A schema context longer than the configured limit (default 65,536 bytes, 00.15)
   fails the run with an error that names the arm, before any call (X3); the test also shows the
   limit can be changed. (checked by: `tests/harness.rs::oversized_context_fails`)
-- [ ] AC13 — The baseline numbers are recorded in the Results table below by a person from a
+- [x] AC13 — The baseline numbers are recorded in the Results table below by a person from a
   live run. (checked by: `tests/harness.rs::spec_results_match_replay`, which compares that table
   with the report replayed in AC6)
 - [x] AC14 — SQL written by the model cannot change the loaded data, because the database is
@@ -223,7 +223,27 @@ Further decisions for this item (2026-12-22, third round):
 
 | Model | Temperature | Date | Runs | Cache | Overall (95% CI) | LQLS | HQLS | LQHS | HQHS |
 |---|---|---|---|---|---|---|---|---|---|
-| _not yet recorded_ | | | | | | | | | |
+| `openai:gpt-oss-120b` | not set (provider default; dag-agent 0.1.1 sends none) | 2026-12-22 | 5 | `bench/cache/schema` | 36.8% (24.5% – 49.5%) | 55.4% | 45.5% | 4.0% | 36.0% |
+
+Recorded by the project owner on 2026-12-22 from a live run (commit `64e0598`): 44 questions ×
+5 runs = 220 replies, replayed from `bench/cache/schema/` (220 run files, 310,841 bytes), with
+`bench/results/schema/report.md` as the committed report. Accuracy is `correct` over all
+replies. The 95% intervals are the two-stage bootstrap of 00.6 (seed 20261222, 10,000
+resamples). Outcomes: 81 correct, 125 wrong, 8 invalid, 6 no_answer (all 6 cut off).
+
+Notes on this result (2026-12-22):
+- **Served model not verified.** `gpt-oss-120b` was requested through FreeLLMAPI at a local
+  OpenAI-compatible endpoint (`DAG_AGENT_BASE_URL`). FreeLLMAPI may route one model name to
+  different hosts, and the model that actually served each reply is not recorded: dag-agent
+  0.1.1 records only the requested name (00.17; dag-agent backlog item 11). Runs may therefore
+  have been served by different hosts or builds of the model.
+- **Reasoning tokens and cut-offs.** gpt-oss-120b is a reasoning model, and its reasoning
+  likely counts toward the `max_tokens` limit of 2,048 (`run.toml`). Six replies were cut off
+  (5 in LQHS, 1 in HQHS). Four produced no answer text before the limit (rig's
+  `finish_reason=Length` message) and two were cut off mid-reply. They are scored `no_answer`,
+  reason `cut_off` (P2). A larger `max_tokens` changes every cache key and needs a new recording.
+- **LQHS is low.** The quadrant scores 4.0% (2 of 50). A read-only diagnosis is in
+  `bench/results/schema/lqhs-diagnosis.md`.
 
 ## Constraints from CLAUDE.md
 
@@ -672,9 +692,10 @@ cold `cargo build --release` into an empty target directory, stripped with `stri
   query finishes before the first progress-handler call, so the largest recorded count is 0
   (fewer than 1,000 instructions each), far below 1 % of the default.
 - The three questions of the first plan version are settled by P1–P3.
-- Build state (2026-12-22): steps 1–12 are done. AC1–AC5, AC8, AC9, AC12 and AC14–AC16 are
-  ticked. AC7 and AC10 are met on the mock fixtures only. AC6, AC13, and AC11 on real caches,
-  wait for step 13: the live recording below, which Claude does not run.
+- Build state (2026-12-22): steps 1–13 are done. The person recorded the baseline (commit
+  `64e0598`). The replay tests are no longer ignored, `verify.sh` replays the committed
+  caches offline, and AC7 and AC10 now also run over the committed caches. All 16 criteria are
+  ticked.
 - Build choices, all accepted by the person on 2026-12-22 (none changes an acceptance
   criterion):
   - `async-trait = "0.1"` is an optional `eval` dependency, needed to implement dag-agent's

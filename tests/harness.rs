@@ -1133,7 +1133,6 @@ async fn replay_committed() -> (ArmResult, usize) {
 
 /// AC6: the committed caches replay offline to the committed report, byte for byte.
 #[tokio::test]
-#[ignore = "until the person's live recording (spec 00, step 13)"]
 async fn baseline_replays_offline() {
     let (result, calls) = replay_committed().await;
     assert_eq!(calls, 0);
@@ -1143,7 +1142,6 @@ async fn baseline_replays_offline() {
 
 /// AC13: the Results table of spec 00 matches the replayed report.
 #[tokio::test]
-#[ignore = "until the person's live recording (spec 00, step 13)"]
 async fn spec_results_match_replay() {
     use ontoform::bench::{bootstrap_ci, Outcome, Quadrant, BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED};
     let (result, _) = replay_committed().await;

@@ -33,8 +33,25 @@ step "cargo test" cargo test $flags --quiet
 # shellcheck disable=SC2086
 step "cargo test (eval)" cargo test $flags --features eval --quiet
 
-# TODO: add a replay step once ontoform has its own committed replay cache and expected
-# output (the spec for item 00 or 02 decides where they live). It must run without an API
-# key and fail on any byte difference.
+# Offline replay of the committed baseline (spec 00, AC6): no API key, no provider call
+# (without --record the inner executor fails every call), and any byte difference from the
+# committed report fails the gate.
+replay_baseline() {
+  local out
+  out=$(mktemp) || return 1
+  # shellcheck disable=SC2086
+  if ! env -u OPENAI_API_KEY cargo run $flags --quiet --features eval -- eval --arm schema >"$out"; then
+    rm -f "$out"
+    return 1
+  fi
+  if ! cmp -s "$out" bench/results/schema/report.md; then
+    printf 'replay differs from bench/results/schema/report.md:\n'
+    diff "$out" bench/results/schema/report.md | head -20
+    rm -f "$out"
+    return 1
+  fi
+  rm -f "$out"
+}
+step "offline replay (schema)" replay_baseline
 
-printf '\nverify: all checks passed (fmt, clippy, tests)\n'
+printf '\nverify: all checks passed (fmt, clippy, tests, replay)\n'
