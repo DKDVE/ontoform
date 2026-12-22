@@ -3,7 +3,8 @@
 **Status:** Approved
 **Backlog item:** 01 · **Depends on:** none
 
-Sources cited below. There is no ontoform code yet, so every `path:line` points to one of:
+Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
+branch (`feat/00-acme-harness`); every other one points to one of:
 - `ACME:` [datadotworld/cwd-benchmark-data](https://github.com/datadotworld/cwd-benchmark-data)
   at commit `0b75eb62eaf7ea315a863cd7611ebc908149f7e0`, paths relative to its root.
 - `CLAUDE.md` in this repository, and other specs in `docs/specs/`.
@@ -58,7 +59,8 @@ Decisions for this item (2026-12-22):
   cardinality.
 - **01.6 — Schema input.** The DDL (X2).
 - **01.7 — Dialect.** SQL in filters and predicates is parsed in `sqlparser`'s SQLite dialect;
-  `sqlparser` is added as a dependency.
+  `sqlparser` is added as a dependency. (Item 00 added it first, `Cargo.toml:12`; noted
+  2026-12-22.)
 - **01.8 — Warnings.** Warnings never fail `check` by default; `--deny-warnings` makes any warning
   exit with code 1.
 - **01.9 — No formatting.** `check` does not format the file; `fmt` is a later item.
@@ -93,10 +95,30 @@ Further decisions for this item (2026-12-22, fourth round):
 - **01.17 — Key without a table.** A `key` on a concept without a table is
   `warning[key-without-table]`.
 
+Further decisions for this item (2026-12-22, fifth round: code values, after item 00's LQHS
+diagnosis):
+
+- **01.18 — Attribute values.** An attribute may list its values with their meanings, for
+  example `values = { AG = "Agent", PH = "Policyholder" }`. Each key is a stored value written as
+  text; each meaning is a non-empty string. Reason: most wrong LQHS replies of item 00's
+  schema-only baseline filter on guessed codes (`'Agent'` for `AG`) that exist only in the data
+  (`bench/results/schema/lqhs-diagnosis.md`, finding 1).
+- **01.19 — `check` stays DDL-only.** `check` validates the syntax of `values` (a table whose
+  meanings are non-empty strings) and reports `error[invalid-values]` otherwise, but never reads
+  data to confirm that the values occur in the column: `check` reads only `ontology.toml` and the
+  DDL. `invalid-values` needs no DDL, so it is in the schema-free group (AC2, AC9) that items 04
+  and 05 run.
+
+Further decision for this item (2026-12-22, sixth round):
+
+- **01.20 — Empty keys.** An empty key in `values` (`"" = "..."`) is `error[invalid-values]`: an
+  empty field is not a value (item 02, Decision 02.20). Resolves Open question 6.
+
 Fields this format must carry because later items decided so: a name and an optional base IRI
 (item 05, Decision 05.4), an optional description on entries (item 05, Decision 05.1), and an
 optional `renamed_from` on entries (item 06, Decision 06.2), plus `key`, required on every
-concept with a table (01.12).
+concept with a table (01.12), and optional `values` on attributes (01.18; written by item 02,
+Decision 02.17).
 Because 01.3 resolves a metric's filter over a concept's columns, and 01.10 puts its measure
 column in that concept's table, a metric names one concept and resolves against that concept's
 table; an entry's name is its label. Every table in the ACME DDL has a primary key (13
@@ -112,7 +134,7 @@ a library entry point for those items. The `ontoform check` command always takes
 | Goal | Effect (+ / 0 / −) | Reason |
 |---|---|---|
 | Reproducible | + | `check` is a pure function of `ontology.toml` and the DDL; no LLM, no network, no clock. |
-| Lightweight | − (small) | Adds `sqlparser` (01.7) to the `check` build itself, since `check` needs it. Containment: `sqlparser` used with its default features off, and the stripped `check`-only binary measured before and after this item and both sizes recorded here (AC10). |
+| Lightweight | − (small) | `sqlparser` (01.7) is already in the default build with its default features off, added by item 00 (`Cargo.toml:12`), so `check` adds no new dependency for parsing; it adds the TOML reader (`serde`, `toml`, today optional behind `eval`, `Cargo.toml:23-24`) and the checks themselves. Containment: `serde` and `toml` are pure Rust, and AC5 keeps dag-agent, rmcp, reqwest and hyper out of the `check` build; the stripped `check`-only binary is measured before and after this item and both sizes recorded here (AC10). |
 | Honest numbers | 0 | Produces no numbers itself. Makes item 03's numbers interpretable, since every evaluated ontology has passed the same check. |
 
 ## Non-goals
@@ -121,6 +143,8 @@ a library entry point for those items. The `ontoform check` command always takes
 - No RDF/OWL import or export: item 05.
 - No evaluation of metric filters or rule predicates against data: `check` parses them and checks
   that the tables and columns they name exist (01.3, 01.4).
+- No checking of an attribute's `values` against data: `check` validates their syntax only
+  (01.19).
 - No reasoning or inference (OWL entailment, rule chaining).
 - No formatting (01.9).
 - No schema migrations: the DDL is input, never changed.
@@ -136,20 +160,21 @@ a library entry point for those items. The `ontoform check` command always takes
   them with more than one column.
   (checked by: `tests/check.rs::acme_example_passes`)
 - [ ] AC2 — For each diagnostic code `check` defines, a committed fixture triggers exactly that
-  code, with the file and line of the offending entry. The codes include at least: duplicate
-  name; concept mapped to an unknown table; attribute mapped to an unknown column; relationship
-  naming an unknown concept; join column not in the concept's table; cardinality other than the four values of 01.16;
-  metric with an unknown aggregation or measure column; metric filter that does not parse in the
-  SQLite dialect; rule predicate that does not parse in the SQLite dialect; metric filter or rule
-  predicate naming an unknown table or column; metric filter or measure column naming a column
-  outside its concept's table (01.10); concept with a table that has no `key` (01.12); `key`
-  column not in the concept's table in the DDL (01.12); grain naming an attribute the metric's
-  concept does not have (01.14); metric belonging to an unknown or abstract concept; missing
-  ontology name; abstract concept (a warning, 01.13); `key` on a concept without a table
-  (`warning[key-without-table]`, 01.17); unsupported format version. The test enumerates every
-  variant of the code type, and each variant is tagged as needing the DDL or not. Every code
-  name is kebab-case, and the human-readable output prints it as `error[<code>]` or
-  `warning[<code>]` (01.15).
+  code, with the file and line of the offending entry. The codes include at least: duplicate name;
+  concept mapped to an unknown table; attribute mapped to an unknown column; relationship naming
+  an unknown concept; join column not in the concept's table; cardinality other than the four
+  values of 01.16; metric with an unknown aggregation or measure column; metric filter that does
+  not parse in the SQLite dialect; rule predicate that does not parse in the SQLite dialect;
+  metric filter or rule predicate naming an unknown table or column; metric filter or measure
+  column naming a column outside its concept's table (01.10); concept with a table that has no
+  `key` (01.12); `key` column not in the concept's table in the DDL (01.12); grain naming an
+  attribute the metric's concept does not have (01.14); metric belonging to an unknown or abstract
+  concept; missing ontology name; abstract concept (a warning, 01.13); `key` on a concept without
+  a table (`warning[key-without-table]`, 01.17); malformed `values` on an attribute
+  (`error[invalid-values]`, 01.19, 01.20); unsupported format version. The test enumerates every
+  variant of the code type, and each variant is tagged as needing the DDL or not. Every code name
+  is kebab-case, and the human-readable output prints it as `error[<code>]` or `warning[<code>]`
+  (01.15).
   (checked by: `tests/check.rs::each_code_has_a_fixture`)
 - [ ] AC3 — Any error-level diagnostic makes `check` exit with code 1; running `ontoform check`
   without a DDL path is a usage error with exit code 2; an `ontology.toml` or DDL that is missing,
@@ -192,6 +217,13 @@ a library entry point for those items. The `ontoform check` command always takes
   fails if any name there is missing now, so a rename or removal cannot pass by editing both
   files. (checked by: `tests/check.rs::codes_are_stable_and_documented` and that `verify.sh`
   step)
+- [ ] AC13 — An attribute with `values = { AG = "Agent", PH = "Policyholder" }` passes `check`
+  without a diagnostic; `values` that is not a table, has a meaning that is not a string, has an
+  empty meaning, or has an empty key (01.20) gives `error[invalid-values]` with the attribute's
+  file and line (01.19), also through the schema-free entry point (AC9). A `values` key that does
+  not occur in the column's data still passes: `check` opens no file other than `ontology.toml`
+  and the DDL.
+  (checked by: `tests/check.rs::attribute_values`)
 
 ## Constraints from CLAUDE.md
 
@@ -224,9 +256,10 @@ a library entry point for those items. The `ontoform check` command always takes
 2. (plan stage) Where the JSON output schema is documented.
 3. (plan stage) Whether `benches/check.rs` uses criterion, a dev-dependency.
 4. (plan stage) How the DDL is split into statements.
-5. Code values (raised 2026-12-22 by the item 00 LQHS diagnosis; not plan stage, as
-   it changes behaviour). The LQHS failures of the schema-only baseline come mostly from code
-   values that exist only in the data:
+5. Resolved 2026-12-22 by 01.18 and 01.19 (both proposals approved by the person). Code values
+   (raised 2026-12-22 by the item 00 LQHS diagnosis; not plan stage, as it changes behaviour).
+   The LQHS failures of the schema-only baseline come mostly from code values that exist only in
+   the data:
 
    > "30 of the 48 wrong, invalid or cut-off replies return no rows because they filter
    > `Agreement_Party_Role.Party_Role_Code` on a guessed value (`'Agent'`, `'AGENT'`,
@@ -237,11 +270,19 @@ a library entry point for those items. The `ontoform check` command always takes
    > 50 correct)
 
    The diagnosis also finds that fixing the codes alone turns none of those replies correct
-   (finding 2), so code values are necessary context, not sufficient. 01 has no way to record
-   what a column's values mean. Proposal, for the person to decide: an attribute may list its
-   values with their meanings, e.g. `values = { AG = "Agent", PH = "Policyholder" }`. The
-   companion proposal for 02 (an opt-in `--sample-values` flag) is in spec 02's Open questions.
-
+   (finding 2), so code values are necessary context, not sufficient. Before 01.18, 01 had no
+   way to record what a column's values mean. Proposal, for the person to decide: an attribute
+   may list its values with their meanings, e.g. `values = { AG = "Agent", PH = "Policyholder"
+   }`. The companion proposal for 02 (an opt-in `--sample-values` flag) is in spec 02's Open
+   questions.
+6. Resolved 2026-12-22 by 01.20 (approved as proposed). Whether an empty key (`"" = "..."`) is
+   allowed in `values` (raised 2026-12-22 by the spec review; not plan stage, as it decides
+   whether `check` reports `error[invalid-values]`, AC13). Proposal, aligned with item 02's Open
+   question 8, with which it must be decided together: an empty key is not a value and gives
+   `error[invalid-values]`, so no empty code reaches `extract`'s output or `export` (item 05,
+   05.13).
+7. (plan stage) Whether `check`'s reference-checking needs `sqlparser`'s `visitor` feature,
+   which today only `eval` turns on (`Cargo.toml:47`).
 
 ## How
 
