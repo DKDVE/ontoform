@@ -96,11 +96,33 @@ Further decisions for this item (2026-12-22, second round):
   result did not match); `invalid` (its SQL failed to parse or execute); `no_answer` (no SQL was
   found in the reply). Only `correct` counts toward accuracy; all four are reported.
 - **00.12 — Alias versus exact model.** A model name is refused if it matches a deny-list:
-  `auto`, `latest`, or any name ending in `-latest`. The model name the provider reports in each
-  response is recorded, and any run where it differs from the requested name is flagged.
+  `auto`, `latest`, or any name ending in `-latest`. (Its second half, recording and flagging the
+  provider-reported model name, was withdrawn on 2026-12-22 by 00.17.)
 - **00.13 — Uncovered CSV files.** The 16 CSV files with no DDL table are not loaded; the report
   lists them, and a test asserts that no gold query references them. (Checked on 2026-12-22: none
   of the 45 gold SQL queries names any of them after `FROM` or `JOIN`.)
+
+Further decisions for this item (2026-12-22, third round):
+
+- **00.14 — Two gold queries.** For the question with two gold SQL queries, an answer is correct
+  if it matches either.
+- **00.15 — Context limit.** 64 KiB (65,536 bytes) per arm context by default, configurable;
+  exceeding it fails the run with an error naming the arm (X3).
+- **00.16 — Columns.** The answer must have the same number of columns as the gold result; it is
+  correct if some permutation of its columns makes the two result multisets equal, so column
+  order and column names do not matter.
+- **00.17 — Reported model name.** The model name the provider reports is not available through
+  dag-agent 0.1.1. For 0.1 the requested name only is recorded, and the report states this as a
+  known limitation; the alias deny-list of 00.12 still applies. The earlier "flag runs where it
+  differs" is removed.
+- **00.18 — Timeouts and failed calls.** A model SQL query that runs longer than 5 s
+  (configurable) is `invalid`. A failed LLM call is not an answer: it is not scored, the run stops
+  with an error, and re-running resumes from the cache.
+- **00.19 — Read-only database.** The database is opened read-only, so a reply whose SQL tries
+  to write is `invalid`.
+- **00.20 — DATE_DIFF sign.** The SQLite replacement for the `DATE_DIFF` gold query keeps the
+  sign: it must reproduce the gold query's results exactly, negative day counts included. The
+  original yields negative values because it passes the open date before the close date.
 
 ## Effect on the three goals
 
@@ -128,7 +150,10 @@ Further decisions for this item (2026-12-22, second round):
   replacement SQLite query (00.9). Every gold SQL query either executes without error against
   the data loaded into SQLite (an empty result counts as executing) or has an override, and
   every replacement query executes; the test fails if a failing gold query has no override or a
-  replacement fails. Scoring uses the replacement wherever an override exists.
+  replacement fails. Scoring uses the replacement wherever an override exists. The `DATE_DIFF`
+  replacement returns the same rows as the gold query would in BigQuery, open date minus close
+  date in days: no value is positive, and rows whose close date is after the open date give
+  negative values (00.20).
   (checked by: `tests/harness.rs::gold_sql_runs_or_is_overridden`)
 - [ ] AC3 — Every file under `bench/acme/` matches its recorded SHA-256; a changed, missing or
   extra file fails the test and makes the harness exit with code 2, naming the file, before
@@ -159,9 +184,10 @@ Further decisions for this item (2026-12-22, second round):
   or temperature. Response texts may repeat. (checked by: `tests/harness.rs::one_cache_file_per_run`)
 - [ ] AC8 — The report gives, for the whole set and for each quadrant: questions and the
   `correct`, `wrong`, `invalid` and `no_answer` counts (each reply falls into exactly one, 00.11;
-  a test covers one reply of each kind), accuracy as `correct` over all replies, the list of
-  overridden questions (00.9), the list of unloaded CSV files (00.13), the runs whose
-  provider-reported model differs from the requested one (00.12), mean accuracy and its 95% bootstrap
+  a test covers one reply of each kind, including a query over the time limit and a write, both
+  `invalid`, 00.18, 00.19), accuracy as `correct` over all replies, the list of overridden
+  questions (00.9), the list of unloaded CSV files (00.13), the statement that the model name is
+  the requested one, not the one the provider reported (00.17), mean accuracy and its 95% bootstrap
   confidence interval over questions × runs with the bootstrap's seed and number of resamples;
   and it names the exact model version, the provider's temperature setting,
   the date of the recorded live run (stored with the recording, never the replay clock), the
@@ -176,19 +202,22 @@ Further decisions for this item (2026-12-22, second round):
   (checked by: `tests/harness.rs::no_call_bypasses_cache`)
 - [ ] AC11 — The total size of `bench/cache/` is at most 10 MB.
   (checked by: `tests/harness.rs::cache_within_size_limit`)
-- [ ] AC12 — A schema context longer than the configured limit fails the run with an error that
-  names the arm, before any call (X3). (checked by: `tests/harness.rs::oversized_context_fails`)
+- [ ] AC12 — A schema context longer than the configured limit (default 65,536 bytes, 00.15)
+  fails the run with an error that names the arm, before any call (X3); the test also shows the
+  limit can be changed. (checked by: `tests/harness.rs::oversized_context_fails`)
 - [ ] AC13 — The baseline numbers are recorded in the Results table below by a person from a
   live run. (checked by: `tests/harness.rs::spec_results_match_replay`, which compares that table
   with the report replayed in AC6)
-- [ ] AC14 — Each recorded response carries the model name the provider reported; a test with a
-  recorded response whose reported name differs from the requested one shows that run flagged in
-  the report (00.12). The reported name is stored in a committed file next to the caches and read
-  on replay, so AC6's replayed report shows the same flags.
-  (checked by: `tests/harness.rs::flags_reported_model_mismatch`)
-- [ ] AC15 — SQL written by the model cannot change the loaded data: a test whose recorded reply
-  is `DELETE FROM claim` is followed by a gold query whose result is unchanged, and every later
-  query and run sees the same data. (checked by: `tests/harness.rs::model_sql_cannot_write`)
+- [ ] AC14 — SQL written by the model cannot change the loaded data, because the database is
+  opened read-only (00.19): a test whose recorded reply is `DELETE FROM claim` scores `invalid`,
+  and the next gold query's result is unchanged. (checked by: `tests/harness.rs::model_sql_cannot_write`)
+- [ ] AC15 — Scoring follows 00.14 and 00.16: on the question with two gold queries, a result
+  equal to either one is `correct`; a result with its columns permuted is `correct`; a result
+  with one column more or fewer is `wrong`. (checked by: `tests/harness.rs::two_gold_and_column_rules`)
+- [ ] AC16 — A failed LLM call is not scored: the run stops with an error naming the question and
+  run, writes no report, and a second run with the provider reachable resumes, calling the
+  provider only for runs missing from the cache (00.18).
+  (checked by: `tests/harness.rs::failed_call_stops_and_resumes`)
 
 ### Results
 
@@ -210,7 +239,8 @@ Further decisions for this item (2026-12-22, second round):
 - **`check` never calls an LLM:** unaffected; the harness sits behind a Cargo feature that is off
   by default and `check` does not use it.
 - **Report results as they are:** `wrong`, `invalid` and `no_answer` counts, overridden
-  questions, model mismatches and the confidence interval are reported, not hidden in a single
+  questions, the statement that the model name is the requested one (00.17) and the confidence
+  interval are reported, not hidden in a single
   accuracy figure (AC8).
 
 ## Risks and catches
@@ -239,41 +269,31 @@ Further decisions for this item (2026-12-22, second round):
   "day")` (`ACME:ACME_Insurance/investigation/acme-benchmark.ttl:216`), which SQLite does not
   have; AC2 is expected to give it an override with a `julianday` rewrite (00.9). BigQuery's
   `DATE_DIFF(a, b, DAY)` is `a - b` in days, and this query passes open date before close date,
-  so its day counts come out negative; whether the replacement keeps that sign or fixes it is the
-  project owner's ruling under 00.5.
+  so its day counts come out negative; the replacement keeps that sign (00.20).
 - **Model SQL could change the database.** The harness runs whatever SQL the model writes; a
   `DELETE`, `UPDATE`, `DROP` or `INSERT` would change every later result and make results depend
-  on run order, breaking "same inputs + same cache → same outputs". AC15 rules this out; which
-  outcome such a reply gets is Open question 6.
+  on run order, breaking "same inputs + same cache → same outputs". The database is opened
+  read-only and such a reply is `invalid` (00.19, AC14).
 - **Gold queries may be wrong.** AC2 catches failures to execute; a gold query that runs but
   answers a different question is only caught by a person (00.5), who records an override.
 - **The provider-reported model is not in dag-agent's cache.** dag-agent 0.1.1 records
   `served_by` from the model string it sent, not from the response
-  (`dag-agent:src/nodes/failover.rs:157`, `dag-agent:src/replay/mod.rs:64`), so 00.12's reported
-  name has to come from somewhere else (Open question 4).
-- **Small sample.** 44 questions, 10–13 per quadrant; 5 runs per question. One question is about 2.3 points overall
-  and 7.7–10 points within a quadrant; the confidence interval (00.6) shows this, and runs do not
+  (`dag-agent:src/nodes/failover.rs:157`, `dag-agent:src/replay/mod.rs:64`). So a provider that
+  serves a different model than the one requested goes unnoticed in 0.1; the report says so
+  (00.17, AC8).
+- **The reference arm fits the limit narrowly.** It is 56,439 bytes before the prompt template
+  (item 03), leaving 9,097 bytes of the 65,536-byte default (00.15).
+- **Small sample.** 44 questions, 10–13 per quadrant; 5 runs per question. One question is about
+  2.3 points overall and 7.7–10 points within a quadrant; the confidence interval (00.6) shows this, and runs do not
   add independent questions.
 
 ## Open questions
 
-1. How the question with two gold SQL queries is scored: correct if it matches either, or only a
-   designated one.
-2. The configured context-size limit (X3): its unit (bytes, characters or tokens) and default.
-3. Whether columns are compared by position or as unordered tuples (00.4 ignores column names).
-4. Where the provider-reported model name (00.12) comes from, since dag-agent 0.1.1 does not
-   record it (see Risks): a change to dag-agent, or ontoform reading it from the response itself.
-   Either way it must be written at recording time to a committed file that a replay reads
-   (AC14), because a replay never calls the provider (`dag-agent:src/replay/mod.rs:635`). If the
-   answer is a dag-agent change, this item gains a dependency on that dag-agent release, and the
-   answer must say how caches committed before it keep replaying.
-5. Whether a query that times out is `invalid` (00.11 names parse and execution failures only).
-6. Which outcome (00.11) a reply gets whose SQL tries to write to the database (AC15).
-7. (plan stage) Whether replays run in a replay-only mode that fails on a cache miss, so a
+1. (plan stage) Whether replays run in a replay-only mode that fails on a cache miss, so a
    replay can never append to a committed cache (`CachedExecutor` calls the inner executor and
    stores the response on a miss, `dag-agent:src/replay/mod.rs:639`).
-8. (plan stage) How the DDL is split into statements (see Risks).
-9. (plan stage) The bootstrap's seed and number of resamples, and where the temperature setting
+2. (plan stage) How the DDL is split into statements (see Risks).
+3. (plan stage) The bootstrap's seed and number of resamples, and where the temperature setting
    is stored next to the caches (dag-agent's cache does not hold it).
 
 ## How

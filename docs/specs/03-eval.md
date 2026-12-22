@@ -75,6 +75,15 @@ Further decisions for this item (2026-12-22, second round):
 - **03.7 — Runs and reporting.** 5 runs per question per arm by default, configurable. The report
   gives accuracy overall and per quadrant, each with a 95% bootstrap interval.
 
+Further decisions for this item (2026-12-22, third round), shared with item 00:
+
+- **03.8 — Context limit.** 64 KiB (65,536 bytes) per arm context by default, configurable;
+  exceeding it fails `eval` with an error naming the arm (X3; item 00, Decision 00.15).
+- **03.9 — Requested model name only.** As in item 00 (Decision 00.17), the report records the
+  requested model name and states that the provider-reported name is not available in 0.1.
+- **03.10 — Failed calls.** As in item 00 (Decision 00.18), a failed LLM call is not scored:
+  `eval` stops with an error, and re-running resumes from the cache.
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |
@@ -107,8 +116,8 @@ Further decisions for this item (2026-12-22, second round):
   questions × runs; each arm's context size in bytes, and token counts only where the provider
   returned them; plus the exact model version, the provider's temperature setting, the date or
   date range of each arm's live runs (from the cache entries' `ts`,
-  `dag-agent:src/replay/mod.rs:50`), the number of runs (default 5, 03.7) and each arm's cache
-  directory. A report missing any of these fails the test. (checked by: `tests/eval.rs::report_has_required_fields`)
+  `dag-agent:src/replay/mod.rs:50`), the number of runs (default 5, 03.7), each arm's cache
+  directory, and the statement that the model name is the requested one (03.9). A report missing any of these fails the test. (checked by: `tests/eval.rs::report_has_required_fields`)
 - [ ] AC4 — The bootstrap is deterministic: it uses a fixed, recorded seed, and the same caches
   give the same intervals on every replay. A difference is labelled "real" in the report only when
   the two intervals do not overlap, as a test on constructed inputs shows for both cases.
@@ -128,10 +137,11 @@ Further decisions for this item (2026-12-22, second round):
   draft would change every prompt and cache key).
   (checked by: `tests/eval.rs::generated_arm_uses_checked_draft`)
 - [ ] AC7 — The `reference` arm's context contains the full text of `bench/acme/`'s
-  `insurance.ttl` and R2RML mapping, byte for byte, with nothing cut.
+  `insurance.ttl` and R2RML mapping, byte for byte, with nothing cut, and the full reference
+  prompt fits within the default limit of 65,536 bytes (03.8).
   (checked by: `tests/eval.rs::reference_context_is_complete`)
-- [ ] AC8 — A context longer than the configured limit fails `eval` before any call, with exit
-  code 2 and an error that names the arm (X3). (checked by: `tests/eval.rs::oversized_context_fails`)
+- [ ] AC8 — A context longer than the configured limit (default 65,536 bytes, 03.8) fails `eval`
+  before any call, with exit code 2 and an error that names the arm (X3). (checked by: `tests/eval.rs::oversized_context_fails`)
 - [ ] AC9 — The report includes a fixed paragraph that says the benchmark is small (44
   questions, 10–13 per quadrant), that the model may have seen the public ACME ontology in
   training, and that the ACME draft was made from the DDL alone.
@@ -144,6 +154,10 @@ Further decisions for this item (2026-12-22, second round):
   compares that table with the report replayed in AC2)
 - [ ] AC12 — `eval` refuses an alias model string with exit code 2 before any call, by the same
   rule as item 00 (AC9). (checked by: `tests/eval.rs::refuses_alias_model`)
+- [ ] AC13 — A failed LLM call is not scored: `eval` stops with an error naming the arm, question
+  and run, writes no report, and a second run with the provider reachable calls it only for runs
+  missing from `bench/cache/<arm>/` (03.10).
+  (checked by: `tests/eval.rs::failed_call_stops_and_resumes`)
 
 ### Results
 
@@ -173,8 +187,8 @@ Further decisions for this item (2026-12-22, second round):
 - **Context sizes differ a lot.** Measured with `wc -c` on 2026-12-22: the DDL is 6,154 bytes,
   while the reference arm's `insurance.ttl` (12,563 bytes) plus R2RML mapping (43,876 bytes) is
   56,439 bytes, about nine times as much. A longer context costs more and may change accuracy on
-  its own; AC3 reports the sizes so readers can see this, and the configured limit (Open
-  question 1) must allow the reference arm.
+  its own; AC3 reports the sizes so readers can see this. The 65,536-byte default (03.8) leaves
+  9,097 bytes for the reference arm's prompt template, which AC7 checks.
 - **Silent truncation is avoided only by construction.** dag-agent cuts a source document at
   8,000 characters and adds only a note (`dag-agent:src/nodes/llm.rs:29`, `:370`). X3 keeps every
   context in the prompt, and AC7 checks that the reference context is complete.
@@ -183,16 +197,14 @@ Further decisions for this item (2026-12-22, second round):
   real.
 - **Questions, not runs, limit the interval.** Five runs of the same question are not five
   independent questions; the bootstrap over questions × runs must resample in a way that does not
-  treat them as independent (Open question 2).
+  treat them as independent (Open question 1).
 - **Training-data leakage.** The benchmark repository has been public since 2023-10-12 (the
   `created_at` field of the GitHub API); the model may know the benchmark and its ontology. AC9
   states this; nothing in this item can remove it.
 
 ## Open questions
 
-1. The configured context-size limit (X3) and its default; it must be above 56,439 bytes plus the
-   prompt template for the reference arm to run.
-2. (plan stage) How the bootstrap resamples questions × runs (for example questions first, then
+1. (plan stage) How the bootstrap resamples questions × runs (for example questions first, then
    runs within each question), the number of resamples, and the seed.
 
 ## How

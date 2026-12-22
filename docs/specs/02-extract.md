@@ -76,6 +76,15 @@ Further decisions for this item (2026-12-22, second round):
 - **02.11 — Alias rule.** An alias is a model name that matches item 00's deny-list (Decision
   00.12): `auto`, `latest`, or any name ending in `-latest`.
 
+Further decisions for this item (2026-12-22, third round):
+
+- **02.12 — Node inputs.** The node inputs form a chain: each node gets the DDL, the docs and the
+  outputs of every earlier node; the reviewer, last, gets all of them.
+- **02.13 — Context limit.** 64 KiB (65,536 bytes) per node context by default, configurable;
+  exceeding it fails the run with an error naming the node (X3).
+- **02.14 — Keys.** `extract` always writes `key` explicitly on every concept with a table, taken
+  from that table's DDL primary key (item 01, Decision 01.12).
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |
@@ -102,7 +111,8 @@ Further decisions for this item (2026-12-22, second round):
   committed expected draft. (checked by: `tests/extract.rs::acme_draft_replays_offline`)
 - [ ] AC2 — The draft written in AC1 passes `ontoform check` against the ACME DDL with exit
   code 0. (checked by: `tests/extract.rs::acme_draft_passes_check`)
-- [ ] AC3 — The pipeline has exactly the five nodes of 02.1, in that dependency order.
+- [ ] AC3 — The pipeline has exactly the five nodes of 02.1, in that dependency order, and each
+  node's recorded prompt contains the DDL, the docs and the output of every earlier node (02.12).
   (checked by: `tests/extract.rs::pipeline_has_five_nodes`)
 - [ ] AC4 — Every model call `extract` makes goes through dag-agent's `ResponseCache`: with an
   inner executor that fails on any call, a full replay of the committed cache still succeeds.
@@ -134,7 +144,8 @@ Further decisions for this item (2026-12-22, second round):
   default features and with `--no-default-features`, both sizes recorded in this spec.
   (checked by: `tests/extract.rs::extract_in_default_build` and the build step that records
   binary size)
-- [ ] AC11 — A node context longer than the configured limit fails the run with an error that
+- [ ] AC11 — A node context longer than the configured limit (default 65,536 bytes, 02.13)
+  fails the run with an error that
   names the node, before that node's model call; no call is made for that node or any later
   node. The test makes the third node's (metrics) context too long and checks that the inner
   executor saw no call for the metrics, rules or reviewer nodes.
@@ -148,6 +159,9 @@ Further decisions for this item (2026-12-22, second round):
   files moved together under a different root directory and `--docs` given in a different order,
   produces the same cache keys and the same draft: no prompt contains a file path, and docs appear
   in the prompt in bytewise order of their paths (02.10), which the test checks. (checked by: `tests/extract.rs::machine_independent`)
+- [ ] AC14 — In every draft, each concept with a table has a `key` equal to that table's DDL
+  primary key, in the DDL's column order (02.14); a fixture DDL with a composite primary key
+  checks the multi-column case. (checked by: `tests/extract.rs::draft_writes_ddl_keys`)
 
 ## Constraints from CLAUDE.md
 
@@ -189,9 +203,11 @@ Further decisions for this item (2026-12-22, second round):
 
 ## Open questions
 
-1. What each node sees as input (for example whether the reviewer sees the DDL and the docs, or
-   only the earlier nodes' output), and what the reviewer node may change.
-2. The configured context-size limit (X3): its unit and default.
+1. What `extract` does with a table that has no primary key, since 02.14 takes `key` from it and
+   item 01 makes a missing `key` an error: for example refuse before any call with exit code 2
+   naming the table, or keep such tables out of concepts. (Every ACME table has one.)
+2. What the reviewer node may change in the earlier nodes' output; this decides what the draft
+   contains.
 3. (plan stage) Which dag-agent 0.1 public API is used (`engine::execute` with a
    `CachedExecutor`, or the pipeline file format). A node's input comes only from its upstream
    nodes in a static DAG, so the repair loop means ontoform builds repair node specs or calls

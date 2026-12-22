@@ -70,15 +70,29 @@ Further decisions for this item (2026-12-22, second round):
 - **01.11 — Keys.** Each concept has an optional `key`, a list of columns, which defaults to the
   table's primary key in the DDL. `check` reports an error if a concept with a table has neither
   a `key` nor a DDL primary key. Item 05 needs it for R2RML subject IRIs (Decision 05.7).
+  (The default to the DDL primary key is replaced by 01.12.)
+
+Further decisions for this item (2026-12-22, third round):
+
+- **01.12 — Keys are explicit.** A concept with a table must carry `key` in the file; there is no
+  default. `extract` always writes `key` explicitly, taken from the DDL primary key (item 02).
+  `check` reports an error if a concept with a table has no `key`, or a `key` whose columns are
+  not in the DDL. `export` requires `key` and needs no DDL (item 05, Decision 05.6 stands).
+- **01.13 — Abstract concepts.** The abstract-concept report is a warning, not an error, so
+  `--deny-warnings` fails on it (01.8).
+- **01.14 — Grain.** A metric's grain is an optional list of attribute names of the metric's
+  concept; `check` reports an error for each one that does not exist.
 
 Fields this format must carry because later items decided so: a name and an optional base IRI
 (item 05, Decision 05.4), an optional description on entries (item 05, Decision 05.1), and an
-optional `renamed_from` on entries (item 06, Decision 06.2), plus the optional `key` of 01.11.
+optional `renamed_from` on entries (item 06, Decision 06.2), plus `key`, required on every
+concept with a table (01.12).
 Because 01.3 resolves a metric's filter over a concept's columns, and 01.10 puts its measure
 column in that concept's table, a metric names one concept and resolves against that concept's
 table; an entry's name is its label. Every table in the ACME DDL has a primary key (13
 `PRIMARY KEY` clauses for 13 tables, first at `ACME:ACME_Insurance/DDL/ACME_small.ddl:18`), so
-every ACME concept with a table has a default key.
+`extract` can write a `key` for every ACME concept with a table; three of them have more than
+one column (`ACME_small.ddl:72`, `:88`, `:134`).
 Items 04 and 05 run without a DDL (Decisions 04.7, 05.6), so `check`'s diagnostics divide into
 those that need the DDL and those that do not, and the second group is available on its own as
 a library entry point for those items. The `ontoform check` command always takes the DDL (X2).
@@ -107,7 +121,9 @@ a library entry point for those items. The `ontoform check` command always takes
 - [ ] AC1 — A committed example `ontology.toml` for ACME that covers at least one concept with a
   table, one abstract concept, one relationship, one metric with a filter and grain, and one rule
   with a predicate passes `ontoform check` against the ACME DDL with exit code 0; the only output
-  is the report that the abstract concept is abstract.
+  is the warning that the abstract concept is abstract (01.13), and with `--deny-warnings` the
+  same run exits 1. Every concept with a table in it has an explicit `key`, at least one of
+  them with more than one column.
   (checked by: `tests/check.rs::acme_example_passes`)
 - [ ] AC2 — For each diagnostic code `check` defines, a committed fixture triggers exactly that
   code, with the file and line of the offending entry. The codes include at least: duplicate
@@ -116,9 +132,10 @@ a library entry point for those items. The `ontoform check` command always takes
   metric with an unknown aggregation or measure column; metric filter that does not parse in the
   SQLite dialect; rule predicate that does not parse in the SQLite dialect; metric filter or rule
   predicate naming an unknown table or column; metric filter or measure column naming a column
-  outside its concept's table (01.10); concept with a table that has neither a `key` nor a DDL
-  primary key (01.11); `key` column not in the concept's table; metric belonging to an unknown or abstract concept; missing ontology name;
-  abstract concept; unsupported format version. The test enumerates every variant of the code
+  outside its concept's table (01.10); concept with a table that has no `key` (01.12); `key`
+  column not in the concept's table in the DDL (01.12); grain naming an attribute the metric's
+  concept does not have (01.14); metric belonging to an unknown or abstract concept; missing
+  ontology name; abstract concept (a warning, 01.13); unsupported format version. The test enumerates every variant of the code
   type, and each variant is tagged as needing the DDL or not.
   (checked by: `tests/check.rs::each_code_has_a_fixture`)
 - [ ] AC3 — Any error-level diagnostic makes `check` exit with code 1; running `ontoform check`
@@ -150,9 +167,9 @@ a library entry point for those items. The `ontoform check` command always takes
   (checked by: a `benches/check.rs` benchmark; a benchmark does not fail a build, so a person
   compares its median with 100 ms by hand when recording it)
 - [ ] AC11 — The ontology name is required (AC2's "missing ontology name"); an optional base IRI
-  and description, `renamed_from` on named entries, and `key` on concepts are accepted without a
-  diagnostic; a concept without `key` gets its table's DDL primary key, which a test checks for
-  the ACME example's concepts (01.11).
+  and description, `renamed_from` on named entries, `key` on concepts and a grain list on
+  metrics are accepted without a diagnostic; a concept with a table and no `key` is an error both
+  with and without the DDL (01.12).
   (checked by: `tests/check.rs::fields_for_later_items`)
 
 ## Constraints from CLAUDE.md
@@ -182,15 +199,14 @@ a library entry point for those items. The `ontoform check` command always takes
 
 ## Open questions
 
-1. Whether the abstract-concept report is a warning (so `--deny-warnings` fails on it, including
-   in item 06's Action) or a note that never fails.
-2. What a metric's grain names: an attribute, a concept, or a time unit.
-3. How the DDL-free checks (AC9, used by items 04 and 05) treat a concept without an explicit
-   `key`, since its default comes from the DDL (01.11); shared with item 05, Open question 1.
-4. (plan stage) The exact diagnostic code names, and where the JSON output schema is documented.
+1. The exact diagnostic code names, which appear in the output and the JSON (AC7) and which the
+   What section promises are stable.
+2. The allowed cardinality values, which decide which files pass `check` and what `extract`
+   writes (AC2's "unknown cardinality value").
+3. Whether `key` on a concept without a table is reported or ignored.
+4. (plan stage) Where the JSON output schema is documented.
 5. (plan stage) Whether `benches/check.rs` uses criterion, a dev-dependency.
 6. (plan stage) How the DDL is split into statements.
-7. (plan stage) The allowed cardinality values.
 
 ## How
 

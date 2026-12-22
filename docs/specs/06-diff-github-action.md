@@ -57,12 +57,22 @@ Further decisions for this item (2026-12-22, second round):
 - **06.10 — Version default.** The Action's `version` input defaults to the ontoform version
   matching the Action's own release tag, so pinning the Action pins the tool.
 
+Further decisions for this item (2026-12-22, third round):
+
+- **06.11 — Refs that are not release tags.** When the Action is used at a ref that is not a
+  release tag, `version` is required; if it is missing, the Action fails with a message saying
+  so.
+- **06.12 — Stale `renamed_from`.** This refines 06.9. In `diff`, if the base file has neither the
+  entry's `renamed_from` name nor its current name, that is an error (exit 2). If the base file
+  already has the entry under its current name (the rename was merged earlier), the
+  `renamed_from` is stale: `diff` ignores it with a note, never an error.
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |
 |---|---|---|
 | Reproducible | + | `diff` is a pure function of two files, with stable ordering; no LLM. The Action installs one pinned ontoform version (AC6), so the same pull request gives the same result over time. |
-| Lightweight | − | Reuses item 01's parser; no new runtime dependency for `diff`. But the Action builds ontoform from source with `cargo install` on every run (06.8), which costs CI minutes. Containment: item 07 adds a prebuilt-binary download (Decision 07.7); whether the install also uses `--no-default-features`, since the Action needs only `check` and `diff`, is Open question 3 (plan stage). |
+| Lightweight | − | Reuses item 01's parser; no new runtime dependency for `diff`. But the Action builds ontoform from source with `cargo install` on every run (06.8), which costs CI minutes. Containment: item 07 adds a prebuilt-binary download (Decision 07.7); whether the install also uses `--no-default-features`, since the Action needs only `check` and `diff`, is Open question 4 (plan stage). |
 | Honest numbers | 0 | Produces no numbers; the Action does not run `eval`. |
 
 ## Non-goals
@@ -88,17 +98,24 @@ Further decisions for this item (2026-12-22, second round):
 - [ ] AC2 — `renamed_from` is accepted on named entries (concepts, attributes, metrics, rules);
   relationships have no name (item 01, Decision 01.5) and are matched by `from`, `to` and join
   columns. A rename is reported only when a new entry's `renamed_from` names an entry of the old
-  file that is absent from the new one; the same change without `renamed_from` is one removal and
-  one addition (06.2). A `renamed_from` that names no entry of the old file is an error (06.9,
-  AC4). Whether that also applies to a `renamed_from` already present, unchanged, in the old file
-  is Open question 2; AC2's fixtures follow its answer.
+  file that is absent from the new one, and the old file has no entry under the new entry's
+  current name; the same change without `renamed_from` is one removal and
+  one addition (06.2). If the old file has neither the `renamed_from` name nor the entry's
+  current name, `diff` exits 2 (06.12, AC4). If the old file already has the entry under its
+  current name, the `renamed_from` is stale: `diff` prints a note naming the entry, reports no
+  rename, and exits as if the field were absent (0 when nothing else changed). Fixtures cover a
+  rename, an unknown name, a stale `renamed_from`, and an old file holding both the
+  `renamed_from` name and the current name (stale: no rename, the old entry is reported removed). A new
+  file that keeps the `renamed_from` entry as well is Open question 1.
   (checked by: `tests/diff.rs::renames_need_renamed_from`)
 - [ ] AC3 — Reordering keys, reformatting whitespace or reordering entries in a file, with no
   change in meaning, produces an empty diff and exit code 0 (06.7).
   (checked by: `tests/diff.rs::formatting_only_is_empty`)
 - [ ] AC4 — `diff` exits 0 when there are no changes and 1 when there are; it exits 2 if either
-  input is missing or fails to parse, or if a `renamed_from` in the new file names no entry of
-  the old file, with an error message naming that entry (06.9). (checked by: `tests/diff.rs::exit_codes`)
+  input is missing or fails to parse, or if an entry's `renamed_from` names nothing in the old
+  file and the old file has no entry under its current name either, with an error message naming
+  that entry (06.12); a stale `renamed_from` never makes it exit 2.
+  (checked by: `tests/diff.rs::exit_codes`)
 - [ ] AC5 — `diff` writes text by default, and Markdown and JSON with `--format markdown` and
   `--format json`; each is byte-identical across 100 runs on the same inputs and uses LF line
   endings only; every "changed" entry carries the old and new values in all three formats; and
@@ -109,9 +126,10 @@ Further decisions for this item (2026-12-22, second round):
   success and exit code 2 as failure, showing `diff`'s error message in the failed run, and
   installs one pinned ontoform version with `cargo install --locked ontoform --version
   <version>` (06.8), except in the repository's own CI, which installs from the checked-out
-  source by a mechanism the plan names (Open question 4); `<version>` is the `version` input,
-  defaulting to the version matching the Action's own release tag (06.10). Every
-  `uses:` in it that refers to an action outside this
+  source by a mechanism the plan names (Open question 5); `<version>` is the `version` input,
+  defaulting to the version matching the Action's own release tag (06.10); at a ref that is not
+  a release tag and with no `version` given, the Action fails with a message saying that
+  `version` is required (06.11). Every `uses:` in it that refers to an action outside this
   repository (including `actions/*`) is pinned to a 40-character hexadecimal commit SHA, and the
   documented example workflow's `permissions:` block is exactly `contents: read` and
   `pull-requests: write`. (checked by: `tests/action.rs::action_yml_shape_pins_and_permissions`,
@@ -137,10 +155,9 @@ Further decisions for this item (2026-12-22, second round):
 - **Nothing to install before 0.1 is on crates.io.** `cargo install ontoform --version` needs the
   published crate, so users can run the Action only after item 07 publishes 0.1. Until then the
   Action is tested from the checked-out source (06.8, AC7).
-- **A merged rename can fail every later pull request.** After a pull request with
-  `renamed_from = "A"` is merged, the base file of the next one also carries it and has no entry
-  A, so under a literal reading of 06.9 `diff` exits 2 until someone removes the field (Open
-  question 2).
+- **Stale `renamed_from` fields pile up.** After a rename is merged, its `renamed_from` stays in
+  the file and every later diff notes it as stale (06.12); it never fails a run, but authors may
+  want to remove it.
 - **A full build on every run.** `cargo install` compiles ontoform and its dependencies each time
   the Action runs, until item 07 adds the prebuilt download (see the Lightweight row).
 - **`check` needs the DDL.** `check` validates against the DDL (item 01, Decision X2), so the
@@ -154,19 +171,17 @@ Further decisions for this item (2026-12-22, second round):
 
 ## Open questions
 
-1. What the Action does when it is used at a ref that is not a release tag (a branch or a commit
-   SHA), where 06.10 gives no default version: fail and ask for an explicit `version`, or
-   something else.
-2. Whether 06.9 applies to a `renamed_from` that is already in the old file unchanged (left over
-   from a merged rename): an error, so authors must remove it in the next change, or ignored,
-   with only a newly added `renamed_from` checked (see Risks).
-3. (plan stage) Whether the Action installs with `--no-default-features`, since it needs only
+1. What `diff` reports when the new file keeps entry A and adds B with `renamed_from = "A"`, while
+   the old file has A and not B (for example a copied entry): an error (exit 2), or a plain
+   addition, with or without a note. AC2's fixtures follow the answer.
+2. The Action's input names (ontology path, DDL path), which users write in their workflow files.
+3. (plan stage) How the Action fetches the base version of the ontology (for example `git show`
+   of the base commit).
+4. (plan stage) Whether the Action installs with `--no-default-features`, since it needs only
    `check` and `diff` (see the Lightweight row), and whether it caches the build.
-4. (plan stage) How the repository's own CI makes the Action use ontoform built from the
+5. (plan stage) How the repository's own CI makes the Action use ontoform built from the
    checked-out source (06.8): an input such as `path`, or skipping the install when `ontoform` is
    already on `PATH`; and how the `version` default is derived from the Action's ref (06.10).
-5. (plan stage) The Action's input names (ontology path, DDL path) and how it fetches the base
-   version (for example `git show` of the base commit).
 6. (plan stage) How the comment's Markdown is produced from the JSON output (06.6), or whether
    the Action also calls `--format markdown`.
 7. (plan stage) Whether `tests/action.rs` needs a YAML parser as a dev-dependency.

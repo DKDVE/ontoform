@@ -51,9 +51,16 @@ Decisions for this item (2026-12-22):
 Further decisions for this item (2026-12-22, second round):
 
 - **05.7 — Subject IRIs.** R2RML subject IRIs are `{base}{concept}/{key values}`, using the
-  concept's `key` from item 01 (Decision 01.11).
+  concept's `key` from item 01 (Decision 01.11, made explicit by 01.12).
 - **05.8 — Descriptions.** Descriptions are written only as `skos:definition`; `rdfs:comment` is
   never written. This settles which of the two properties named in 05.1 is used.
+
+Further decision for this item (2026-12-22, third round):
+
+- **05.9 — Key required.** `export` requires `key` on every concept with a table and needs no DDL
+  (05.6 stands). `extract` always writes `key` (item 02, Decision 02.14), and `check` reports a
+  concept with a table and no `key` as an error, with or without the DDL (item 01, Decision
+  01.12).
 
 ## Effect on the three goals
 
@@ -103,7 +110,8 @@ Further decisions for this item (2026-12-22, second round):
   AC9) and refuses an ontology for which any error-level one fails, printing the diagnostics,
   exiting with item 01's codes (1 for error diagnostics, 2 for a missing or unparsable file) and
   writing no output. Warnings, such as the abstract-concept report, go to stderr and do not stop
-  the export unless `--deny-warnings` is given (item 01, Decision 01.8).
+  the export unless `--deny-warnings` is given (item 01, Decision 01.8). A concept with a table
+  and no `key` is one of these errors (05.9), tested by its own fixture.
   (checked by: `tests/export.rs::refuses_invalid_ontology`)
 - [ ] AC8 — `cargo tree -e normal` for the default build lists none of `oxttl`, `oxrdf`,
   `oxrdfio`, `rio_api`, `rio_turtle` or any `sophia` crate, and the stripped release binary is
@@ -129,11 +137,10 @@ Further decisions for this item (2026-12-22, second round):
   (05.4) is not resolvable on the web.
 - **Blank nodes and ordering.** Turtle serializers differ in how they order triples and name
   blank nodes; without a fixed rule, AC2 fails.
-- **Subject IRIs need a key, and the default key needs the DDL.** Every `rr:TriplesMap` needs a
-  subject map, which the ACME mapping builds from a key column (`Claim-{claim_identifier}`,
-  `data.world_P&C_Insurance_Ontology_V1.r2rml:20`). 05.7 uses item 01's `key`, but a concept
-  without an explicit `key` takes its table's DDL primary key (Decision 01.11), and `export`
-  takes no DDL (05.6). How `export` finds the key for such a concept is Open question 1.
+- **Subject IRIs need a key.** Every `rr:TriplesMap` needs a subject map, which the ACME mapping
+  builds from a key column (`Claim-{claim_identifier}`,
+  `data.world_P&C_Insurance_Ontology_V1.r2rml:20`). 05.9 requires `key` in the file, so a
+  hand-written ontology must carry it; a missing one is refused (AC7).
 - **Table names in R2RML.** The ACME R2RML names tables with a database prefix
   (`myinsurancecompany.omg-pc-database.claim`, `data.world_P&C_Insurance_Ontology_V1.r2rml:21`);
   ontoform's R2RML uses the table names as written in `ontology.toml`, so the two mappings are not
@@ -144,18 +151,13 @@ Further decisions for this item (2026-12-22, second round):
 
 ## Open questions
 
-1. How `export` gets the key of a concept that has no explicit `key` (see Risks): refuse such a
-   concept and ask for an explicit `key`, have `extract` always write `key` out, or let `export`
-   take an optional DDL, which would reopen 05.6 and the "No DDL input" non-goal. Until it is
-   answered, AC1 and AC4 cannot pass for concepts without an explicit `key`. Shared with item 01,
-   Open question 3.
-2. (plan stage) The `ofm:` vocabulary's namespace IRI and the properties of `ofm:Metric` and
+1. The `ofm:` vocabulary's namespace IRI and the properties of `ofm:Metric` and
    `ofm:Rule`.
-3. (plan stage) Which RDF crate, if any, is the dev-dependency parser for AC3.
-4. (plan stage) Where the two documents are written: two files, a directory, or stdout.
-5. (plan stage) How names become IRI local names (spaces, non-ASCII), including escaping
+2. Where the two documents are written: two files, a directory, or stdout.
+3. How names become IRI local names (spaces, non-ASCII), including escaping
    `<name>` in the default `urn:ontoform:<name>#`, and how several key values are joined and
    escaped in a subject IRI (05.7).
+4. (plan stage) Which RDF crate, if any, is the dev-dependency parser for AC3.
 
 ## How
 
