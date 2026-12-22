@@ -124,6 +124,17 @@ pub fn render_report(result: &ArmResult) -> String {
         let _ = writeln!(out, "- `{question}`: {reason}");
     }
 
+    let _ = writeln!(
+        out,
+        "\n## Questions whose prompt is written twice (first copy used)\n"
+    );
+    if result.duplicated_prompts.is_empty() {
+        let _ = writeln!(out, "None.");
+    }
+    for question in &result.duplicated_prompts {
+        let _ = writeln!(out, "- `{question}`");
+    }
+
     let _ = writeln!(out, "\n## CSV files not loaded (00.13)\n");
     for stem in &result.unloaded_csv_files {
         let _ = writeln!(out, "- `{stem}.csv`");

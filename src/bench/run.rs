@@ -228,6 +228,8 @@ pub struct ArmResult {
     pub empty_text_columns: Vec<String>,
     /// Overridden questions with the reason of each override (00.9).
     pub overrides: Vec<(String, String)>,
+    /// Questions whose prompt the file writes as several literals; the first is used.
+    pub duplicated_prompts: Vec<String>,
 }
 
 impl ArmResult {
@@ -505,6 +507,11 @@ pub async fn run_arm(
         questions: results,
         unloaded_csv_files: db.unloaded_csv_files().to_vec(),
         empty_text_columns: db.empty_text_columns().to_vec(),
+        duplicated_prompts: questions
+            .iter()
+            .filter(|q| q.duplicated_prompt)
+            .map(|q| q.id.clone())
+            .collect(),
         overrides: overrides
             .iter()
             .map(|o| (o.question.clone(), o.reason.clone()))

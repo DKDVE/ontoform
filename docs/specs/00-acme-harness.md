@@ -675,7 +675,7 @@ cold `cargo build --release` into an empty target directory, stripped with `stri
 - Build state (2026-12-22): steps 1–12 are done. AC1–AC5, AC8, AC9, AC12 and AC14–AC16 are
   ticked. AC7 and AC10 are met on the mock fixtures only. AC6, AC13, and AC11 on real caches,
   wait for step 13: the live recording below, which Claude does not run.
-- Build choices for the person to confirm (Claude, 2026-12-22; none changes an acceptance
+- Build choices, all accepted by the person on 2026-12-22 (none changes an acceptance
   criterion):
   - `async-trait = "0.1"` is an optional `eval` dependency, needed to implement dag-agent's
     `NodeExecutor`. It is already compiled for dag-agent, so nothing new is built.
@@ -684,10 +684,15 @@ cold `cargo build --release` into an empty target directory, stripped with `stri
     `DATE_DIFF` rewrite, and `#` comments changed to `--` in `query-a810b049-…`.
   - Three `QandA:prompt` values are written as two literals each, and the two differ only in
     whitespace. The reader takes the first literal. If the literals differ once runs of
-    whitespace are collapsed, reading fails. Item 03 reads prompts the same way.
+    whitespace are collapsed, reading fails. Item 03 reads prompts the same way. The report
+    lists these questions (`IQ_7321ddad…`, `IQ_205ac9d7…`, `IQ_6f7ead3b…`).
   - Query connections also set `PRAGMA foreign_keys = OFF`. With foreign keys on, the bundled
     SQLite fails to prepare a `DELETE`, so it would score as an error rather than as a write.
   - In a build without `eval`, `ontoform eval` exits 1 with "rebuild with --features eval".
   - A `--record` resume takes the model from `run.toml`, so `--model` is needed only on the
     first recording. A replay with no `run.toml` exits 2 ("nothing recorded").
-  - A fenced block tagged `sqlite` (not `sql`) is not taken as SQL; the plan says `sql`.
+  - Fenced SQL (person's ruling, 2026-12-22, replacing the plan's `sql`-only rule): the first
+    block tagged `sql` or `sqlite` (ASCII case ignored) is the SQL; only if there is none, the
+    first untagged fenced block. The chosen block runs as written, so a fenced write or a broken
+    query still scores `invalid` (AC14 and 00.11 hold). The read-only parse stays the rule for
+    bare replies only (P3).

@@ -75,6 +75,9 @@ pub struct Question {
     pub quadrant: Quadrant,
     /// Its gold SQL queries, in `QandA:expects` order. SPARQL queries are left out (00.8).
     pub gold: Vec<GoldQuery>,
+    /// Whether the file writes its prompt as several literals that differ only in whitespace;
+    /// the first is used (build choice confirmed 2026-12-22).
+    pub duplicated_prompt: bool,
 }
 
 /// Predicates a kept block may have. Any other is an error.
@@ -154,8 +157,8 @@ fn parse_questions(text: &str) -> Result<Vec<Question>, String> {
                 .ok_or_else(|| format!("line {subject_line}: question without QandA:expects"))?;
             let prompt = get("QandA:prompt")
                 .ok_or_else(|| format!("line {subject_line}: question without QandA:prompt"))?;
-            let prompt =
-                literal(prompt.object).map_err(|e| format!("line {}: {e}", prompt.line))?;
+            let (prompt, duplicated) =
+                literal_list(prompt.object).map_err(|e| format!("line {}: {e}", prompt.line))?;
             let mut expected = Vec::new();
             for name in expects.object.split(',') {
                 let name = name.trim();
@@ -165,7 +168,7 @@ fn parse_questions(text: &str) -> Result<Vec<Question>, String> {
                     })?,
                 );
             }
-            inquiries.push((subject_line, id, prompt, expected));
+            inquiries.push((subject_line, id, prompt, duplicated, expected));
         } else {
             let field = |predicate: &str| -> Result<String, String> {
                 let triple = get(predicate)
@@ -182,7 +185,7 @@ fn parse_questions(text: &str) -> Result<Vec<Question>, String> {
     }
 
     let mut questions = Vec::new();
-    for (line, id, prompt, expected) in inquiries {
+    for (line, id, prompt, duplicated_prompt, expected) in inquiries {
         let gold: Vec<GoldQuery> = expected
             .iter()
             .filter_map(|name| sql_queries.get(name).cloned())
@@ -213,6 +216,7 @@ fn parse_questions(text: &str) -> Result<Vec<Question>, String> {
             prompt,
             quadrant,
             gold,
+            duplicated_prompt,
         });
     }
     Ok(questions)
@@ -253,6 +257,11 @@ fn local_name(name: &str) -> Option<String> {
 /// values are equal once runs of whitespace are collapsed (three prompts in the file are written
 /// twice, differing in a trailing line break or a doubled space); the first value is returned. Escapes: `\n`, `\t`, `\"`, `\\`.
 fn literal(object: &str) -> Result<String, String> {
+    literal_list(object).map(|(value, _)| value)
+}
+
+/// Like [`literal`], and also says whether the object held more than one literal.
+fn literal_list(object: &str) -> Result<(String, bool), String> {
     let mut values = Vec::new();
     let mut rest = object.trim();
     loop {
@@ -272,7 +281,7 @@ fn literal(object: &str) -> Result<String, String> {
     if values.iter().any(|v| words(v) != words(&first)) {
         return Err("a list of different literals where one is expected".into());
     }
-    Ok(first)
+    Ok((first, !values.is_empty()))
 }
 
 /// Reads the literal at the start of `text`; returns its value and the text after it.
@@ -354,6 +363,11 @@ dwt:query-b
         assert_eq!(literal(r#""a b" , "a  b""#).unwrap(), "a b");
         assert!(literal(r#""a" , "b""#).is_err());
         assert!(literal(r#""a" "b""#).is_err());
+        assert_eq!(literal_list(r#""a""#).unwrap(), ("a".to_owned(), false));
+        assert_eq!(
+            literal_list(r#""a" , "a ""#).unwrap(),
+            ("a".to_owned(), true)
+        );
     }
 
     #[test]

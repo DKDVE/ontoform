@@ -68,8 +68,9 @@ pub enum Outcome {
 /// Extracts the SQL of a reply.
 ///
 /// In order: a reply starting with [`CUT_OFF_MARKER`] is [`NoAnswerReason::CutOff`]; the first
-/// fenced block tagged `sql` (ASCII case ignored), else the first untagged fenced block, is the
-/// SQL, and an empty block is [`NoAnswerReason::NoSql`]; a reply with no fenced block is the SQL
+/// fenced block tagged `sql` or `sqlite` (ASCII case ignored), else the first untagged fenced
+/// block, is the SQL, run as written so a fenced write or broken query scores `invalid` (00.11,
+/// AC14), and an empty block is [`NoAnswerReason::NoSql`]; a block with any other tag is not SQL; a reply with no fenced block is the SQL
 /// if it parses as exactly one read-only query (P3), otherwise [`NoAnswerReason::NoSql`].
 ///
 /// # Errors
@@ -83,7 +84,7 @@ pub fn extract_sql(reply: &str) -> Result<String, NoAnswerReason> {
     if !blocks.is_empty() {
         let chosen = blocks
             .iter()
-            .find(|(tag, _)| tag.eq_ignore_ascii_case("sql"))
+            .find(|(tag, _)| tag.eq_ignore_ascii_case("sql") || tag.eq_ignore_ascii_case("sqlite"))
             .or_else(|| blocks.iter().find(|(tag, _)| tag.is_empty()));
         return match chosen {
             Some((_, body)) if !body.trim().is_empty() => Ok(body.trim().to_owned()),
@@ -203,6 +204,38 @@ mod tests {
     fn tagged_block_wins_over_untagged() {
         let reply = "Here:\n```\nSELECT 2\n```\n```SQL\nSELECT 1\n```";
         assert_eq!(extract_sql(reply).unwrap(), "SELECT 1");
+    }
+
+    #[test]
+    fn sql_sqlite_and_untagged_fences_are_sql() {
+        for reply in [
+            "```sql\nSELECT 1\n```",
+            "```SQLite\nSELECT 1\n```",
+            "```sqlite\nSELECT 1\n```",
+            "Answer:\n```\nSELECT 1\n```",
+        ] {
+            assert_eq!(extract_sql(reply).unwrap(), "SELECT 1", "{reply}");
+        }
+        // A fenced write is still extracted and scored invalid when run (AC14).
+        assert_eq!(
+            extract_sql("```sqlite\nDELETE FROM claim\n```").unwrap(),
+            "DELETE FROM claim"
+        );
+        // Another tag is not SQL.
+        assert_eq!(
+            extract_sql("```python\nprint(1)\n```"),
+            Err(NoAnswerReason::NoSql)
+        );
+        // An untagged block followed by a ```sql block picks the ```sql one.
+        assert_eq!(
+            extract_sql("```\nSELECT 2\n```\n```sql\nSELECT 3\n```").unwrap(),
+            "SELECT 3"
+        );
+        // A sqlite-tagged block is preferred to an untagged one.
+        assert_eq!(
+            extract_sql("```\nSELECT 2\n```\n```sqlite\nSELECT 3\n```").unwrap(),
+            "SELECT 3"
+        );
     }
 
     #[test]

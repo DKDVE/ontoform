@@ -513,6 +513,9 @@ fn model_sql_cannot_write() {
     for reply in [
         "```sql\nDELETE FROM claim\n```",
         "```sql\nCREATE TEMP TABLE claim AS SELECT * FROM main.claim LIMIT 0\n```",
+        // A fenced DELETE scores invalid whatever the accepted fence tag.
+        "```sqlite\nDELETE FROM claim\n```",
+        "```\nDELETE FROM claim\n```",
     ] {
         let outcome = judge_reply(reply, &db, &before[0], &limits).unwrap();
         assert!(
@@ -967,6 +970,19 @@ async fn report_has_required_fields() {
     }
     for stem in UNCOVERED {
         assert!(report.contains(&format!("`{stem}.csv`")));
+    }
+    // The three questions whose prompt is written twice, and only those.
+    assert_eq!(
+        result.duplicated_prompts,
+        [
+            "IQ_7321ddad8d79429070bc9c116e2ef0f3",
+            "IQ_205ac9d7d19a5142bec840952e9f6646",
+            "IQ_6f7ead3b85413d6fcba8b08522dbda69",
+        ]
+    );
+    assert!(report.contains("## Questions whose prompt is written twice"));
+    for id in &result.duplicated_prompts {
+        assert!(report.contains(&format!("- `{id}`")));
     }
     // The recorded date comes from the cache, never the replay clock: a replay prints the
     // same bytes.
