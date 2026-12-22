@@ -1,6 +1,6 @@
 # 04 — `serve` over MCP
 
-**Status:** In review
+**Status:** Approved
 **Backlog item:** 04 · **Depends on:** 01
 
 Sources cited below. There is no ontoform code yet. Facts about rmcp come from its crates.io

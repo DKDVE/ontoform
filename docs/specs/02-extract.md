@@ -1,6 +1,6 @@
 # 02 — `extract` via dag-agent
 
-**Status:** In review
+**Status:** Approved
 **Backlog item:** 02 · **Depends on:** 01
 
 Sources cited below. There is no ontoform code yet, so every `path:line` points to one of:

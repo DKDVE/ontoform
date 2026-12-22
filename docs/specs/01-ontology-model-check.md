@@ -1,6 +1,6 @@
 # 01 — Ontology model (TOML) and `check`
 
-**Status:** In review
+**Status:** Approved
 **Backlog item:** 01 · **Depends on:** none
 
 Sources cited below. There is no ontoform code yet, so every `path:line` points to one of:

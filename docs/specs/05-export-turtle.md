@@ -1,6 +1,6 @@
 # 05 — `export` to RDF/OWL (Turtle)
 
-**Status:** In review
+**Status:** Approved
 **Backlog item:** 05 · **Depends on:** 01
 
 Sources cited below. There is no ontoform code yet, so every `path:line` points to:

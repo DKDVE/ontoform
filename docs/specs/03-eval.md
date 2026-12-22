@@ -1,6 +1,6 @@
 # 03 — `eval`: baseline, generated and reference ontologies
 
-**Status:** In review
+**Status:** Approved
 **Backlog item:** 03 · **Depends on:** 00, 01, 02
 
 Sources cited below. There is no ontoform code yet, so every `path:line` points to one of:

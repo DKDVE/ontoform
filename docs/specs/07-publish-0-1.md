@@ -1,6 +1,6 @@
 # 07 — Publish 0.1
 
-**Status:** In review
+**Status:** Approved
 **Backlog item:** 07 · **Depends on:** 00, 01, 02, 03, 04, 05, 06
 
 Sources cited below. There is no ontoform code yet, so every `path:line` points to one of:
