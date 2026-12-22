@@ -1,9 +1,10 @@
 # 03 — `eval`: baseline, generated and reference ontologies
 
-**Status:** Approved
+**Status:** In review
 **Backlog item:** 03 · **Depends on:** 00, 01, 02
 
-Sources cited below. There is no ontoform code yet, so every `path:line` points to one of:
+Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
+branch (`feat/00-acme-harness`); every other one points to one of:
 - `ACME:` [datadotworld/cwd-benchmark-data](https://github.com/datadotworld/cwd-benchmark-data)
   at commit `0b75eb62eaf7ea315a863cd7611ebc908149f7e0`, paths relative to its root.
 - `dag-agent:` the published crate dag-agent 0.1.1, paths relative to its root. The local
@@ -12,14 +13,15 @@ Sources cited below. There is no ontoform code yet, so every `path:line` points 
 
 ## What
 
-A person runs `ontoform eval` and gets one report that answers the project's question: on the
-ACME Insurance benchmark, how accurate is the same model when its prompt holds (a) the DDL only,
-(b) the ontology that `ontoform extract` generated, or (c) the benchmark's hand-built reference
-ontology with its R2RML mapping. The three arms use the same questions, scoring, model, run
-count and prompt channel; only the context differs. The report gives mean accuracy with 95%
-confidence intervals overall and per complexity quadrant for each arm, each arm's context size,
-and the model, temperature, date, run count and cache files, as a Markdown table and as JSON. It
-replays from the committed caches with no API key and no network.
+A person runs `ontoform eval` and gets one report that answers the project's question: on the ACME
+Insurance benchmark, how accurate is the same model when its prompt holds (a) the DDL only, (b)
+the ontology that `ontoform extract` generated, or (c) the benchmark's hand-built reference
+ontology with its R2RML mapping. The three arms use the same questions, scoring, model, run count
+and prompt channel; only the context differs. The report gives mean accuracy with 95% confidence
+intervals overall and per complexity quadrant for each arm, each arm's context size, and the
+model, temperature, date, run count and cache files, as a Markdown table and as JSON. It also
+states whether the generated ontology was built with sampled data values (03.11). It replays from
+the committed caches with no API key and no network.
 
 ## Why
 
@@ -84,13 +86,20 @@ Further decisions for this item (2026-12-22, third round), shared with item 00:
 - **03.10 — Failed calls.** As in item 00 (Decision 00.18), a failed LLM call is not scored:
   `eval` stops with an error, and re-running resumes from the cache.
 
+Further decisions for this item (2026-12-22, fourth round: code values):
+
+- **03.11 — Sampled values in the report.** The report states whether the generated ontology
+  was built with `--sample-values` and, if it was, which columns it sampled, both read from the
+  draft's header (item 02, Decision 02.18). Reason: sampled values give the generated arm data
+  the schema arm never sees, so a reader must know whether its numbers include it.
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |
 |---|---|---|
 | Reproducible | + | All three arms replay from committed per-run cache files (X1); the report is byte-identical on replay, because its date is the date recorded with the live run, not the date of the replay. |
-| Lightweight | − (small) | Adds the bootstrap computation and report writers; the reference arm reads `insurance.ttl` and the R2RML mapping as text, so no RDF parser is needed (03.1). Three arms × 44 questions × 5 runs is 660 cache files (03.7), within item 00's 10 MB limit. Contained by putting `eval` behind the same off-by-default Cargo feature, `eval`, as item 00's harness. |
-| Honest numbers | + | Puts the generated arm between a floor (DDL only) and a reference, reports every arm and quadrant with confidence intervals and context sizes, and calls a difference real only when intervals do not overlap (03.3). |
+| Lightweight | − (small) | Adds the bootstrap computation and report writers; the reference arm reads `insurance.ttl` and the R2RML mapping as text, so no RDF parser is needed (03.1). Three arms × 44 questions × 5 runs is 660 cache files (03.7), within item 00's 10 MB limit. Contained by putting `eval` behind the same off-by-default Cargo feature, `eval`, as item 00's harness (`Cargo.toml:35-37`). |
+| Honest numbers | + | Puts the generated arm between a floor (DDL only) and a reference, reports every arm and quadrant with confidence intervals and context sizes, and calls a difference real only when intervals do not overlap (03.3). States whether the generated ontology saw sampled data (03.11). Decisions 02.17 and 02.19 were made after the schema arm's LQHS diagnosis, so the generated arm's design saw a diagnosis that summarises the LQHS questions and compares replies with their gold results; `extract` itself never reads the questions or gold SQL (item 02, Decision 02.2); the report says so in AC9's paragraph. |
 
 ## Non-goals
 
@@ -127,7 +136,8 @@ Further decisions for this item (2026-12-22, third round), shared with item 00:
   template must change, item 00's baseline is re-recorded first and this criterion compares
   against that recording. (checked by: `tests/eval.rs::schema_arm_matches_baseline`)
 - [ ] AC6 — The `generated` arm's input is the committed file `bench/generated/acme-ontology.toml`,
-  a copy of a draft from item 02 kept separate from item 02's AC1 expected-draft fixture, not a
+  a byte-for-byte copy of a draft from item 02, header included, kept separate from item 02's AC1
+  expected-draft fixture, not a
   fresh `extract` run; its SHA-256 is in the report and it passes `ontoform check`. The test
   checks that the report's SHA-256 equals the file's, that the file passes `check`, and that the
   arm replays from `bench/cache/generated/` without reading item 02's fixture. A new ontoform
@@ -144,7 +154,11 @@ Further decisions for this item (2026-12-22, third round), shared with item 00:
   before any call, with exit code 2 and an error that names the arm (X3). (checked by: `tests/eval.rs::oversized_context_fails`)
 - [ ] AC9 — The report includes a fixed paragraph that says the benchmark is small (44
   questions, 10–13 per quadrant), that the model may have seen the public ACME ontology in
-  training, and that the ACME draft was made from the DDL alone.
+  training, and that the ACME draft was made from the DDL alone, or from the DDL and sampled
+  values when its header says `--sample-values` was used (03.11), and that Decisions 02.17 and
+  02.19 were designed after the schema arm's LQHS diagnosis of 2026-12-22, which summarises the
+  LQHS questions and compares replies with their gold results; `extract` itself never reads the
+  questions or gold SQL (item 02, Decision 02.2).
   (checked by: `tests/eval.rs::report_states_limits`)
 - [ ] AC10 — Every model call goes through dag-agent's `ResponseCache`: with an inner executor
   that fails on any call, a full replay of the committed caches still succeeds.
@@ -158,6 +172,12 @@ Further decisions for this item (2026-12-22, third round), shared with item 00:
   and run, writes no report, and a second run with the provider reachable calls it only for runs
   missing from `bench/cache/<arm>/` (03.10).
   (checked by: `tests/eval.rs::failed_call_stops_and_resumes`)
+- [ ] AC14 — The report states whether `bench/generated/acme-ontology.toml` was built with
+  `--sample-values` and lists the sampled columns exactly as its header gives them (03.11); the
+  test checks both a header with sampling and one without. A header without the sampling line
+  (a draft from before item 02's Decision 02.18) is refused with exit code 2 before any call, in
+  any run that includes the `generated` arm; `eval --arm schema` never reads that file.
+  (checked by: `tests/eval.rs::report_states_sampled_values`)
 
 ### Results
 
@@ -166,6 +186,9 @@ Further decisions for this item (2026-12-22, third round), shared with item 00:
 | schema | _not yet recorded_ | | | | `bench/cache/schema/` | | | | | | |
 | generated | | | | | `bench/cache/generated/` | | | | | | |
 | reference | | | | | `bench/cache/reference/` | | | | | | |
+
+Next to the `generated` row, the person records whether its draft was built with
+`--sample-values` and which columns it sampled, as the report states them (03.11).
 
 ## Constraints from CLAUDE.md
 
