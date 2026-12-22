@@ -16,7 +16,6 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Measure agent accuracy on the ACME Insurance benchmark (needs the `eval` feature).
-    #[cfg(feature = "eval")]
     Eval(eval::EvalArgs),
 }
 
@@ -34,7 +33,6 @@ fn main() -> ExitCode {
 /// Runs the command.
 fn run(cli: Cli) -> anyhow::Result<()> {
     match cli.command {
-        #[cfg(feature = "eval")]
         Command::Eval(args) => eval::run(args),
     }
 }
@@ -47,6 +45,28 @@ fn exit_code(error: &anyhow::Error) -> u8 {
     }
     let _ = error;
     1
+}
+
+/// `eval` in a build without the `eval` feature: refuses with a message.
+#[cfg(not(feature = "eval"))]
+mod eval {
+    use clap::Args;
+
+    /// Any flags; this build cannot run the harness.
+    #[derive(Debug, Args)]
+    pub struct EvalArgs {
+        /// Ignored.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
+        rest: Vec<String>,
+    }
+
+    /// Refuses: the harness is not built in.
+    pub fn run(args: EvalArgs) -> anyhow::Result<()> {
+        let _ = args.rest;
+        anyhow::bail!(
+            "this ontoform was built without the `eval` feature; rebuild with --features eval"
+        )
+    }
 }
 
 #[cfg(feature = "eval")]
