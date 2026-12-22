@@ -7,6 +7,7 @@ mod db;
 mod error;
 mod overrides;
 mod questions;
+mod score;
 
 pub use data::{verify_checksums, CHECKSUM_FILE};
 pub use db::{
@@ -19,3 +20,4 @@ pub use overrides::{
     OVERRIDES_PATH,
 };
 pub use questions::{load_questions, GoldQuery, Quadrant, Question, QUESTIONS_PATH};
+pub use score::{is_ordered, results_equal, score, values_equal, RELATIVE_TOLERANCE};

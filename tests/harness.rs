@@ -282,3 +282,151 @@ fn gold_sql_uses_only_loaded_tables() {
     }
     assert!(parsed >= 45);
 }
+
+/// A result set from rows.
+fn rs(rows: Vec<Vec<ontoform::bench::Value>>) -> ontoform::bench::ResultSet {
+    ontoform::bench::ResultSet {
+        columns: rows.first().map_or(0, Vec::len),
+        rows,
+    }
+}
+
+/// AC5: the scoring rules of 00.4 and 00.10, table-driven.
+#[test]
+fn scoring_rules() {
+    use ontoform::bench::{is_ordered, results_equal, Value::*};
+    let t = |s: &str| Text(s.to_owned());
+    let gold = rs(vec![vec![Integer(1), t("a")], vec![Integer(2), t("b")]]);
+    let reordered = rs(vec![vec![Integer(2), t("b")], vec![Integer(1), t("a")]]);
+    let plain = "SELECT id, name FROM t";
+    let top_order = "SELECT id, name FROM t ORDER BY id";
+    let inner_order = "SELECT id, name FROM (SELECT id, name FROM t ORDER BY id)";
+    let cases: Vec<(
+        &str,
+        ontoform::bench::ResultSet,
+        ontoform::bench::ResultSet,
+        &str,
+        bool,
+    )> = vec![
+        (
+            "reordered rows",
+            reordered.clone(),
+            gold.clone(),
+            plain,
+            true,
+        ),
+        (
+            "reordered rows, top-level ORDER BY",
+            reordered.clone(),
+            gold.clone(),
+            top_order,
+            false,
+        ),
+        (
+            "ORDER BY only in a subquery",
+            reordered.clone(),
+            gold.clone(),
+            inner_order,
+            true,
+        ),
+        // Column names are not part of a result set at all: a renamed column compares equal.
+        (
+            "renamed columns",
+            gold.clone(),
+            gold.clone(),
+            "SELECT id AS x, name AS y FROM t",
+            true,
+        ),
+        (
+            "duplicated rows",
+            rs(vec![vec![Integer(1), t("a")], vec![Integer(1), t("a")]]),
+            rs(vec![vec![Integer(1), t("a")], vec![Integer(2), t("b")]]),
+            plain,
+            false,
+        ),
+        (
+            "1e-7 relative",
+            rs(vec![vec![Real(100.0 * (1.0 + 1e-7))]]),
+            rs(vec![vec![Real(100.0)]]),
+            plain,
+            true,
+        ),
+        (
+            "1e-5 relative",
+            rs(vec![vec![Real(100.0 * (1.0 + 1e-5))]]),
+            rs(vec![vec![Real(100.0)]]),
+            plain,
+            false,
+        ),
+    ];
+    for (name, answer, gold, sql, expected) in cases {
+        assert_eq!(
+            results_equal(&answer, &gold, is_ordered(sql)),
+            expected,
+            "{name}"
+        );
+    }
+    assert!(is_ordered(top_order));
+    assert!(!is_ordered(inner_order));
+}
+
+/// AC15: either of two gold queries; permuted columns; a column more or fewer.
+#[test]
+fn two_gold_and_column_rules() {
+    use ontoform::bench::{
+        gold_results, load_overrides, load_questions, score, Database, QueryLimits, ResultSet,
+    };
+    let acme = acme_dir();
+    let questions = load_questions(&acme).unwrap();
+    let overrides = load_overrides(&acme, &questions).unwrap();
+    let db = Database::load(&acme).unwrap();
+    let results = gold_results(&db, &questions, &overrides, &QueryLimits::default()).unwrap();
+    let (index, _) = questions
+        .iter()
+        .enumerate()
+        .find(|(_, q)| q.gold.len() == 2)
+        .unwrap();
+    let gold = &results[index];
+    for g in gold {
+        assert!(score(&g.result, gold), "equal to one gold result");
+    }
+    // Columns permuted.
+    let first = &gold[0].result;
+    assert!(first.columns >= 2 && !first.rows.is_empty());
+    let permuted = ResultSet {
+        columns: first.columns,
+        rows: first
+            .rows
+            .iter()
+            .map(|row| {
+                let mut row = row.clone();
+                row.reverse();
+                row
+            })
+            .collect(),
+    };
+    assert!(score(&permuted, gold));
+    // One column more and one fewer.
+    let more = ResultSet {
+        columns: first.columns + 1,
+        rows: first
+            .rows
+            .iter()
+            .map(|row| {
+                let mut row = row.clone();
+                row.push(ontoform::bench::Value::Integer(0));
+                row
+            })
+            .collect(),
+    };
+    let fewer = ResultSet {
+        columns: first.columns - 1,
+        rows: first.rows.iter().map(|row| row[1..].to_vec()).collect(),
+    };
+    for other in &gold[1..] {
+        assert_ne!(other.result.columns, more.columns);
+        assert_ne!(other.result.columns, fewer.columns);
+    }
+    assert!(!score(&more, gold));
+    assert!(!score(&fewer, gold));
+}
