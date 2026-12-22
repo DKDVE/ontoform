@@ -1047,3 +1047,98 @@ fn binary_replays_fixtures_offline() {
     assert_eq!(first.stdout, second.stdout);
     assert!(String::from_utf8_lossy(&first.stdout).starts_with("# ACME Insurance benchmark"));
 }
+
+/// Total size in bytes of the files under `dir` (0 if it does not exist).
+fn dir_size(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .map(|e| {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                dir_size(&p)
+            } else {
+                std::fs::metadata(&p).unwrap().len()
+            }
+        })
+        .sum()
+}
+
+/// AC11: `bench/cache/` stays within 10 MB (empty until the live recording of step 13).
+#[test]
+fn cache_within_size_limit() {
+    assert!(dir_size(&bench_dir().join("cache")) <= 10_000_000);
+}
+
+/// Replays the committed caches with an executor that fails on any call.
+async fn replay_committed() -> (ArmResult, usize) {
+    let failing = common::FailingExecutor::always(NodeError::ProviderError("no call".into()));
+    let result = run_with(&RunConfig::new(Arm::Schema, bench_dir()), &failing)
+        .await
+        .unwrap();
+    (result, failing.calls())
+}
+
+/// AC6: the committed caches replay offline to the committed report, byte for byte.
+#[tokio::test]
+#[ignore = "until the person's live recording (spec 00, step 13)"]
+async fn baseline_replays_offline() {
+    let (result, calls) = replay_committed().await;
+    assert_eq!(calls, 0);
+    let expected = std::fs::read_to_string(bench_dir().join("results/schema/report.md")).unwrap();
+    assert_eq!(ontoform::bench::render_report(&result), expected);
+}
+
+/// AC13: the Results table of spec 00 matches the replayed report.
+#[tokio::test]
+#[ignore = "until the person's live recording (spec 00, step 13)"]
+async fn spec_results_match_replay() {
+    use ontoform::bench::{bootstrap_ci, Outcome, Quadrant, BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED};
+    let (result, _) = replay_committed().await;
+    let pct = |f: f64| format!("{:.1}%", f * 100.0);
+    let accuracy = |keep: &dyn Fn(Quadrant) -> bool| {
+        let outcomes: Vec<&Outcome> = result
+            .questions
+            .iter()
+            .filter(|q| keep(q.quadrant))
+            .flat_map(|q| &q.outcomes)
+            .collect();
+        outcomes.iter().filter(|o| ***o == Outcome::Correct).count() as f64 / outcomes.len() as f64
+    };
+    let correct: Vec<Vec<bool>> = result
+        .questions
+        .iter()
+        .map(|q| q.outcomes.iter().map(|o| *o == Outcome::Correct).collect())
+        .collect();
+    let ci = bootstrap_ci(&correct, BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED);
+    let (first, last) = &result.recorded;
+    let date = if first == last {
+        first.clone()
+    } else {
+        format!("{first} to {last}")
+    };
+    let quadrants: Vec<String> = Quadrant::ALL
+        .iter()
+        .map(|q| pct(accuracy(&|x| x == *q)))
+        .collect();
+    let row = format!(
+        "| `{}` | {} | {date} | {} | `{}` | {} ({} – {}) | {} |",
+        result.run.model,
+        result.run.temperature,
+        result.run.runs,
+        result.cache_dir,
+        pct(ci.mean),
+        pct(ci.lower),
+        pct(ci.upper),
+        quadrants.join(" | "),
+    );
+    let spec = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specs/00-acme-harness.md"),
+    )
+    .unwrap();
+    assert!(
+        spec.contains(&row),
+        "spec 00 Results table lacks the row:\n{row}"
+    );
+}
