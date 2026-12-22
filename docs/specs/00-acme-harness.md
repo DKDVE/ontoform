@@ -142,11 +142,11 @@ Further decisions for this item (2026-12-22, third round):
 
 ## Acceptance criteria
 
-- [ ] AC1 — The harness reads exactly 44 questions from `bench/acme/` and assigns each one
+- [x] AC1 — The harness reads exactly 44 questions from `bench/acme/` and assigns each one
   quadrant; the per-quadrant counts are 13/11/10/10 as listed above, and the test fails if the
   gold queries of one question carry different quadrant prefixes.
   (checked by: `tests/harness.rs::reads_44_questions_with_quadrants`)
-- [ ] AC2 — Every entry in `bench/acme/gold-overrides.toml` has a question ID, a reason and a
+- [x] AC2 — Every entry in `bench/acme/gold-overrides.toml` has a question ID, a reason and a
   replacement SQLite query (00.9). Every gold SQL query either executes without error against
   the data loaded into SQLite (an empty result counts as executing) or has an override, and
   every replacement query executes; the test fails if a failing gold query has no override or a
@@ -155,11 +155,11 @@ Further decisions for this item (2026-12-22, third round):
   date in days: no value is positive, and rows whose close date is after the open date give
   negative values (00.20).
   (checked by: `tests/harness.rs::gold_sql_runs_or_is_overridden`)
-- [ ] AC3 — Every file under `bench/acme/` matches its recorded SHA-256; a changed, missing or
+- [x] AC3 — Every file under `bench/acme/` matches its recorded SHA-256; a changed, missing or
   extra file fails the test and makes the harness exit with code 2, naming the file, before
   asking any question. `bench/acme/` contains `LICENSE` and `NOTICE`.
   (checked by: `tests/harness.rs::vendored_data_matches_checksums`)
-- [ ] AC4 — The 13 statements of the DDL parse with `sqlparser`'s SQLite dialect and load into
+- [x] AC4 — The 13 statements of the DDL parse with `sqlparser`'s SQLite dialect and load into
   SQLite; the 16 CSV files without a matching DDL table (Agreement, Agreement_Assessment,
   Assesment_Party_Role, Assessment, Assessment_Result, FireClaim, Geographic_Location,
   Insurable_Object, Location_Address, Occurrence, Organization, Party, Party_Role, Person,
@@ -167,7 +167,7 @@ Further decisions for this item (2026-12-22, third round):
   them (00.3, 00.13). A test asserts that no gold SQL query and no override replacement names
   any of these tables. (checked by: `tests/harness.rs::ddl_parses_and_uncovered_csvs_are_reported`
   and `tests/harness.rs::gold_sql_uses_only_loaded_tables`)
-- [ ] AC5 — The scoring function follows 00.4: a test table of result-set pairs covers reordered
+- [x] AC5 — The scoring function follows 00.4: a test table of result-set pairs covers reordered
   rows (equal), reordered rows where the gold query has a top-level `ORDER BY` (not equal),
   `ORDER BY` only inside a subquery (compared as a multiset), renamed columns (equal), duplicated
   rows (multiset, not equal), and numbers differing by 1e-7 and 1e-5 relative (equal and not
@@ -182,7 +182,7 @@ Further decisions for this item (2026-12-22, third round):
   the entries of one run only, the files of one question have distinct `ts` values (dag-agent's
   recording time, `dag-agent:src/replay/mod.rs:50`), and no recorded prompt contains a run number
   or temperature. Response texts may repeat. (checked by: `tests/harness.rs::one_cache_file_per_run`)
-- [ ] AC8 — The report gives, for the whole set and for each quadrant: questions and the
+- [x] AC8 — The report gives, for the whole set and for each quadrant: questions and the
   `correct`, `wrong`, `invalid` and `no_answer` counts (each reply falls into exactly one, 00.11;
   a test covers one reply of each kind, including a query over the time limit and a write, both
   `invalid`, 00.18, 00.19), accuracy as `correct` over all replies, the list of overridden
@@ -193,7 +193,7 @@ Further decisions for this item (2026-12-22, third round):
   the date of the recorded live run (stored with the recording, never the replay clock), the
   number of runs and the cache directory. A report missing any of these fails the test.
   (checked by: `tests/harness.rs::report_has_required_fields`)
-- [ ] AC9 — A model whose name (after the `openai:` prefix) is `auto` or `latest`, or ends in
+- [x] AC9 — A model whose name (after the `openai:` prefix) is `auto` or `latest`, or ends in
   `-latest`, is refused before any call with exit code 2 (00.12); the test refuses `openai:auto`,
   `openai:latest` and a name ending in `-latest`, and accepts an exact version name.
   (checked by: `tests/harness.rs::refuses_alias_model`)
@@ -202,19 +202,19 @@ Further decisions for this item (2026-12-22, third round):
   (checked by: `tests/harness.rs::no_call_bypasses_cache`)
 - [ ] AC11 — The total size of `bench/cache/` is at most 10 MB.
   (checked by: `tests/harness.rs::cache_within_size_limit`)
-- [ ] AC12 — A schema context longer than the configured limit (default 65,536 bytes, 00.15)
+- [x] AC12 — A schema context longer than the configured limit (default 65,536 bytes, 00.15)
   fails the run with an error that names the arm, before any call (X3); the test also shows the
   limit can be changed. (checked by: `tests/harness.rs::oversized_context_fails`)
 - [ ] AC13 — The baseline numbers are recorded in the Results table below by a person from a
   live run. (checked by: `tests/harness.rs::spec_results_match_replay`, which compares that table
   with the report replayed in AC6)
-- [ ] AC14 — SQL written by the model cannot change the loaded data, because the database is
+- [x] AC14 — SQL written by the model cannot change the loaded data, because the database is
   opened read-only (00.19): a test whose recorded reply is `DELETE FROM claim` scores `invalid`,
   and the next gold query's result is unchanged. (checked by: `tests/harness.rs::model_sql_cannot_write`)
-- [ ] AC15 — Scoring follows 00.14 and 00.16: on the question with two gold queries, a result
+- [x] AC15 — Scoring follows 00.14 and 00.16: on the question with two gold queries, a result
   equal to either one is `correct`; a result with its columns permuted is `correct`; a result
   with one column more or fewer is `wrong`. (checked by: `tests/harness.rs::two_gold_and_column_rules`)
-- [ ] AC16 — A failed LLM call is not scored: the run stops with an error naming the question and
+- [x] AC16 — A failed LLM call is not scored: the run stops with an error naming the question and
   run, writes no report, and a second run with the provider reachable resumes, calling the
   provider only for runs missing from the cache (00.18).
   (checked by: `tests/harness.rs::failed_call_stops_and_resumes`)
@@ -672,3 +672,22 @@ cold `cargo build --release` into an empty target directory, stripped with `stri
   query finishes before the first progress-handler call, so the largest recorded count is 0
   (fewer than 1,000 instructions each), far below 1 % of the default.
 - The three questions of the first plan version are settled by P1–P3.
+- Build state (2026-12-22): steps 1–12 are done. AC1–AC5, AC8, AC9, AC12 and AC14–AC16 are
+  ticked. AC7 and AC10 are met on the mock fixtures only. AC6, AC13, and AC11 on real caches,
+  wait for step 13: the live recording below, which Claude does not run.
+- Build choices for the person to confirm (Claude, 2026-12-22; none changes an acceptance
+  criterion):
+  - `async-trait = "0.1"` is an optional `eval` dependency, needed to implement dag-agent's
+    `NodeExecutor`. It is already compiled for dag-agent, so nothing new is built.
+  - Entries in `gold-overrides.toml` also name the gold query they replace (`query`), for the
+    question with two gold queries. The two rulings of 2026-12-22 are recorded there: the
+    `DATE_DIFF` rewrite, and `#` comments changed to `--` in `query-a810b049-…`.
+  - Three `QandA:prompt` values are written as two literals each, and the two differ only in
+    whitespace. The reader takes the first literal. If the literals differ once runs of
+    whitespace are collapsed, reading fails. Item 03 reads prompts the same way.
+  - Query connections also set `PRAGMA foreign_keys = OFF`. With foreign keys on, the bundled
+    SQLite fails to prepare a `DELETE`, so it would score as an error rather than as a write.
+  - In a build without `eval`, `ontoform eval` exits 1 with "rebuild with --features eval".
+  - A `--record` resume takes the model from `run.toml`, so `--model` is needed only on the
+    first recording. A replay with no `run.toml` exits 2 ("nothing recorded").
+  - A fenced block tagged `sqlite` (not `sql`) is not taken as SQL; the plan says `sql`.
