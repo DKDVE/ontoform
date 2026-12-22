@@ -36,7 +36,7 @@ settle are in [BACKLOG.md](BACKLOG.md).
 
 | # | Item | Spec | Status |
 |---|---|---|---|
-| 00 | ACME harness and schema-only baseline | [00-acme-harness.md](00-acme-harness.md) | Plan approved |
+| 00 | ACME harness and schema-only baseline | [00-acme-harness.md](00-acme-harness.md) | In progress |
 | 01 | Ontology model (TOML) and `check` | [01-ontology-model-check.md](01-ontology-model-check.md) | Approved |
 | 02 | `extract` via dag-agent | [02-extract.md](02-extract.md) | Approved |
 | 03 | `eval`: baseline, generated and reference ontologies | [03-eval.md](03-eval.md) | Approved |

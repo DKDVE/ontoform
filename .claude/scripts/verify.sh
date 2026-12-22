@@ -27,7 +27,11 @@ step "cargo fmt --check" cargo fmt --all -- --check
 # shellcheck disable=SC2086
 step "cargo clippy" cargo clippy $flags --all-targets --quiet -- -D warnings
 # shellcheck disable=SC2086
+step "cargo clippy (eval)" cargo clippy $flags --all-targets --features eval --quiet -- -D warnings
+# shellcheck disable=SC2086
 step "cargo test" cargo test $flags --quiet
+# shellcheck disable=SC2086
+step "cargo test (eval)" cargo test $flags --features eval --quiet
 
 # TODO: add a replay step once ontoform has its own committed replay cache and expected
 # output (the spec for item 00 or 02 decides where they live). It must run without an API
