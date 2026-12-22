@@ -26,53 +26,105 @@ pub struct Override {
     pub sql: String,
 }
 
+/// A person's ruling that a gold query was reviewed and is kept unchanged: replies are scored
+/// against it as written. Recorded so the review is on file; it changes no score.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reviewed {
+    /// The question ID.
+    pub question: String,
+    /// The gold query reviewed, by its local name.
+    pub query: String,
+    /// Why the gold query is kept as it is.
+    pub reason: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OverridesFile {
     #[serde(rename = "override", default)]
     overrides: Vec<Override>,
+    #[serde(default)]
+    reviewed: Vec<Reviewed>,
 }
 
 /// Reads `acme_dir`'s overrides.
 ///
 /// # Errors
 ///
-/// [`BenchError::Format`] if the file is malformed, an entry has an empty field, or an entry
-/// names a question or gold query that does not exist; [`BenchError::Io`] if it cannot be read.
+/// [`BenchError::Format`] if the file is malformed, an entry (override or reviewed) has an
+/// empty field, names a question or gold query that does not exist, or a gold query is both
+/// overridden and reviewed; [`BenchError::Io`] if it cannot be read.
 pub fn load_overrides(
     acme_dir: &Path,
     questions: &[Question],
 ) -> Result<Vec<Override>, BenchError> {
+    Ok(read_overrides_file(acme_dir, questions)?.overrides)
+}
+
+/// Reads the gold queries `acme_dir`'s overrides file records as reviewed and unchanged.
+///
+/// # Errors
+///
+/// As [`load_overrides`].
+pub fn load_reviewed(acme_dir: &Path, questions: &[Question]) -> Result<Vec<Reviewed>, BenchError> {
+    Ok(read_overrides_file(acme_dir, questions)?.reviewed)
+}
+
+fn read_overrides_file(
+    acme_dir: &Path,
+    questions: &[Question],
+) -> Result<OverridesFile, BenchError> {
     let path = acme_dir.join(OVERRIDES_PATH);
     let text = std::fs::read_to_string(&path).map_err(|e| BenchError::io(&path, e))?;
     let file: OverridesFile =
         toml::from_str(&text).map_err(|e| BenchError::format(&path, e.to_string()))?;
-    for entry in &file.overrides {
-        if entry.question.trim().is_empty()
-            || entry.query.trim().is_empty()
-            || entry.reason.trim().is_empty()
-            || entry.sql.trim().is_empty()
+    let entries = file
+        .overrides
+        .iter()
+        .map(|o| ("override", &o.question, &o.query, vec![&o.reason, &o.sql]))
+        .chain(
+            file.reviewed
+                .iter()
+                .map(|r| ("reviewed entry", &r.question, &r.query, vec![&r.reason])),
+        );
+    for (kind, question, query, fields) in entries {
+        if question.trim().is_empty()
+            || query.trim().is_empty()
+            || fields.iter().any(|f| f.trim().is_empty())
         {
             return Err(BenchError::format(
                 &path,
-                format!("override for `{}` has an empty field", entry.question),
+                format!("{kind} for `{question}` has an empty field"),
             ));
         }
         let known = questions
             .iter()
-            .find(|q| q.id == entry.question)
-            .is_some_and(|q| q.gold.iter().any(|g| g.id == entry.query));
+            .find(|q| q.id == *question)
+            .is_some_and(|q| q.gold.iter().any(|g| g.id == *query));
         if !known {
             return Err(BenchError::format(
                 &path,
                 format!(
-                    "override names question `{}` and gold query `{}`, which do not match",
-                    entry.question, entry.query
+                    "{kind} names question `{question}` and gold query `{query}`, which do not match"
                 ),
             ));
         }
     }
-    Ok(file.overrides)
+    if let Some(both) = file
+        .reviewed
+        .iter()
+        .find(|r| file.overrides.iter().any(|o| o.query == r.query))
+    {
+        return Err(BenchError::format(
+            &path,
+            format!(
+                "gold query `{}` is both overridden and reviewed",
+                both.query
+            ),
+        ));
+    }
+    Ok(file)
 }
 
 /// A query a question's replies are scored against: a gold query or its replacement.

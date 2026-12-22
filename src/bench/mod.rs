@@ -26,8 +26,8 @@ pub use extract::{
     extract_sql, judge_reply, InvalidReason, NoAnswerReason, Outcome, CUT_OFF_MARKER,
 };
 pub use overrides::{
-    gold_results, load_overrides, scoring_queries, GoldResult, Override, ScoringQuery,
-    OVERRIDES_PATH,
+    gold_results, load_overrides, load_reviewed, scoring_queries, GoldResult, Override, Reviewed,
+    ScoringQuery, OVERRIDES_PATH,
 };
 pub use prompt::{
     check_model, context_bytes, node_inputs, node_spec, run_context, Arm, DEFAULT_CONTEXT_LIMIT,

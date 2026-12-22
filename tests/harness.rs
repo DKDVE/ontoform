@@ -1280,3 +1280,50 @@ async fn clock_is_pinned() {
     assert_eq!(error.exit_code(), 2);
     assert!(error.to_string().contains("clock"), "{error}");
 }
+
+/// IQ_b4454e71's gold query is on file as reviewed and unchanged; replies are scored against
+/// it as written. A gold query cannot be both overridden and reviewed.
+#[test]
+fn reviewed_gold_is_recorded() {
+    use ontoform::bench::{load_overrides, load_questions, load_reviewed, scoring_queries};
+    let acme = acme_dir();
+    let questions = load_questions(&acme).unwrap();
+    let reviewed = load_reviewed(&acme, &questions).unwrap();
+    let pairs: Vec<(&str, &str)> = reviewed
+        .iter()
+        .map(|r| (r.question.as_str(), r.query.as_str()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [(
+            "IQ_b4454e71f05c688d787b89ad8d71e9b9",
+            "query-4c609bb3-bc39-4c47-9e66-860e3e4598f4"
+        )]
+    );
+    let question = questions
+        .iter()
+        .find(|q| q.id == "IQ_b4454e71f05c688d787b89ad8d71e9b9")
+        .unwrap();
+    let overrides = load_overrides(&acme, &questions).unwrap();
+    let scoring = scoring_queries(question, &overrides);
+    assert_eq!(scoring.len(), 1);
+    assert_eq!(scoring[0].sql, question.gold[0].sql);
+
+    // Reviewing an overridden gold query is refused.
+    let temp = common::copy_bench();
+    let path = temp.path().join("acme/gold-overrides.toml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        format!(
+            "{text}\n[[reviewed]]\nquestion = \"{}\"\nquery = \"{}\"\nreason = \"test\"\n",
+            overrides[0].question, overrides[0].query
+        ),
+    )
+    .unwrap();
+    let error = load_reviewed(&temp.path().join("acme"), &questions).unwrap_err();
+    assert!(
+        error.to_string().contains("both overridden and reviewed"),
+        "{error}"
+    );
+}
