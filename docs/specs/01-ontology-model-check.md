@@ -268,7 +268,12 @@ a library entry point for those items. The `ontoform check` command always takes
    way to record what a column's values mean. Proposal, for the person to decide: an attribute
    may list its values with their meanings, e.g. `values = { AG = "Agent", PH = "Policyholder"
    }`. The companion proposal for 02 (an opt-in `--sample-values` flag) is in spec 02's Open
-   questions. 6. (plan stage) Whether an empty key (`"" = "..."`) is allowed in `values`.
+   questions.
+6. Whether an empty key (`"" = "..."`) is allowed in `values` (raised 2026-12-22 by the spec
+   review; not plan stage, as it decides whether `check` reports `error[invalid-values]`, AC13).
+   Proposal, aligned with item 02's Open question 8, with which it must be decided together: an
+   empty key is not a value and gives `error[invalid-values]`, so no empty code reaches
+   `extract`'s output or `export` (item 05, 05.13).
 7. (plan stage) Whether `check`'s reference-checking needs `sqlparser`'s `visitor` feature,
    which today only `eval` turns on (`Cargo.toml:47`).
 

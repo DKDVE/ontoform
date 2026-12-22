@@ -1,9 +1,9 @@
 # 06 — `diff` and a GitHub Action
 
-**Status:** Approved
+**Status:** In review
 **Backlog item:** 06 · **Depends on:** 01 (not on item 07: Decision 06.8)
 
-Sources cited below. There is no ontoform code yet, so every `path:line` points to:
+Sources cited below. Every `path:line` points to:
 - `dag-agent:` the published crate dag-agent 0.1.1, paths relative to its root. The local
   checkout `~/dag-agent` at tag `v0.1.1` has the same `src/`.
 - `CLAUDE.md` and other specs in `docs/specs/` in this repository.
@@ -88,6 +88,16 @@ Further decision for this item (2026-12-22, fifth round):
   pull request's base branch and is required outside a pull request; if it is missing there, the
   Action fails with a message saying so. `ddl` is required and has no default.
 
+Further decision for this item (2026-12-22, sixth round: code values, after item 01's Decision
+01.18):
+
+- **06.19 — Values in the diff.** `diff` reports each change to an attribute's `values` as its own
+  change: a value added, a value removed, or a value whose meaning changed (with the old and new
+  meaning). Values are matched by code; a changed code is one removal and one addition, as with an
+  entry renamed without `renamed_from` (06.2), and their order in the file is not meaningful
+  (06.7). A renamed attribute (06.2) is matched to its old entry, so its values are compared with
+  the old ones.
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |
@@ -108,14 +118,18 @@ Further decision for this item (2026-12-22, fifth round):
 ## Acceptance criteria
 
 - [ ] AC1 — The test enumerates every variant of `diff`'s change-kind type, and each variant has a
-  committed pair of fixture files that produces exactly that change and nothing else. The
-  variants include at least: concept added, removed, renamed and changed (table or description);
-  attribute added, removed, renamed and changed; relationship added, removed and changed; metric
-  added, removed, renamed and changed; rule added, removed, renamed and changed; ontology
-  metadata changed (name, base IRI). A further test changes each field of item 01's model, one
-  at a time, and requires a non-empty diff for each.
-  (checked by: `tests/diff.rs::each_change_kind_has_a_fixture` and
-  `tests/diff.rs::every_field_change_is_reported`)
+  committed pair of fixture files that produces exactly that change and nothing else. The variants
+  include at least: concept added, removed, renamed and changed (table or description); attribute
+  added, removed, renamed and changed; relationship added, removed and changed; metric added,
+  removed, renamed and changed; rule added, removed, renamed and changed; ontology metadata
+  changed (name, base IRI); attribute value added, removed and meaning changed (06.19). A further
+  test changes each field of item 01's model, one at a time, and requires a non-empty diff for
+  each. One more fixture pair renames an attribute with `renamed_from` and changes one value's
+  meaning; its diff is exactly two changes, "attribute renamed" and "value meaning changed" with
+  the old and new meaning, and no attribute or value removed or added (06.2, 06.19).
+  (checked by: `tests/diff.rs::each_change_kind_has_a_fixture`,
+  `tests/diff.rs::every_field_change_is_reported` and
+  `tests/diff.rs::renamed_attribute_values_compared`)
 - [ ] AC2 — `renamed_from` is accepted on named entries (concepts, attributes, metrics, rules);
   relationships have no name (item 01, Decision 01.5) and are matched by `from`, `to` and join
   columns. A rename is reported only when a new entry's `renamed_from` names an entry of the old
@@ -176,7 +190,7 @@ Further decision for this item (2026-12-22, fifth round):
 - **`check` never calls an LLM**, and neither does `diff`; the Action needs no API key.
 - **Lightweight:** `diff` reuses item 01's parser and adds no runtime dependency; the Action's
   cost is the per-run `cargo install` build (see the Lightweight row).
-- **Workflow:** Claude never pushes or opens pull requests (`CLAUDE.md:63`), so AC7's test pull
+- **Workflow:** Claude never pushes or opens pull requests (`CLAUDE.md:64`), so AC7's test pull
   requests are opened by a person.
 
 ## Risks and catches

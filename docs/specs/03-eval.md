@@ -98,8 +98,8 @@ Further decisions for this item (2026-12-22, fourth round: code values):
 | Goal | Effect (+ / 0 / −) | Reason |
 |---|---|---|
 | Reproducible | + | All three arms replay from committed per-run cache files (X1); the report is byte-identical on replay, because its date is the date recorded with the live run, not the date of the replay. |
-| Lightweight | − (small) | Adds the bootstrap computation and report writers; the reference arm reads `insurance.ttl` and the R2RML mapping as text, so no RDF parser is needed (03.1). Three arms × 44 questions × 5 runs is 660 cache files (03.7), within item 00's 10 MB limit. Contained by putting `eval` behind the same off-by-default Cargo feature, `eval`, as item 00's harness (`Cargo.toml:35-37`). |
-| Honest numbers | + | Puts the generated arm between a floor (DDL only) and a reference, reports every arm and quadrant with confidence intervals and context sizes, and calls a difference real only when intervals do not overlap (03.3). States whether the generated ontology saw sampled data (03.11). Decisions 02.17 and 02.19 were made after the schema arm's LQHS diagnosis, so the generated arm's design saw a diagnosis that summarises the LQHS questions and compares replies with their gold results; `extract` itself never reads the questions or gold SQL (item 02, Decision 02.2); the report says so in AC9's paragraph. |
+| Lightweight | − (small) | Adds the bootstrap computation and report writers; the reference arm reads `insurance.ttl` and the R2RML mapping as text, so no RDF parser is needed (03.1). Three arms × 44 questions × 5 runs is 660 cache files (03.7), within item 00's 10 MB limit. Contained by putting `eval` behind the same off-by-default Cargo feature, `eval`, as item 00's harness (`Cargo.toml:37-48`). |
+| Honest numbers | + | Puts the generated arm between a floor (DDL only) and a reference, reports every arm and quadrant with confidence intervals and context sizes, and calls a difference real only when intervals do not overlap (03.3). States whether the generated ontology saw sampled data (03.11). Decisions 02.17 to 02.22 were made after the schema arm's LQHS diagnosis, so the generated arm's design saw a diagnosis that summarises the LQHS questions and compares replies with their gold results; `extract` itself never reads the questions or gold SQL (item 02, Decision 02.2); the report says so in AC9's paragraph. |
 
 ## Non-goals
 
@@ -109,6 +109,9 @@ Further decisions for this item (2026-12-22, fourth round: code values):
   the test set).
 - No MCP arm in 0.1 (03.2); this item does not depend on item 04.
 - No "reviewed ontology" arm in 0.1 (03.6); it is a follow-up.
+- No comparison of the generated arm with and without sampled values in 0.1: the committed
+  draft uses `--sample-values` (item 02, Decision 02.21); the comparison is a possible later
+  item.
 - No token estimates (03.5).
 
 ## Acceptance criteria
@@ -152,13 +155,13 @@ Further decisions for this item (2026-12-22, fourth round: code values):
   (checked by: `tests/eval.rs::reference_context_is_complete`)
 - [ ] AC8 — A context longer than the configured limit (default 65,536 bytes, 03.8) fails `eval`
   before any call, with exit code 2 and an error that names the arm (X3). (checked by: `tests/eval.rs::oversized_context_fails`)
-- [ ] AC9 — The report includes a fixed paragraph that says the benchmark is small (44
-  questions, 10–13 per quadrant), that the model may have seen the public ACME ontology in
-  training, and that the ACME draft was made from the DDL alone, or from the DDL and sampled
-  values when its header says `--sample-values` was used (03.11), and that Decisions 02.17 and
-  02.19 were designed after the schema arm's LQHS diagnosis of 2026-12-22, which summarises the
-  LQHS questions and compares replies with their gold results; `extract` itself never reads the
-  questions or gold SQL (item 02, Decision 02.2).
+- [ ] AC9 — The report includes a fixed paragraph that says the benchmark is small (44 questions,
+  10–13 per quadrant), that the model may have seen the public ACME ontology in training, and that
+  the ACME draft was made from the DDL alone, or from the DDL and sampled values when its header
+  says `--sample-values` was used (03.11), and that Decisions 02.17 to 02.22 were designed after
+  the schema arm's LQHS diagnosis of 2026-12-22, which summarises the LQHS questions and compares
+  replies with their gold results; `extract` itself never reads the questions or gold SQL (item
+  02, Decision 02.2).
   (checked by: `tests/eval.rs::report_states_limits`)
 - [ ] AC10 — Every model call goes through dag-agent's `ResponseCache`: with an inner executor
   that fails on any call, a full replay of the committed caches still succeeds.

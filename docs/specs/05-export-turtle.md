@@ -1,9 +1,9 @@
 # 05 — `export` to RDF/OWL (Turtle)
 
-**Status:** Approved
+**Status:** In review
 **Backlog item:** 05 · **Depends on:** 01
 
-Sources cited below. There is no ontoform code yet, so every `path:line` points to:
+Sources cited below. Every `path:line` points to:
 - `ACME:` [datadotworld/cwd-benchmark-data](https://github.com/datadotworld/cwd-benchmark-data)
   at commit `0b75eb62eaf7ea315a863cd7611ebc908149f7e0`, paths relative to its root.
 - Other specs in `docs/specs/`.
@@ -72,6 +72,17 @@ Further decisions for this item (2026-12-22, fourth round):
 - **05.12 — Local names.** Names are percent-encoded as IRI path segments. Several key values are
   each percent-encoded and joined with `/`: `{base}{concept}/{k1}/{k2}`.
 
+Further decisions for this item (2026-12-22, fifth round: code values, after item 01's Decision
+01.18):
+
+- **05.13 — Values as SKOS.** Each attribute with `values` is exported as a `skos:ConceptScheme`
+  with one `skos:Concept` per value: `skos:notation` holds the code, `skos:prefLabel` the meaning,
+  and `skos:inScheme` links the concept to its scheme. The scheme's IRI is
+  `{base}{concept}/{attribute}/values` and a value's IRI is
+  `{base}{concept}/{attribute}/values/{code}`, each segment percent-encoded as in 05.12. Schemes
+  and value concepts carry no `rdfs:label`; their names are the code and the meaning above. Values
+  are not part of the R2RML mapping.
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |
@@ -87,6 +98,7 @@ Further decisions for this item (2026-12-22, fourth round):
   inference.
 - No SPARQL endpoint.
 - No DDL input (05.6).
+- No R2RML mapping of attribute values: 05.13 exports them in the ontology document only.
 - No relationships in the R2RML document (no `rr:RefObjectMap` or join conditions); 05.3 maps
   concepts and attributes only.
 
@@ -108,6 +120,13 @@ Further decisions for this item (2026-12-22, fourth round):
   `ofm:Rule` carries `ofm:statement`, plus `ofm:predicate` when present; the `ofm:` prefix is
   `https://dkdve.github.io/ontoform/ns#`, and no other `ofm:` term appears (05.10).
   (checked by: `tests/export.rs::parses_and_counts_match`)
+- [ ] AC9 — For a fixture with two attributes carrying `values` (one with a code that needs
+  percent-encoding), the ontology document has one `skos:ConceptScheme` per such attribute and
+  one `skos:Concept` per value, each with exactly one `skos:notation` equal to the code, one
+  `skos:prefLabel` equal to the meaning and one `skos:inScheme` naming its attribute's scheme, at
+  the IRIs of 05.13; the totals equal the numbers in the fixture, and an attribute without
+  `values` mints no scheme. How the scheme is linked to the attribute's `owl:DatatypeProperty` is
+  Open question 2. (checked by: `tests/export.rs::values_as_skos`)
 - [ ] AC4 — In the R2RML document every concept with a table has one `rr:TriplesMap` whose
   logical table is that table, with exactly one `rr:subjectMap` whose template is
   `{base}{concept}/{k1}/{k2}…`: the base IRI, the concept's name percent-encoded as an IRI path
@@ -116,10 +135,12 @@ Further decisions for this item (2026-12-22, fourth round):
   a space and a non-ASCII letter, and a two-column key, checks the encoding.
   (checked by: `tests/export.rs::r2rml_matches_mappings`)
 - [ ] AC5 — Every IRI minted for an ontology entry (concept, relationship, attribute, metric,
-  rule) starts with the base IRI from `ontology.toml`, or with `urn:ontoform:<name>#` when none
-  is set (05.4); vocabulary IRIs (`owl:`, `rdfs:`, `skos:`, `rr:`, `ofm:`) are not affected.
+  rule, values scheme or value concept, 05.13) starts with the base IRI from `ontology.toml`, or
+  with `urn:ontoform:<name>#` when none is set (05.4); vocabulary IRIs (`owl:`, `rdfs:`, `skos:`,
+  `rr:`, `ofm:`) are not affected.
   (checked by: `tests/export.rs::base_iri_and_default`)
-- [ ] AC6 — Every minted term has exactly one `rdfs:label` equal to its name in `ontology.toml`,
+- [ ] AC6 — Every minted term other than a values scheme or value concept (05.13) has exactly one
+  `rdfs:label` equal to its name in `ontology.toml`,
   every entry with a description has exactly one `skos:definition` holding it, an entry without
   a description has none, and no `rdfs:comment` appears anywhere in either document (05.8).
   (checked by: `tests/export.rs::labels_and_descriptions`)
@@ -162,6 +183,12 @@ Further decisions for this item (2026-12-22, fourth round):
   (`myinsurancecompany.omg-pc-database.claim`, `data.world_P&C_Insurance_Ontology_V1.r2rml:21`);
   ontoform's R2RML uses the table names as written in `ontology.toml`, so the two mappings are not
   interchangeable without editing.
+- **Values IRIs share a path space with R2RML subjects.**
+  `{base}{concept}/{attribute}/values/{code}` (05.13) and a subject IRI
+  `{base}{concept}/{k1}/{k2}/{k3}` (05.7) can collide in two ways: a two-column key whose values
+  are an attribute name and `values` gives the scheme's IRI `{base}{concept}/{attribute}/values`,
+  and a three-column key whose values are an attribute name, `values` and a code gives a value's
+  IRI. Both are unlikely, but IRIs are a public contract (above).
 - **Comparison is not equality.** Exported terms will not share IRIs with the reference
   (`http://data.world/schema/insurance/`, `insurance.ttl:11`); comparing the two needs a mapping,
   which no item in 0.1 provides.
@@ -169,6 +196,19 @@ Further decisions for this item (2026-12-22, fourth round):
 ## Open questions
 
 1. (plan stage) Which RDF crate, if any, is the dev-dependency parser for AC3.
+2. Linking a values scheme to its attribute (raised 2026-12-22; not plan stage, as it adds a
+   term to the published vocabulary of 05.10 or uses one from outside it). SKOS has no property
+   from a datatype property to a concept scheme. Proposal: a new term `ofm:values`, with the
+   attribute's `owl:DatatypeProperty` as subject and the `skos:ConceptScheme` as object; AC3's
+   list of `ofm:` terms then grows by one.
+3. (plan stage) The literal form of `skos:notation` and `skos:prefLabel` (plain string or typed,
+   with or without a language tag), fixed for byte-stable output (AC2).
+4. An empty code (raised 2026-12-22 by the spec review; not plan stage, as it decides an IRI
+   that `export` publishes). Under 05.13 a value with an empty code would get the IRI
+   `{base}{concept}/{attribute}/values/` and an empty `skos:notation`. If item 01's Open
+   question 6 is decided as proposed (an empty key is `error[invalid-values]`), `export` refuses
+   such a file (AC7) and this case cannot occur. If it is decided otherwise, proposal: an empty
+   code is percent-encoded like any other, giving the IRI above, with `skos:notation ""`.
 
 ## How
 
