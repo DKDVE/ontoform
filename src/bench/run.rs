@@ -12,6 +12,7 @@ use dag_agent::replay::{CacheEntry, CachedExecutor, ResponseCache};
 use dag_agent::state::RunContext;
 use serde::{Deserialize, Serialize};
 
+use super::clock::PinnedClock;
 use super::data::{sha256_hex, verify_checksums};
 use super::db::{Database, QueryError, QueryLimits};
 use super::error::BenchError;
@@ -141,6 +142,11 @@ pub struct RunToml {
     pub query_instruction_limit: u64,
     /// The linked SQLite version.
     pub sqlite_version: String,
+    /// The date SQLite's "now" is pinned to, `YYYY-MM-DD` at midnight UTC: the day the cache
+    /// was started (build decision B2). Optional only so that a `run.toml` without it gets a
+    /// clear refusal instead of a parse error.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clock: Option<String>,
     /// The provider's temperature setting.
     pub temperature: String,
     /// The ontoform version that recorded; recorded only, never refused.
@@ -290,6 +296,17 @@ fn has_cache_files(dir: &Path) -> Result<bool, BenchError> {
 
 /// The configuration the run uses: from `run.toml` when it exists, checked against the flags
 /// and the build; otherwise from the flags (record only).
+/// The pinned clock `run.toml` records (B2).
+fn run_clock(run: &RunToml) -> Result<PinnedClock, BenchError> {
+    let date = run.clock.as_deref().ok_or_else(|| {
+        BenchError::Config(format!(
+            "{RUN_TOML} has no `clock`: add the date the cache was recorded, as \
+             clock = \"YYYY-MM-DD\" (build decision B2)"
+        ))
+    })?;
+    PinnedClock::from_date(date)
+}
+
 fn resolve_run(config: &RunConfig, existing: Option<RunToml>) -> Result<RunToml, BenchError> {
     let preamble_hash = sha256_hex(PREAMBLE.as_bytes());
     let sqlite_version = rusqlite::version().to_owned();
@@ -314,6 +331,7 @@ fn resolve_run(config: &RunConfig, existing: Option<RunToml>) -> Result<RunToml,
                 .query_instruction_limit
                 .unwrap_or(QueryLimits::DEFAULT_INSTRUCTIONS),
             sqlite_version,
+            clock: Some(PinnedClock::today().to_string()),
             temperature: TEMPERATURE.to_owned(),
             ontoform_version: env!("CARGO_PKG_VERSION").to_owned(),
         });
@@ -408,6 +426,7 @@ pub async fn run_arm(
     }
     let fresh = existing.is_none();
     let run = resolve_run(config, existing)?;
+    let clock = run_clock(&run)?;
     let limits = QueryLimits {
         instructions: run.query_instruction_limit,
         wall_clock: config.wall_clock_net,
@@ -415,7 +434,7 @@ pub async fn run_arm(
 
     let questions = load_questions(&acme)?;
     let overrides = load_overrides(&acme, &questions)?;
-    let db = Database::load(&acme)?;
+    let db = Database::load(&acme, clock)?;
     let gold = gold_results(&db, &questions, &overrides, &limits)?;
 
     let spec = node_spec(&run.model);

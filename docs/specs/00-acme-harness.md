@@ -352,6 +352,27 @@ written.
   `Agreement_Party_Role.Effective_Date`, `Policy_Amount.Geographic_Location_Identifier`,
   `Policy_Coverage_Detail.Coverage_Identifier` and `Policy_Coverage_Detail.Coverage_Part_Code`,
   so a data or DDL change that adds to it fails the test.
+- **B2 — SQLite's clock is pinned.** Model SQL runs with SQLite's "now" fixed to the recording
+  date, midnight UTC, recorded as `clock` in `run.toml` (`2026-12-22` for the committed
+  baseline). It covers `CURRENT_DATE`, `CURRENT_TIME`, `CURRENT_TIMESTAMP`, `'now'` in every
+  date/time function, and the date/time functions called with no time value. Reason: four
+  recorded replies read the clock, so without a pin a replay on a later date runs them against
+  a different "now" (found by the LQHS diagnosis, 2026-12-22). The four replies return the same
+  rows for any "now" between 2010 and 2040, so the committed baseline replays byte for byte.
+
+  *Plan note (mechanism).* Query connections open the database through a VFS that wraps the
+  platform's default VFS and replaces only `xCurrentTime` and `xCurrentTimeInt64` with the
+  pinned instant. Every SQLite "now" (the three keywords, `'now'` and the argument-less
+  date/time functions) reads its time from the connection's VFS (`sqlite3StmtCurrentTime` →
+  `sqlite3OsCurrentTimeInt64`), so one hook covers all forms and the SQL text runs as written.
+  Rewriting the query with `sqlparser` was rejected: it has to list every form (a missed one,
+  such as `date()` with no argument, reads the real clock), and re-printing the SQL can change
+  what runs. The VFS needs `unsafe` FFI (`rusqlite::ffi`, already linked); it lives in
+  `src/bench/clock.rs` with a `// SAFETY:` comment on each block. One VFS is registered per
+  distinct pinned date and kept for the life of the process. `run.toml` without `clock` is
+  refused with a message; a `--record` run that starts a cache writes today's UTC date.
+  Remaining gap: the `'localtime'` modifier still reads the machine's time zone; no recorded
+  reply uses it (checked 2026-12-22). Tests: `clock_is_pinned` checks each form.
 
 ### Answers to the plan-stage questions
 

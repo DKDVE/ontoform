@@ -2,6 +2,7 @@
 //! a model every benchmark question through dag-agent's response cache, scores its SQL and
 //! renders the report.
 
+mod clock;
 mod data;
 mod db;
 mod error;
@@ -14,6 +15,7 @@ mod run;
 mod score;
 mod stats;
 
+pub use clock::PinnedClock;
 pub use data::{verify_checksums, CHECKSUM_FILE};
 pub use db::{
     Database, QueryConnection, QueryError, QueryLimits, QueryOutcome, ResultSet, Value, DATA_DIR,

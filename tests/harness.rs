@@ -111,7 +111,7 @@ fn ddl_parses_and_uncovered_csvs_are_reported() {
     let schema = ontoform::schema::parse_ddl(&ddl).unwrap();
     assert_eq!(schema.tables.len(), 13);
 
-    let db = ontoform::bench::Database::load(&acme_dir()).unwrap();
+    let db = ontoform::bench::Database::load(&acme_dir(), baseline_clock()).unwrap();
     assert_eq!(db.unloaded_csv_files(), UNCOVERED);
     assert_eq!(db.loaded_tables().len(), 13);
     // Build decision B1: exactly these columns load an empty field as ''.
@@ -194,7 +194,7 @@ fn gold_sql_runs_or_is_overridden() {
     for o in &overrides {
         assert!(!o.question.is_empty() && !o.reason.trim().is_empty() && !o.sql.trim().is_empty());
     }
-    let db = Database::load(&acme).unwrap();
+    let db = Database::load(&acme, baseline_clock()).unwrap();
     let limits = QueryLimits::default();
     for question in &questions {
         for gold in &question.gold {
@@ -437,7 +437,7 @@ fn two_gold_and_column_rules() {
     let acme = acme_dir();
     let questions = load_questions(&acme).unwrap();
     let overrides = load_overrides(&acme, &questions).unwrap();
-    let db = Database::load(&acme).unwrap();
+    let db = Database::load(&acme, baseline_clock()).unwrap();
     let results = gold_results(&db, &questions, &overrides, &QueryLimits::default()).unwrap();
     let (index, _) = questions
         .iter()
@@ -507,7 +507,7 @@ fn model_sql_cannot_write() {
     let acme = acme_dir();
     let questions = load_questions(&acme).unwrap();
     let overrides = load_overrides(&acme, &questions).unwrap();
-    let db = Database::load(&acme).unwrap();
+    let db = Database::load(&acme, baseline_clock()).unwrap();
     let limits = QueryLimits::default();
     let before = gold_results(&db, &questions, &overrides, &limits).unwrap();
     for reply in [
@@ -804,7 +804,7 @@ fn reseal(acme: &Path) {
 #[tokio::test]
 async fn instruction_limit_is_deterministic() {
     use ontoform::bench::{Database, QueryLimits, QueryOutcome};
-    let db = Database::load(&acme_dir()).unwrap();
+    let db = Database::load(&acme_dir(), baseline_clock()).unwrap();
     let endless =
         "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c";
     let limits = QueryLimits::new(10_000);
@@ -1190,4 +1190,93 @@ async fn spec_results_match_replay() {
         spec.contains(&row),
         "spec 00 Results table lacks the row:\n{row}"
     );
+}
+
+/// The clock of the committed baseline and the fixture cache (build decision B2).
+fn baseline_clock() -> ontoform::bench::PinnedClock {
+    ontoform::bench::PinnedClock::from_date("2026-12-22").unwrap()
+}
+
+/// B2: every form of SQLite's "now" reads the pinned date, at midnight UTC; run.toml records it
+/// and a run.toml without it is refused.
+#[tokio::test]
+async fn clock_is_pinned() {
+    use ontoform::bench::{Database, PinnedClock, QueryLimits, QueryOutcome, Value};
+    let limits = QueryLimits::default();
+    let one = |db: &Database, sql: &str| match db.query(sql, &limits).unwrap() {
+        QueryOutcome::Rows { result, .. } => result.rows[0][0].clone(),
+        other => panic!("{sql}: {other:?}"),
+    };
+    let text = |s: &str| Value::Text(s.to_owned());
+
+    // A date that is not today, so a passing test cannot be the real clock.
+    let db = Database::load(&acme_dir(), PinnedClock::from_date("2010-06-15").unwrap()).unwrap();
+    let forms = [
+        ("SELECT CURRENT_DATE", text("2010-06-15")),
+        ("SELECT CURRENT_TIME", text("00:00:00")),
+        ("SELECT CURRENT_TIMESTAMP", text("2010-06-15 00:00:00")),
+        ("SELECT date('now')", text("2010-06-15")),
+        ("SELECT date('NOW')", text("2010-06-15")),
+        ("SELECT time('now')", text("00:00:00")),
+        ("SELECT datetime('now')", text("2010-06-15 00:00:00")),
+        ("SELECT julianday('now')", Value::Real(2_455_362.5)),
+        ("SELECT unixepoch('now')", Value::Integer(1_276_560_000)),
+        (
+            "SELECT strftime('%Y-%m-%d %H:%M:%S', 'now')",
+            text("2010-06-15 00:00:00"),
+        ),
+        (
+            "SELECT timediff('now', '2010-06-14')",
+            text("+0000-00-01 00:00:00.000"),
+        ),
+        ("SELECT date()", text("2010-06-15")),
+        ("SELECT time()", text("00:00:00")),
+        ("SELECT datetime()", text("2010-06-15 00:00:00")),
+        ("SELECT julianday()", Value::Real(2_455_362.5)),
+        ("SELECT unixepoch()", Value::Integer(1_276_560_000)),
+        ("SELECT strftime('%s')", text("1276560000")),
+        ("SELECT date('now', '+1 day')", text("2010-06-16")),
+    ];
+    for (sql, expected) in &forms {
+        assert_eq!(&one(&db, sql), expected, "{sql}");
+    }
+    // Every connection of the database, and a second clock in the same process.
+    assert_eq!(one(&db, "SELECT CURRENT_DATE"), text("2010-06-15"));
+    let baseline = Database::load(&acme_dir(), baseline_clock()).unwrap();
+    assert_eq!(
+        one(&baseline, "SELECT CURRENT_TIMESTAMP"),
+        text("2026-12-22 00:00:00")
+    );
+    assert_eq!(one(&db, "SELECT CURRENT_DATE"), text("2010-06-15"));
+
+    // Malformed dates are refused.
+    for bad in [
+        "",
+        "2026-02-30",
+        "2026-12-22T00:00:00Z",
+        "26-12-22",
+        "2026-13-01",
+    ] {
+        assert!(PinnedClock::from_date(bad).is_err(), "{bad}");
+    }
+
+    // run.toml records the clock; without it a replay is refused before any call.
+    let committed = std::fs::read_to_string(bench_dir().join("cache/schema/run.toml")).unwrap();
+    assert!(committed.contains("clock = \"2026-12-22\""), "{committed}");
+    let temp = common::copy_bench();
+    common::copy_fixture_cache(temp.path());
+    let run_toml = temp.path().join("cache/schema/run.toml");
+    let fixture = std::fs::read_to_string(&run_toml).unwrap();
+    assert!(fixture.contains("clock = \"2026-12-22\""), "{fixture}");
+    let without: String = fixture
+        .lines()
+        .filter(|l| !l.starts_with("clock"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(&run_toml, without).unwrap();
+    let error = replay(&RunConfig::new(Arm::Schema, temp.path()))
+        .await
+        .unwrap_err();
+    assert_eq!(error.exit_code(), 2);
+    assert!(error.to_string().contains("clock"), "{error}");
 }

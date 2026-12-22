@@ -9,6 +9,7 @@ use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OpenFlags};
 use tempfile::TempDir;
 
+use super::clock::PinnedClock;
 use super::error::BenchError;
 use crate::schema::{parse_ddl, Column, Schema};
 
@@ -29,10 +30,12 @@ pub struct Database {
     loaded: Vec<(String, usize)>,
     unloaded: Vec<String>,
     empty_as_text: Vec<String>,
+    clock: PinnedClock,
 }
 
 impl Database {
-    /// Loads `acme_dir`'s DDL and the CSV files that match its tables.
+    /// Loads `acme_dir`'s DDL and the CSV files that match its tables. Every query connection
+    /// reads `clock` as SQLite's "now" (build decision B2).
     ///
     /// The DDL statements run with their original text, with foreign keys off. A CSV file is
     /// loaded when its stem equals a table name (ASCII case ignored); its headers map to the
@@ -45,7 +48,7 @@ impl Database {
     /// [`BenchError::Schema`] if the DDL does not parse, [`BenchError::Load`] if SQLite rejects
     /// a statement, a header names no column or a row count differs from the CSV's, and
     /// [`BenchError::Io`] for a file that cannot be read.
-    pub fn load(acme_dir: &Path) -> Result<Self, BenchError> {
+    pub fn load(acme_dir: &Path, clock: PinnedClock) -> Result<Self, BenchError> {
         let ddl_path = acme_dir.join(DDL_PATH);
         let ddl = std::fs::read_to_string(&ddl_path).map_err(|e| BenchError::io(&ddl_path, e))?;
         let schema = parse_ddl(&ddl)?;
@@ -111,6 +114,7 @@ impl Database {
             loaded,
             unloaded,
             empty_as_text,
+            clock,
         })
     }
 
@@ -145,15 +149,23 @@ impl Database {
         &self.path
     }
 
-    /// Opens a new read-only connection to the database (00.19).
+    /// The date SQLite's "now" is pinned to in every query (B2).
+    pub fn clock(&self) -> PinnedClock {
+        self.clock
+    }
+
+    /// Opens a new read-only connection to the database (00.19), with SQLite's clock pinned
+    /// to [`clock`](Self::clock) (B2).
     ///
     /// # Errors
     ///
     /// [`BenchError::Sqlite`] if the file cannot be opened.
     pub fn connect(&self) -> Result<QueryConnection, BenchError> {
-        let conn = Connection::open_with_flags(
+        let vfs = self.clock.vfs_name()?;
+        let conn = Connection::open_with_flags_and_vfs(
             &self.path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            vfs.as_str(),
         )
         .map_err(|e| BenchError::Sqlite(e.to_string()))?;
         // As when loading: the DDL's foreign keys name tables it does not define, and the
