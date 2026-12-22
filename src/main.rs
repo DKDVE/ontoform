@@ -135,13 +135,12 @@ mod eval {
             .enable_all()
             .build()
             .context("starting the async runtime")?;
-        let live = RigNodeExecutor::new();
-        let record = config.record;
+        // Built only with --record: a replay never reads the provider's environment.
+        let live = config.record.then(RigNodeExecutor::new);
         let factory = move |slot: &Slot| -> Box<dyn NodeExecutor> {
-            if record {
-                Box::new(live.clone())
-            } else {
-                Box::new(ReplayOnly::new(slot.clone()))
+            match &live {
+                Some(live) => Box::new(live.clone()),
+                None => Box::new(ReplayOnly::new(slot.clone())),
             }
         };
         let result = runtime.block_on(run_arm(&config, &factory))?;

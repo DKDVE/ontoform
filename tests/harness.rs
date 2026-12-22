@@ -286,6 +286,19 @@ fn gold_sql_uses_only_loaded_tables() {
             sqls.push(query.sql);
         }
     }
+    // Every gold query without an override parses, so none goes unchecked.
+    for question in &questions {
+        for gold in &question.gold {
+            let overridden = overrides
+                .iter()
+                .any(|o| o.question == question.id && o.query == gold.id);
+            assert!(
+                overridden || Parser::parse_sql(&SQLiteDialect {}, &gold.sql).is_ok(),
+                "gold query {} does not parse and has no override",
+                gold.id
+            );
+        }
+    }
     let mut parsed = 0;
     for sql in &sqls {
         // A gold query sqlparser cannot read is checked through its replacement.
@@ -383,6 +396,20 @@ fn scoring_rules() {
             true,
         ),
         (
+            "integers 1e-7 relative",
+            rs(vec![vec![Integer(10_000_001)]]),
+            rs(vec![vec![Integer(10_000_000)]]),
+            plain,
+            true,
+        ),
+        (
+            "integers 1e-5 relative",
+            rs(vec![vec![Integer(100_001)]]),
+            rs(vec![vec![Integer(100_000)]]),
+            plain,
+            false,
+        ),
+        (
             "1e-5 relative",
             rs(vec![vec![Real(100.0 * (1.0 + 1e-5))]]),
             rs(vec![vec![Real(100.0)]]),
@@ -421,6 +448,14 @@ fn two_gold_and_column_rules() {
     for g in gold {
         assert!(score(&g.result, gold), "equal to one gold result");
     }
+    // The two real gold results happen to be equal, so check "either" with a second entry
+    // whose result differs: an answer equal only to it scores correct.
+    let mut second = gold[0].clone();
+    second.result.rows.truncate(1);
+    assert_ne!(second.result, gold[0].result);
+    let pair = [gold[0].clone(), second.clone()];
+    assert!(score(&second.result, &pair));
+    assert!(!score(&second.result, &pair[..1]));
     // Columns permuted.
     let first = &gold[0].result;
     assert!(first.columns >= 2 && !first.rows.is_empty());

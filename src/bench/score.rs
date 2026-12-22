@@ -162,18 +162,13 @@ fn number(value: &Value) -> Option<f64> {
     }
 }
 
-/// Equality under 00.4: numbers within the relative tolerance; text, blobs and `NULL` exactly;
+/// Equality under 00.4: numbers (integers too) within the relative tolerance; text, blobs and `NULL` exactly;
 /// a number never equals text.
 pub fn values_equal(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Integer(x), Value::Integer(y)) => x == y,
-        _ => match (number(a), number(b)) {
-            (Some(x), Some(y)) => {
-                x == y || (x - y).abs() <= RELATIVE_TOLERANCE * x.abs().max(y.abs())
-            }
-            (None, None) => a == b,
-            _ => false,
-        },
+    match (number(a), number(b)) {
+        (Some(x), Some(y)) => x == y || (x - y).abs() <= RELATIVE_TOLERANCE * x.abs().max(y.abs()),
+        (None, None) => a == b,
+        _ => false,
     }
 }
 

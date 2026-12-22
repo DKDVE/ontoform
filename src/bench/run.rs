@@ -418,11 +418,11 @@ pub async fn run_arm(
 
     let spec = node_spec(&run.model);
     let context = match config.arm {
-        Arm::Schema => db.ddl().to_owned(),
+        Arm::Schema => db.ddl(),
     };
     let inputs: Vec<HashMap<String, String>> = questions
         .iter()
-        .map(|q| node_inputs(&context, &q.prompt))
+        .map(|q| node_inputs(context, &q.prompt))
         .collect();
     for (question, inputs) in questions.iter().zip(&inputs) {
         let bytes = context_bytes(&spec, inputs)?;
