@@ -1,6 +1,6 @@
 # 00 — ACME harness and schema-only baseline
 
-**Status:** Ready to merge
+**Status:** Done
 **Backlog item:** 00 · **Depends on:** none (uses the schema input decided in Decision X2, which
 item 01's `check` reads too)
 
