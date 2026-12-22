@@ -235,6 +235,25 @@ error.
 2. (plan stage) The JSON schema the model is asked to return.
 3. (plan stage) Whether the `missing-key` diagnostics of 02.15 are sent to the model along
    with other errors when a repair runs.
+4. Code values (raised 2026-12-22 by the item 00 LQHS diagnosis; not plan stage, as
+   it changes behaviour). The LQHS failures of the schema-only baseline come mostly from code
+   values that exist only in the data:
+
+   > "30 of the 48 wrong, invalid or cut-off replies return no rows because they filter
+   > `Agreement_Party_Role.Party_Role_Code` on a guessed value (`'Agent'`, `'AGENT'`,
+   > `'Holder'`, `'Policyholder'`, `'PolicyHolder'`). The data uses `AG` and `PH`. These codes
+   > appear only in the CSV rows, not in the DDL, so the schema-only arm has no way to know
+   > them." (`bench/results/schema/lqhs-diagnosis.md`, finding 1; baseline
+   > `openai:gpt-oss-120b`, recorded 2026-12-22, 5 runs, `bench/cache/schema`: LQHS 4.0%, 2 of
+   > 50 correct)
+
+   The diagnosis also finds that fixing the codes alone turns none of those replies correct
+   (finding 2), so code values are necessary context, not sufficient. 02's extract never sees
+   data, so it cannot propose such values. Proposal, for the person to decide: an opt-in
+   `--sample-values` flag lets extract read the distinct values of columns with fewer than 50
+   distinct values. It is off by default because it sends data to the LLM. The companion
+   proposal for 01 (an attribute's `values` with meanings) is in spec 01's Open questions.
+
 
 ## How
 

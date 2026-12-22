@@ -1,0 +1,13 @@
+ACME Insurance benchmark data
+
+The files under DDL/, data/, ontology/ and investigation/ are copied unchanged from
+the repository https://github.com/datadotworld/cwd-benchmark-data at commit
+0b75eb62eaf7ea315a863cd7611ebc908149f7e0, directory ACME_Insurance/.
+
+They are licensed under the Apache License, Version 2.0, a copy of which is in the
+file LICENSE (copied from LICENSE.txt at the same commit).
+
+Copyright the authors of cwd-benchmark-data (data.world).
+
+ontoform adds this NOTICE, SHA256SUMS (checksums of every other file here) and
+gold-overrides.toml (SQLite replacements for gold queries, each with its reason).

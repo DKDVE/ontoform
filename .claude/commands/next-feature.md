@@ -36,10 +36,10 @@ Run the spec-reviewer, fix every BLOCKING issue, and repeat until its verdict is
 
 ## Building
 
-1. `git switch -c feat/NN-slug` from `master` (or switch to it if it exists).
+1. `git switch -c feat/NN-slug` from `main` (or switch to it if it exists).
 2. Set `**Status:** In progress`.
 3. Follow the plan's steps in order. For each step: write the failing test first, make it pass, run `cargo check`, commit with a Conventional Commits message.
 4. Run `/verify`. Fix everything it reports. Do not re-record committed replay caches or benchmark results yourself; if the plan requires new ones, stop and tell the person the exact commands to record them.
-5. Use the `rust-reviewer` subagent on `git diff master...HEAD`. Fix blocking issues, re-run `/verify`.
+5. Use the `rust-reviewer` subagent on `git diff main...HEAD`. Fix blocking issues, re-run `/verify`.
 6. Tick the acceptance criteria in the spec that are now proven, with the test names. Set `**Status:** Ready to merge`, update the index, commit.
 7. Never push, never merge, never open a pull request. Reply with: branch name, commits, criteria met and not met, anything the person must decide.
