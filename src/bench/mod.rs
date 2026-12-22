@@ -9,6 +9,7 @@ mod extract;
 mod overrides;
 mod questions;
 mod score;
+mod stats;
 
 pub use data::{verify_checksums, CHECKSUM_FILE};
 pub use db::{
@@ -25,3 +26,4 @@ pub use overrides::{
 };
 pub use questions::{load_questions, GoldQuery, Quadrant, Question, QUESTIONS_PATH};
 pub use score::{is_ordered, results_equal, score, values_equal, RELATIVE_TOLERANCE};
+pub use stats::{bootstrap_ci, Interval, SplitMix64, BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED};
