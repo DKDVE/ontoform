@@ -1,6 +1,6 @@
 # 02 — `extract` via dag-agent
 
-**Status:** Plan in review
+**Status:** Plan approved
 **Backlog item:** 02 · **Depends on:** 01
 
 Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
