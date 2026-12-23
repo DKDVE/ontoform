@@ -368,7 +368,9 @@ Further decision (person, 2026-12-23, after the build):
    Every case AC2 lists has a code; `unknown-concept` covers both the relationship and the
    metric case, and AC2's fixtures include one of each. "Empty" means zero length; whether a name, key or
    meaning made only of whitespace counts as empty is left to the same answer as item 02's Open
-   question 12, and until then only `""` is empty.
+   question 12, and until then only `""` is empty. (Resolved 2026-12-23 by item 02, plan
+   decision P5, for sampling only: a field of only whitespace is empty when `extract` samples
+   values. `check` is unchanged, so here only `""` is still empty.)
 2. **JSON output (Open question 2).** `ontoform check --format json` prints JSON Lines: one
    object per diagnostic per line, keys in the fixed order `code`, `severity`, `file`, `line`,
    `column`, `message`; `line` and `column` are 1-based integers, `severity` is `"error"` or
@@ -730,7 +732,8 @@ These go beyond the spec's decisions; the person approved all of them on 2026-12
 - an abstract concept may not have attributes (`attribute-without-table`);
 - `values = {}` and `key = []` are errors (`invalid-values`, `missing-key`);
 - names, keys and meanings made only of whitespace count as non-empty until item 02's Open
-  question 12 is answered;
+  question 12 is answered (resolved 2026-12-23 by item 02, plan decision P5, for sampling only;
+  `check` is unchanged);
 - table and column names match the DDL ignoring ASCII case, as SQLite does;
 - a double-quoted string in a filter or predicate is read as a column reference.
 
