@@ -144,10 +144,14 @@ mod extract {
 #[cfg(feature = "extract")]
 mod extract {
     use std::path::PathBuf;
+    use std::time::Instant;
 
+    use anyhow::Context;
     use clap::Args;
+    use dag_agent::engine::NodeExecutor;
+    use dag_agent::nodes::RigNodeExecutor;
     use ontoform::extract::{
-        prepare, ExtractConfig, DEFAULT_CONTEXT_LIMIT, DEFAULT_SAMPLE_THRESHOLD,
+        extract_to_file, ExtractConfig, ReplayOnly, DEFAULT_CONTEXT_LIMIT, DEFAULT_SAMPLE_THRESHOLD,
     };
 
     /// Flags of `ontoform extract`.
@@ -204,8 +208,45 @@ mod extract {
             output: args.output,
             force: args.force,
         };
-        let _prepared = prepare(&config)?;
-        anyhow::bail!("the extract pipeline is not built yet")
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .context("starting the async runtime")?;
+        // Built only with --record: a replay never reads the provider's environment.
+        let inner: Box<dyn NodeExecutor> = if config.record {
+            Box::new(RigNodeExecutor::new())
+        } else {
+            Box::new(ReplayOnly)
+        };
+        let start = Instant::now();
+        let extraction = runtime.block_on(extract_to_file(&config, inner))?;
+        let seconds = start.elapsed().as_secs();
+        if let Some(dir) = &config.sample_values {
+            for table in &extraction.missing_tables {
+                eprintln!("note: no CSV for table {table} in {}", dir.display());
+            }
+        }
+        for table in &extraction.tables_without_key {
+            eprintln!(
+                "note: table {table} has no primary key; its concept was written without a key \
+                 and needs one chosen by hand"
+            );
+        }
+        for attribute in &extraction.dropped_values {
+            if config.sample_values.is_some() {
+                eprintln!(
+                    "note: dropped values of {attribute}: they hold codes that were not sampled"
+                );
+            } else {
+                eprintln!("note: dropped values of {attribute}: --sample-values was not given");
+            }
+        }
+        eprintln!(
+            "extract: {} model calls, {} live, {seconds} s",
+            extraction.calls.len(),
+            extraction.live_calls
+        );
+        Ok(())
     }
 }
 

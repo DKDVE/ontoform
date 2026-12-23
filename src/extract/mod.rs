@@ -2,19 +2,26 @@
 //! with `--sample-values`, the distinct values of low-cardinality text columns, through a
 //! five-node dag-agent pipeline whose every call goes through one `ResponseCache`.
 //!
-//! [`prepare`] reads and checks every input before any call.
+//! [`prepare`] reads and checks every input before any call; [`extract`] runs the pipeline;
+//! [`extract_to_file`] does both and writes the draft.
 
 pub mod answer;
 mod error;
 mod inputs;
 mod leak;
+mod pipeline;
+mod prompt;
 mod sample;
 mod toml_out;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use dag_agent::engine::NodeExecutor;
 
 pub use error::ExtractError;
 pub use leak::{QUESTION_FILE_SHA256, R2RML_MAPPING_SHA256, REFERENCE_ONTOLOGY_SHA256};
+pub use pipeline::{attempt_of, extract, CallRecord, Extraction, Origin, ReplayOnly, Section};
+pub use prompt::{preamble, BUSINESS_NAMES, NO_DOCS, NO_SAMPLED_COLUMNS};
 pub use sample::{sample, SampledColumn, Sampling};
 pub use toml_out::{header, to_toml, SAMPLE_VALUES_PREFIX, TODO_KEY};
 
@@ -162,6 +169,38 @@ pub fn prepare(config: &ExtractConfig) -> Result<Prepared, ExtractError> {
         docs,
         sampling,
         config: config.clone(),
+    })
+}
+
+/// Prepares, runs the pipeline and writes the draft, only on success, through `<output>.tmp`
+/// and a rename, so a failed run leaves no file and no partial file (AC5).
+///
+/// # Errors
+///
+/// The errors of [`prepare`] and [`extract`], and [`ExtractError::Output`] if the draft cannot
+/// be written.
+pub async fn extract_to_file(
+    config: &ExtractConfig,
+    inner: Box<dyn NodeExecutor>,
+) -> Result<Extraction, ExtractError> {
+    let prepared = prepare(config)?;
+    let extraction = extract(&prepared, inner).await?;
+    write_draft(&config.output, &extraction.draft)?;
+    Ok(extraction)
+}
+
+/// Writes `text` to `output` through a temporary file in the same directory and a rename.
+fn write_draft(output: &Path, text: &str) -> Result<(), ExtractError> {
+    let mut temp = output.as_os_str().to_owned();
+    temp.push(".tmp");
+    let temp = PathBuf::from(temp);
+    std::fs::write(&temp, text).map_err(|source| ExtractError::Output {
+        path: temp.clone(),
+        source,
+    })?;
+    std::fs::rename(&temp, output).map_err(|source| ExtractError::Output {
+        path: output.to_owned(),
+        source,
     })
 }
 

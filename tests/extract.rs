@@ -3,10 +3,136 @@
 
 mod common_extract;
 
+use std::path::Path;
+
 use common_extract::{
-    acme_ddl, code_and_stderr, fixture, fixture_schema, root, run_in, sampled_names,
+    acme_ddl, cache_lines, cli_args, code_and_stderr, fixture, fixture_schema, mini_config,
+    ontoform, replay_cli, root, run_extract, run_in, sampled_names, Failing, Scripted,
 };
-use ontoform::extract::sample;
+use ontoform::extract::{
+    preamble, prepare, sample, ExtractError, Origin, BUSINESS_NAMES, NODE_IDS, NO_DOCS,
+    NO_SAMPLED_COLUMNS,
+};
+
+/// The `concepts` answer of the mini scenario.
+fn mini_concepts() -> String {
+    r#"{"concepts": [
+  {"name": "ticket", "table": "Ticket_Log", "description": "A logged ticket.", "attributes": [
+    {"name": "status", "column": "Status_Code"},
+    {"name": "wide", "column": "Wide_Code"},
+    {"name": "level", "column": "Level_Num"}]},
+  {"name": "agent", "table": "Agent"},
+  {"name": "visit", "table": "Visit", "attributes": [
+    {"name": "site", "column": "Visit_Site"},
+    {"name": "agent_ref", "column": "Agent_Ref"}]},
+  {"name": "order", "table": "Sales_Order", "attributes": [
+    {"name": "ship_date", "column": "Ord_Ship_Dt"},
+    {"name": "status", "column": "Ord_Status"}]},
+  {"name": "order_line", "table": "Sales_Line", "attributes": [
+    {"name": "quantity", "column": "Line_Qty"}]}
+]}"#
+    .to_owned()
+}
+
+fn mini_relationships() -> String {
+    r#"{"relationships": [
+  {"name": "visit_agent", "from": "visit", "to": "agent", "cardinality": "many-to-one",
+   "join": [{"from": "Agent_Ref", "to": "Agent_Ref"}]},
+  {"name": "line_order", "from": "order_line", "to": "order", "cardinality": "many-to-one",
+   "join": [{"from": "Ord_Id", "to": "Ord_Id"}]}
+]}"#
+    .to_owned()
+}
+
+fn mini_metrics() -> String {
+    r#"```json
+{"metrics": [{"name": "ticket_count", "concept": "ticket", "aggregation": "count", "measure": "Log_Id"}]}
+```"#
+        .to_owned()
+}
+
+fn mini_rules() -> String {
+    r#"{"rules": [{"name": "level_positive", "statement": "Levels start at 1.", "predicate": "Level_Num >= 1"}]}"#
+        .to_owned()
+}
+
+/// The `values` of the wide column: its 49 sampled codes.
+fn wide_values() -> String {
+    (1..=49)
+        .map(|i| format!("\"zqw{i:02}\": \"Code {i}\""))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The reviewer's answer of the mini scenario, with `values` on the four sampled columns.
+fn mini_reviewer() -> String {
+    format!(
+        r#"{{"name": "mini", "description": "Tickets, agents and visits.",
+"concepts": [
+  {{"name": "ticket", "table": "Ticket_Log", "description": "A logged ticket.", "attributes": [
+    {{"name": "status", "column": "Status_Code",
+      "values": {{"zqst-open": "Open", "zqst-hold": "On hold", "zqst-done": "Done"}}}},
+    {{"name": "wide", "column": "Wide_Code", "values": {{{}}}}},
+    {{"name": "level", "column": "Level_Num"}}]}},
+  {{"name": "agent", "table": "Agent"}},
+  {{"name": "visit", "table": "Visit", "attributes": [
+    {{"name": "site", "column": "Visit_Site", "values": {{"zqs-1": "North", "zqs-2": "South"}}}},
+    {{"name": "agent_ref", "column": "Agent_Ref", "values": {{"zqa-1": "First", "zqa-2": "Second"}}}}]}},
+  {{"name": "order", "table": "Sales_Order", "attributes": [
+    {{"name": "ship_date", "column": "Ord_Ship_Dt"}},
+    {{"name": "status", "column": "Ord_Status"}}]}},
+  {{"name": "order_line", "table": "Sales_Line", "attributes": [
+    {{"name": "quantity", "column": "Line_Qty"}}]}}
+],
+"relationships": [
+  {{"name": "visit_agent", "from": "visit", "to": "agent", "cardinality": "many-to-one",
+   "join": [{{"from": "Agent_Ref", "to": "Agent_Ref"}}]}},
+  {{"name": "line_order", "from": "order_line", "to": "order", "cardinality": "many-to-one",
+   "join": [{{"from": "Ord_Id", "to": "Ord_Id"}}]}}
+],
+"metrics": [{{"name": "ticket_count", "concept": "ticket", "aggregation": "count", "measure": "Log_Id"}}],
+"rules": [{{"name": "level_positive", "statement": "Levels start at 1.", "predicate": "Level_Num >= 1"}}]}}"#,
+        wide_values()
+    )
+}
+
+/// The mini scenario's answers, with `reviewer` as the reviewer's answer at every attempt.
+fn mini_answers(reviewer: String) -> Vec<(&'static str, Option<u32>, String)> {
+    vec![
+        ("concepts", None, mini_concepts()),
+        ("relationships", None, mini_relationships()),
+        ("metrics", None, mini_metrics()),
+        ("rules", None, mini_rules()),
+        ("reviewer", None, reviewer),
+    ]
+}
+
+/// Every distinctive string of `mini/data`: the fields that start with `zq` or `zz`.
+fn mini_data_strings() -> Vec<String> {
+    let mut strings = Vec::new();
+    for entry in std::fs::read_dir(fixture("mini/data")).expect("read dir") {
+        let text = std::fs::read_to_string(entry.expect("entry").path()).expect("read");
+        for field in text.split(|c: char| c == ',' || c == '\n' || c == '"' || c == ' ') {
+            if field.starts_with("zq") || field.starts_with("zz") {
+                strings.push(field.to_owned());
+            }
+        }
+    }
+    strings.sort();
+    strings.dedup();
+    strings
+}
+
+/// `check`'s exit code for `draft` against the DDL at `ddl`.
+fn check_exit(draft: &Path, ddl: &Path) -> (u8, Vec<String>) {
+    let (parsed, schema) = ontoform::check::load(draft, ddl).expect("load");
+    let diagnostics = ontoform::check::check(&parsed, &schema);
+    let lines = diagnostics
+        .iter()
+        .map(|d| format!("{}: {}", d.code.name(), d.message))
+        .collect();
+    (ontoform::check::exit_code(&diagnostics, false), lines)
+}
 
 /// AC10: `extract` is in the default build.
 #[test]
@@ -167,6 +293,78 @@ fn sample_values_under_threshold() {
             "Visit.Agent_Ref"
         ]
     );
+
+    // Through the pipeline: the values reach every prompt; the unread files' strings reach no
+    // prompt and no draft; the draft carries the values, passes `check` and names exactly the
+    // sampled columns.
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], true);
+    let extraction = run_extract(
+        &config,
+        Box::new(Scripted::new(mini_answers(mini_reviewer()))),
+    )
+    .expect("run");
+    for call in &extraction.calls {
+        let sampled = call
+            .sections
+            .iter()
+            .find(|s| s.id == "sampled_values")
+            .expect("sampled_values section");
+        assert_eq!(sampled.origin, Origin::Supplied);
+        let lines: Vec<&str> = sampled.text.lines().collect();
+        assert_eq!(lines.len(), 4);
+        assert!(lines[1].starts_with("Ticket_Log.Wide_Code: [\"zqw01\",\"zqw02\","));
+        for probe in [
+            "zz-stray-probe",
+            "zz-r2rml-probe",
+            "zz-upper-csv-probe",
+            "zqref-1",
+            "zqx01",
+            "zqagent-1",
+            "zqnote-a",
+        ] {
+            assert!(!call.message.contains(probe), "{probe}");
+        }
+    }
+    for probe in ["zz-stray-probe", "zz-r2rml-probe", "zz-upper-csv-probe"] {
+        assert!(!extraction.draft.contains(probe));
+    }
+    assert!(extraction
+        .draft
+        .contains("values = { zqa-1 = \"First\", zqa-2 = \"Second\" }"));
+    assert!(extraction.draft.contains("zqw49 = \"Code 49\""));
+    let line = extraction
+        .draft
+        .lines()
+        .find(|l| l.starts_with(ontoform::extract::SAMPLE_VALUES_PREFIX))
+        .expect("sampling line");
+    assert_eq!(
+        line,
+        "# sample-values: yes; threshold 50; columns Ticket_Log.Status_Code, Ticket_Log.Wide_Code, Visit.Visit_Site, Visit.Agent_Ref"
+    );
+    let (code, diagnostics) = check_exit(&config.output, &config.ddl);
+    assert_eq!(code, 0, "{diagnostics:?}");
+
+    // Sampled values that push `concepts` past the limit fail naming `concepts`.
+    let mut plain = mini_config(temp.path(), &[], false);
+    plain.cache = temp.path().join("plain.jsonl");
+    plain.output = temp.path().join("plain.toml");
+    let without = run_extract(
+        &plain,
+        Box::new(Scripted::new(mini_answers(mini_reviewer()))),
+    )
+    .expect("run");
+    let first = &without.calls[0];
+    let mut tight = mini_config(temp.path(), &[], true);
+    tight.cache = temp.path().join("tight.jsonl");
+    tight.output = temp.path().join("tight.toml");
+    tight.context_limit = first.preamble.len() + first.message.len() + 100;
+    let scripted = Scripted::new(mini_answers(mini_reviewer()));
+    match run_extract(&tight, Box::new(scripted.clone())) {
+        Err(ExtractError::ContextTooLarge { node, .. }) => assert_eq!(node, "concepts"),
+        other => panic!("expected ContextTooLarge, got {other:?}"),
+    }
+    assert!(scripted.seen().is_empty());
 }
 
 /// P5: a field of only whitespace is empty for the threshold, the repeat rule and the
@@ -272,4 +470,360 @@ fn json_to_toml_is_deterministic() {
         "values = { zqst-done = \"Done\", zqst-hold = \"On hold\", zqst-open = \"Open\" }"
     ));
     assert!(first.contains("key = [\"Visit_Site\", \"Visit_No\"]"));
+}
+
+/// AC3: five nodes in the order of 02.1; each node's inputs are the DDL, the docs, the sampled
+/// values and every earlier node's answer (02.12, 02.17), and its message contains them all.
+#[test]
+fn pipeline_has_five_nodes() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &["b-guide.md", "a-intro.txt"], true);
+    let scripted = Scripted::new(mini_answers(mini_reviewer()));
+    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("extract");
+    let nodes: Vec<&str> = extraction.calls.iter().map(|c| c.node.as_str()).collect();
+    assert_eq!(nodes, NODE_IDS);
+    let base = ["ddl", "docs", "sampled_values"];
+    for (index, seen) in scripted.seen().iter().enumerate() {
+        let mut expected: Vec<&str> = base.to_vec();
+        expected.extend(&NODE_IDS[..index]);
+        assert_eq!(seen.inputs, expected, "node {}", seen.node);
+    }
+    let ddl = std::fs::read_to_string(&config.ddl).expect("ddl");
+    let docs: Vec<String> = config
+        .docs
+        .iter()
+        .map(|d| std::fs::read_to_string(d).expect("doc"))
+        .collect();
+    let answers = [
+        mini_concepts(),
+        mini_relationships(),
+        mini_metrics(),
+        mini_rules(),
+    ];
+    for (index, call) in extraction.calls.iter().enumerate() {
+        assert!(call.message.contains(&ddl));
+        for doc in &docs {
+            assert!(call.message.contains(doc.as_str()), "{}", call.node);
+        }
+        assert!(call
+            .message
+            .contains("Ticket_Log.Status_Code: [\"zqst-done\",\"zqst-hold\",\"zqst-open\"]"));
+        assert!(call
+            .message
+            .contains("Visit.Agent_Ref: [\"zqa-1\",\"zqa-2\"]"));
+        for answer in &answers[..index] {
+            assert!(call.message.contains(answer.as_str()), "{}", call.node);
+        }
+        assert_eq!(call.preamble, preamble(index));
+    }
+}
+
+/// AC4, the mini half: a run recorded with `Scripted`, with one earlier-node repair and one
+/// reviewer repair, replays with a failing inner executor to the same draft.
+#[test]
+fn no_call_bypasses_cache() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &["a-intro.txt"], true);
+    let bad_reviewer = mini_reviewer().replace("\"table\": \"Agent\"", "\"table\": \"Agents\"");
+    let mut answers = mini_answers(mini_reviewer());
+    answers.push(("metrics", Some(0), "not json".to_owned()));
+    answers.push(("reviewer", Some(0), bad_reviewer));
+    let scripted = Scripted::new(answers);
+    let recorded = run_extract(&config, Box::new(scripted.clone())).expect("record");
+    assert_eq!(
+        scripted.nodes_seen(),
+        [
+            ("concepts", 0),
+            ("relationships", 0),
+            ("metrics", 0),
+            ("metrics", 1),
+            ("rules", 0),
+            ("reviewer", 0),
+            ("reviewer", 1)
+        ]
+        .map(|(n, a)| (n.to_owned(), a))
+    );
+    assert_eq!(recorded.live_calls, 7);
+    assert_eq!(cache_lines(&config.cache), 7);
+
+    let mut replay = config.clone();
+    replay.record = false;
+    replay.force = true;
+    let failing = Failing::default();
+    let replayed = run_extract(&replay, Box::new(failing.clone())).expect("replay");
+    assert_eq!(failing.calls(), 0);
+    assert_eq!(replayed.live_calls, 0);
+    assert_eq!(replayed.draft, recorded.draft);
+    assert_eq!(replayed.calls, recorded.calls);
+    assert_eq!(cache_lines(&config.cache), 7);
+}
+
+/// AC11: a context over the limit fails before that node's call, naming the node; no later
+/// node is called.
+#[test]
+fn oversized_context_fails() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], false);
+    let long = format!(
+        "{{\"relationships\": [{{\"name\": \"r\", \"from\": \"a\", \"to\": \"b\", \"cardinality\": \"one-to-one\", \"description\": \"{}\"}}]}}",
+        "x".repeat(70_000)
+    );
+    let mut answers = mini_answers(mini_reviewer());
+    answers[1] = ("relationships", None, long);
+    let scripted = Scripted::new(answers);
+    let error = run_extract(&config, Box::new(scripted.clone())).expect_err("too large");
+    match &error {
+        ExtractError::ContextTooLarge {
+            node,
+            attempt,
+            limit,
+            ..
+        } => {
+            assert_eq!(node, "metrics");
+            assert_eq!(*attempt, 0);
+            assert_eq!(*limit, 65_536);
+        }
+        other => panic!("expected ContextTooLarge, got {other:?}"),
+    }
+    assert_eq!(error.exit_code(), 1);
+    assert_eq!(
+        scripted.nodes_seen(),
+        [("concepts".to_owned(), 0), ("relationships".to_owned(), 0)]
+    );
+    assert!(!config.output.exists());
+}
+
+/// Copies the `mini` fixture under `root`.
+fn copy_mini(root: &Path) {
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).expect("mkdir");
+        for entry in std::fs::read_dir(from).expect("read dir") {
+            let entry = entry.expect("entry");
+            let target = to.join(entry.file_name());
+            if entry.file_type().expect("type").is_dir() {
+                copy(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), &target).expect("copy");
+            }
+        }
+    }
+    copy(&fixture("mini"), &root.join("mini"));
+}
+
+/// AC13: moving the inputs to another root, giving `--docs` in another order and running from
+/// another directory changes neither the cache keys nor the draft; no prompt holds a path.
+#[test]
+fn machine_independent() {
+    let one = tempfile::tempdir().expect("temp dir");
+    let two = tempfile::tempdir().expect("temp dir");
+    copy_mini(one.path());
+    copy_mini(two.path());
+    let config_at = |root: &Path, docs: [&str; 2]| {
+        let mini = root.join("mini");
+        let mut config = ontoform::extract::ExtractConfig::new(
+            mini.join("schema.ddl"),
+            "openai:test-model-1",
+            one.path().join("cache.jsonl"),
+        );
+        config.docs = docs.iter().map(|d| mini.join("docs").join(d)).collect();
+        config.sample_values = Some(mini.join("data"));
+        config.output = root.join("ontology.toml");
+        config
+    };
+    let mut first = config_at(one.path(), ["b-guide.md", "a-intro.txt"]);
+    first.record = true;
+    let recorded = run_extract(
+        &first,
+        Box::new(Scripted::new(mini_answers(mini_reviewer()))),
+    )
+    .expect("record");
+    let second = config_at(two.path(), ["a-intro.txt", "b-guide.md"]);
+    let failing = Failing::default();
+    let replayed = run_extract(&second, Box::new(failing.clone())).expect("replay");
+    assert_eq!(failing.calls(), 0);
+    assert_eq!(replayed.draft, recorded.draft);
+    let alpha = "zz-doc-alpha";
+    let beta = "zz-doc-beta";
+    for call in &replayed.calls {
+        for root in [one.path(), two.path()] {
+            assert!(!call.message.contains(&root.display().to_string()));
+        }
+        let (a, b) = (call.message.find(alpha), call.message.find(beta));
+        assert!(a.is_some() && b.is_some() && a < b, "docs in path order");
+        assert!(call.message.contains("### Document 1\n\nzz-doc-alpha"));
+    }
+
+    // The binary replays the same cache with relative paths from another working directory.
+    let cache = one.path().join("cache.jsonl");
+    let output = ontoform()
+        .current_dir(two.path())
+        .args([
+            "extract",
+            "--ddl",
+            "mini/schema.ddl",
+            "--model",
+            "openai:test-model-1",
+            "--cache",
+            cache.to_str().expect("utf-8"),
+            "--docs",
+            "mini/docs/b-guide.md",
+            "--docs",
+            "mini/docs/a-intro.txt",
+            "--sample-values",
+            "mini/data",
+            "--output",
+            "cli.toml",
+        ])
+        .output()
+        .expect("run");
+    let (code, stderr) = code_and_stderr(&output);
+    assert_eq!(code, 0, "{stderr}");
+    let written = std::fs::read_to_string(two.path().join("cli.toml")).expect("draft");
+    assert_eq!(written, recorded.draft);
+}
+
+/// AC8: the header gives the version, the model, the cache's SHA-256 and the sampling, and
+/// nothing that depends on the machine or the clock.
+#[test]
+fn header_names_version_model_cache() {
+    let version = env!("CARGO_PKG_VERSION");
+    for sample in [false, true] {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let config = mini_config(temp.path(), &[], sample);
+        let extraction = run_extract(
+            &config,
+            Box::new(Scripted::new(mini_answers(mini_reviewer()))),
+        )
+        .expect("record");
+        let sampling = if sample {
+            "yes; threshold 50; columns Ticket_Log.Status_Code, Ticket_Log.Wide_Code, Visit.Visit_Site, Visit.Agent_Ref"
+        } else {
+            "no"
+        };
+        let expected = format!(
+            "# Draft ontology generated by `ontoform extract`. Review it before merging.\n\
+             # ontoform-version: {version}\n\
+             # model: openai:test-model-1\n\
+             # cache-sha256: {}\n\
+             # sample-values: {sampling}\n\nformat = 1\n",
+            sha256_of(&config.cache)
+        );
+        assert!(
+            extraction.draft.starts_with(&expected),
+            "{}",
+            extraction.draft
+        );
+        let written = std::fs::read_to_string(&config.output).expect("draft");
+        assert_eq!(written, extraction.draft);
+
+        // Two replays from different directories, time zones and homes give the same file.
+        let mut drafts = Vec::new();
+        for (dir, tz, home) in [
+            (temp.path().to_owned(), "UTC", "/nonexistent-a"),
+            (root(), "Asia/Kolkata", "/nonexistent-b"),
+        ] {
+            let _ = std::fs::remove_file(&config.output);
+            let output = ontoform()
+                .current_dir(&dir)
+                .env("TZ", tz)
+                .env("HOME", home)
+                .args(cli_args(&config))
+                .output()
+                .expect("run");
+            let (code, stderr) = code_and_stderr(&output);
+            assert_eq!(code, 0, "{stderr}");
+            drafts.push(std::fs::read_to_string(&config.output).expect("draft"));
+        }
+        assert_eq!(drafts[0], drafts[1]);
+        assert_eq!(drafts[0], extraction.draft);
+        let header: Vec<&str> = drafts[0]
+            .lines()
+            .take_while(|l| l.starts_with('#'))
+            .collect();
+        assert_eq!(header.len(), 5);
+        for line in header {
+            assert!(!line.contains('/') && !line.contains('\\'), "{line}");
+            assert!(!line.contains("2026") && !line.contains("2027"), "{line}");
+        }
+    }
+}
+
+/// Splits `text` into identifiers: runs of ASCII letters, digits and `_`.
+fn identifiers(text: &str) -> Vec<String> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|w| !w.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect()
+}
+
+/// The table and column names of the ACME DDL that contain `_`.
+fn acme_multiword_names() -> Vec<String> {
+    let text = std::fs::read_to_string(acme_ddl()).expect("ddl");
+    let schema = ontoform::schema::parse_ddl(&text).expect("parse");
+    let mut names: Vec<String> = Vec::new();
+    for table in &schema.tables {
+        names.push(table.name.to_ascii_lowercase());
+        names.extend(table.columns.iter().map(|c| c.name.to_ascii_lowercase()));
+    }
+    names.retain(|n| n.contains('_'));
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// AC19: every preamble asks for business names; no template names a multi-word ACME table or
+/// column.
+#[test]
+fn prompt_asks_for_business_names() {
+    let names = acme_multiword_names();
+    assert!(names.contains(&"company_claim_number".to_owned()));
+    assert!(names.contains(&"agreement_party_role".to_owned()));
+    let mut templates: Vec<String> = (0..5).map(preamble).collect();
+    for text in &templates {
+        assert!(text.contains(BUSINESS_NAMES));
+    }
+    templates.push(NO_DOCS.to_owned());
+    templates.push(NO_SAMPLED_COLUMNS.to_owned());
+    for text in &templates {
+        for word in identifiers(text) {
+            assert!(!names.contains(&word), "template names `{word}`");
+        }
+    }
+}
+
+/// AC17: without `--sample-values`, no data file is opened and no prompt holds a value of the
+/// fixture's data.
+#[test]
+fn no_data_without_sample_values() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &["a-intro.txt"], false);
+    let prepared = prepare(&config).expect("prepare");
+    assert!(prepared.sampling.is_none());
+    let extraction = run_extract(
+        &config,
+        Box::new(Scripted::new(mini_answers(mini_reviewer()))),
+    )
+    .expect("run");
+    let strings = mini_data_strings();
+    assert!(strings.len() > 60, "{strings:?}");
+    for call in &extraction.calls {
+        assert!(call.sections.iter().all(|s| s.id != "sampled_values"));
+        for value in &strings {
+            assert!(
+                !call.message.contains(value.as_str()),
+                "{value} in {}",
+                call.node
+            );
+        }
+    }
+    assert!(!extraction.draft.contains("values ="));
+}
+
+/// The lower-case hex SHA-256 of a file, computed with the `sha2` crate.
+fn sha256_of(path: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(std::fs::read(path).expect("read"))
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
