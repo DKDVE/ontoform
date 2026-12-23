@@ -154,14 +154,14 @@ a library entry point for those items. The `ontoform check` command always takes
 
 ## Acceptance criteria
 
-- [ ] AC1 — A committed example `ontology.toml` for ACME that covers at least one concept with a
+- [x] AC1 — A committed example `ontology.toml` for ACME that covers at least one concept with a
   table, one abstract concept, one relationship, one metric with a filter and grain, and one rule
   with a predicate passes `ontoform check` against the ACME DDL with exit code 0; the only output
   is the warning that the abstract concept is abstract (01.13), and with `--deny-warnings` the
   same run exits 1. Every concept with a table in it has an explicit `key`, at least one of
   them with more than one column.
   (checked by: `tests/check.rs::acme_example_passes`)
-- [ ] AC2 — For each diagnostic code `check` defines, a committed fixture triggers exactly that
+- [x] AC2 — For each diagnostic code `check` defines, a committed fixture triggers exactly that
   code, with the file and line of the offending entry. The codes include at least: duplicate name;
   concept mapped to an unknown table; attribute mapped to an unknown column; relationship naming
   an unknown concept; join column not in the concept's table; cardinality other than the four
@@ -178,48 +178,48 @@ a library entry point for those items. The `ontoform check` command always takes
   is kebab-case, and the human-readable output prints it as `error[<code>]` or `warning[<code>]`
   (01.15).
   (checked by: `tests/check.rs::each_code_has_a_fixture`)
-- [ ] AC3 — Any error-level diagnostic makes `check` exit with code 1; running `ontoform check`
+- [x] AC3 — Any error-level diagnostic makes `check` exit with code 1; running `ontoform check`
   without a DDL path is a usage error with exit code 2; an `ontology.toml` or DDL that is missing,
   unreadable or cannot be parsed exits with code 2; a file with only warnings exits with 0, or
   with 1 under `--deny-warnings`.
   (checked by: `tests/check.rs::exit_codes`)
-- [ ] AC4 — Running `check` 100 times on the same inputs gives byte-identical stdout, stderr and
+- [x] AC4 — Running `check` 100 times on the same inputs gives byte-identical stdout, stderr and
   exit code each time, and diagnostics are ordered by file, then line, then column, then code.
   (checked by: `tests/check.rs::output_is_deterministic`)
-- [ ] AC5 — `check` makes no LLM call: `cargo tree -e normal --no-default-features` lists none of
+- [x] AC5 — `check` makes no LLM call: `cargo tree -e normal --no-default-features` lists none of
   `dag-agent`, `rmcp`, `reqwest` or `hyper`, and the `check` tests pass in that build.
   (checked by: `cargo tree -e normal --no-default-features` and
   `cargo test --no-default-features --test check` steps in `.claude/scripts/verify.sh`)
-- [ ] AC6 — The ACME DDL, which has no statement terminators, is read as 13 tables with their
+- [x] AC6 — The ACME DDL, which has no statement terminators, is read as 13 tables with their
   columns, using `sqlparser`'s SQLite dialect. (checked by: `tests/check.rs::reads_acme_ddl`)
-- [ ] AC7 — A machine-readable output mode prints one JSON object per diagnostic with code,
+- [x] AC7 — A machine-readable output mode prints one JSON object per diagnostic with code,
   severity, file, line, column and message; the code is the kebab-case name of 01.15.
   (checked by: `tests/check.rs::json_output_fields`)
-- [ ] AC8 — The format carries a version number; a file with a newer version than the binary
+- [x] AC8 — The format carries a version number; a file with a newer version than the binary
   supports is refused with the "unsupported format version" code, not misread.
   (checked by: `tests/check.rs::refuses_newer_format`)
-- [ ] AC9 — The library entry point for diagnostics that need no DDL runs every code tagged as
+- [x] AC9 — The library entry point for diagnostics that need no DDL runs every code tagged as
   not needing the DDL (AC2) and no other; on a fixture that only has DDL-dependent problems it
   reports nothing. (checked by: `tests/check.rs::schema_free_checks_run_alone`)
-- [ ] AC10 — `check` on the ACME example with its DDL finishes in under 100 ms on the release
+- [x] AC10 — `check` on the ACME example with its DDL finishes in under 100 ms on the release
   build, measured as the median of 20 runs. The number is recorded in this spec with the date,
   the run count (20), the machine and CPU, the commit, and "model: none, cache: none (`check`
   makes no LLM call)"; so are the stripped `check`-only binary sizes before and after this item.
   (checked by: a `benches/check.rs` benchmark; a benchmark does not fail a build, so a person
   compares its median with 100 ms by hand when recording it)
-- [ ] AC11 — The ontology name is required (AC2's "missing ontology name"); an optional base IRI
+- [x] AC11 — The ontology name is required (AC2's "missing ontology name"); an optional base IRI
   and description, `renamed_from` on named entries, `key` on concepts and a grain list on
   metrics are accepted without a diagnostic; a concept with a table and no `key` is an error both
   with and without the DDL (01.12).
   (checked by: `tests/check.rs::fields_for_later_items`)
-- [ ] AC12 — Codes are stable (01.15). A test checks that the names of the code type's variants
+- [x] AC12 — Codes are stable (01.15). A test checks that the names of the code type's variants
   equal the names in the committed `tests/fixtures/codes.txt`, and that `README.md` at the
   repository root lists exactly those names. From 0.1 on, a `.claude/scripts/verify.sh` step
   compares `codes.txt` with its version at the latest release tag (local git, no network) and
   fails if any name there is missing now, so a rename or removal cannot pass by editing both
   files. (checked by: `tests/check.rs::codes_are_stable_and_documented` and that `verify.sh`
   step)
-- [ ] AC13 — An attribute with `values = { AG = "Agent", PH = "Policyholder" }` passes `check`
+- [x] AC13 — An attribute with `values = { AG = "Agent", PH = "Policyholder" }` passes `check`
   without a diagnostic; `values` that is not a table, has a meaning that is not a string, has an
   empty meaning, or has an empty key (01.20) gives `error[invalid-values]` with the attribute's
   file and line (01.19), also through the schema-free entry point (AC9). A `values` key that does
