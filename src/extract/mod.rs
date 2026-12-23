@@ -4,16 +4,19 @@
 //!
 //! [`prepare`] reads and checks every input before any call.
 
+pub mod answer;
 mod error;
 mod inputs;
 mod leak;
 mod sample;
+mod toml_out;
 
 use std::path::PathBuf;
 
 pub use error::ExtractError;
 pub use leak::{QUESTION_FILE_SHA256, R2RML_MAPPING_SHA256, REFERENCE_ONTOLOGY_SHA256};
 pub use sample::{sample, SampledColumn, Sampling};
+pub use toml_out::{header, to_toml, SAMPLE_VALUES_PREFIX, TODO_KEY};
 
 use crate::model_name::is_alias;
 use crate::schema::Schema;

@@ -211,3 +211,65 @@ fn two_csv_files_for_one_table_are_refused() {
         "{error}"
     );
 }
+
+/// AC6: the same JSON answer converted 100 times, and a copy with every object's keys in
+/// reverse order, give byte-identical TOML.
+#[test]
+fn json_to_toml_is_deterministic() {
+    use ontoform::extract::answer::read_reviewer;
+    use ontoform::extract::{header, to_toml};
+
+    let schema = fixture_schema("mini");
+    let answer = r#"{
+        "name": "tickets",
+        "description": "Tickets and visits.",
+        "concepts": [
+            {"name": "ticket", "table": "Ticket_Log", "description": "A logged ticket.",
+             "attributes": [
+                {"name": "status", "column": "Status_Code", "description": "Where it is.",
+                 "values": {"zqst-open": "Open", "zqst-done": "Done", "zqst-hold": "On hold"}}
+             ]},
+            {"name": "visit", "table": "Visit"}
+        ],
+        "relationships": [
+            {"name": "visit_agent", "from": "visit", "to": "ticket", "cardinality": "many-to-one",
+             "join": [{"from": "Agent_Ref", "to": "Log_Id"}], "description": "d"}
+        ],
+        "metrics": [
+            {"name": "tickets", "concept": "ticket", "aggregation": "count", "measure": "Log_Id",
+             "filter": "Level_Num > 1", "grain": ["status"]}
+        ],
+        "rules": [{"name": "r", "statement": "s", "predicate": "Level_Num >= 1"}]
+    }"#;
+    let reversed = r#"{
+        "rules": [{"predicate": "Level_Num >= 1", "statement": "s", "name": "r"}],
+        "metrics": [
+            {"grain": ["status"], "filter": "Level_Num > 1", "measure": "Log_Id",
+             "aggregation": "count", "concept": "ticket", "name": "tickets"}
+        ],
+        "relationships": [
+            {"description": "d", "join": [{"to": "Log_Id", "from": "Agent_Ref"}],
+             "cardinality": "many-to-one", "to": "ticket", "from": "visit", "name": "visit_agent"}
+        ],
+        "concepts": [
+            {"attributes": [
+                {"values": {"zqst-hold": "On hold", "zqst-done": "Done", "zqst-open": "Open"},
+                 "description": "Where it is.", "column": "Status_Code", "name": "status"}
+             ], "description": "A logged ticket.", "table": "Ticket_Log", "name": "ticket"},
+            {"table": "Visit", "name": "visit"}
+        ],
+        "description": "Tickets and visits.",
+        "name": "tickets"
+    }"#;
+    let head = header("openai:m-1", &"0".repeat(64), None);
+    let convert = |text: &str| to_toml(&head, &read_reviewer(text).expect("read"), &schema);
+    let first = convert(answer);
+    for _ in 0..100 {
+        assert_eq!(convert(answer), first);
+    }
+    assert_eq!(convert(reversed), first);
+    assert!(first.contains(
+        "values = { zqst-done = \"Done\", zqst-hold = \"On hold\", zqst-open = \"Open\" }"
+    ));
+    assert!(first.contains("key = [\"Visit_Site\", \"Visit_No\"]"));
+}
