@@ -740,4 +740,24 @@ Model: none, cache: none (`check` makes no LLM call).
 
 | When | Commit | Stripped `--no-default-features` release binary | Clean `--no-default-features` release build |
 |---|---|---|---|
-| Before (2026-12-23) | `main` at `47e8522` | 813,384 bytes | 69.3 s (1 run, empty target directory) |
+| Before (2026-12-23) | `main` at `47e8522` | 813,384 bytes | 69.3 s and 41.3 s (2 runs, each from an empty target directory) |
+| After (2026-12-23) | `feat/01-ontology-model-check` at `b5bee92` | 8,480,904 bytes | 61.0 s and 58.5 s (2 runs, each from an empty target directory) |
+
+Build times come from one machine with other work on it and vary by tens of seconds between
+runs; two runs each do not separate a change of this size from noise.
+
+The binary grows about tenfold. Nearly all of it is `sqlparser`'s parser, not the
+`visitor` feature: on `main`, `sqlparser` was compiled into the default build but not linked,
+because nothing the default binary runs called `parse_ddl`. `check` is the first command in the
+default build that parses SQL (X2, 01.7). Breakdown of symbol sizes in the unstripped "after"
+binary, by `nm`: `sqlparser` 4.95 MB (its parser 4.37 MB, `Display`/`Debug` 0.50 MB, the
+visitor 0.07 MB), `toml` and its parser 0.57 MB, `clap` 0.35 MB, ontoform's own code 0.10 MB.
+For comparison only, not applied: the same commit built with `lto = true`,
+`codegen-units = 1` and `opt-level = "s"` (via `CARGO_PROFILE_RELEASE_*` variables) strips to
+3,250,072 bytes, in 64.5 s (1 run). Whether to contain this, and how, is for the person.
+
+**`check` speed (AC10).** 2026-12-23, commit `b5bee92`, `cargo bench --bench check` (release
+binary, whole process including start-up), same machine as above: median **1.92 ms** over
+**20 runs**; sorted times 1.78, 1.78, 1.79, 1.82, 1.83, 1.83, 1.83, 1.84, 1.87, 1.89, 1.96,
+1.97, 1.98, 2.01, 2.01, 2.06, 2.14, 2.15, 2.19, 2.37 ms. Model: none, cache: none (`check`
+makes no LLM call). The person compares the median with the 100 ms limit when accepting it.
