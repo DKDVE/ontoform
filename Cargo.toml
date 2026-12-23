@@ -53,3 +53,7 @@ required-features = ["eval"]
 
 [[test]]
 name = "check"
+
+[[bench]]
+name = "check"
+harness = false

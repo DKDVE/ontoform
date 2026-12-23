@@ -33,6 +33,47 @@ step "cargo test" cargo test $flags --quiet
 # shellcheck disable=SC2086
 step "cargo test (eval)" cargo test $flags --features eval --quiet
 
+# Spec 01, AC5: the build without features (the one `check` ships in) has no LLM client,
+# MCP server or HTTP stack, and the `check` tests pass in it.
+no_llm_in_default_build() {
+  local tree
+  # shellcheck disable=SC2086
+  tree=$(cargo tree $flags -e normal --no-default-features --prefix none) || return 1
+  local found=0 name
+  for name in dag-agent rmcp reqwest hyper; do
+    if printf '%s\n' "$tree" | grep -q "^$name v"; then
+      printf 'the --no-default-features build depends on %s\n' "$name"
+      found=1
+    fi
+  done
+  return "$found"
+}
+step "no LLM crates without features" no_llm_in_default_build
+# shellcheck disable=SC2086
+step "cargo test check (no default features)" cargo test $flags --no-default-features --test check --quiet
+
+# Spec 01, AC12: no diagnostic code of the latest release is renamed or removed. Local git
+# only; skipped until the first `v*` tag exists.
+codes_stable_since_release() {
+  local tag
+  tag=$(git tag --list 'v*' --sort=-version:refname | head -n 1)
+  if [ -z "$tag" ]; then
+    printf 'no release tag yet: skipped\n'
+    return 0
+  fi
+  local released missing=0 code
+  released=$(git show "$tag:tests/fixtures/codes.txt") || return 1
+  while IFS= read -r code; do
+    [ -z "$code" ] && continue
+    if ! grep -qxF -- "$code" tests/fixtures/codes.txt; then
+      printf 'code %s of %s is missing from tests/fixtures/codes.txt\n' "$code" "$tag"
+      missing=1
+    fi
+  done <<<"$released"
+  return "$missing"
+}
+step "codes stable since the last release" codes_stable_since_release
+
 # Offline replay of the committed baseline (spec 00, AC6): no API key, no provider call
 # (without --record the inner executor fails every call), and any byte difference from the
 # committed report fails the gate.
@@ -54,4 +95,4 @@ replay_baseline() {
 }
 step "offline replay (schema)" replay_baseline
 
-printf '\nverify: all checks passed (fmt, clippy, tests, replay)\n'
+printf '\nverify: all checks passed (fmt, clippy, tests, check build, codes, replay)\n'
