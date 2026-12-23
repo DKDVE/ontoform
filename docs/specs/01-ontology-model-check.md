@@ -1,6 +1,6 @@
 # 01 — Ontology model (TOML) and `check`
 
-**Status:** In progress
+**Status:** Ready to merge
 **Backlog item:** 01 · **Depends on:** none
 
 Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
@@ -742,6 +742,7 @@ Model: none, cache: none (`check` makes no LLM call).
 |---|---|---|---|
 | Before (2026-12-23) | `main` at `47e8522` | 813,384 bytes | 69.3 s and 41.3 s (2 runs, each from an empty target directory) |
 | After (2026-12-23) | `feat/01-ontology-model-check` at `b5bee92` | 8,480,904 bytes | 61.0 s and 58.5 s (2 runs, each from an empty target directory) |
+| After, with the release profile below (2026-12-23) | `feat/01-ontology-model-check` at `d5925f0` | 3,251,192 bytes | 104.2 s and 54.3 s (2 runs, each from an empty target directory) |
 
 Build times come from one machine with other work on it and vary by tens of seconds between
 runs; two runs each do not separate a change of this size from noise.
@@ -756,8 +757,18 @@ For comparison only, not applied: the same commit built with `lto = true`,
 `codegen-units = 1` and `opt-level = "s"` (via `CARGO_PROFILE_RELEASE_*` variables) strips to
 3,250,072 bytes, in 64.5 s (1 run). Whether to contain this, and how, is for the person.
 
+**Containment (person, 2026-12-23).** The person chose the size-tuned profile: `Cargo.toml`
+now has `[profile.release]` with `lto = true`, `codegen-units = 1` and `opt-level = "s"`
+(commit `d5925f0`). It applies to every release build, the `eval` harness included; the
+committed baseline replays through `cargo run` (the dev profile), so it is unaffected. The
+stripped binary is 3,251,192 bytes, four times `main`'s 813,384 rather than ten times.
+
 **`check` speed (AC10).** 2026-12-23, commit `b5bee92`, `cargo bench --bench check` (release
 binary, whole process including start-up), same machine as above: median **1.92 ms** over
 **20 runs**; sorted times 1.78, 1.78, 1.79, 1.82, 1.83, 1.83, 1.83, 1.84, 1.87, 1.89, 1.96,
 1.97, 1.98, 2.01, 2.01, 2.06, 2.14, 2.15, 2.19, 2.37 ms. Model: none, cache: none (`check`
 makes no LLM call). The person compares the median with the 100 ms limit when accepting it.
+With the release profile above (commit `d5925f0`, same machine, 2026-12-23): median
+**1.65 ms** over **20 runs**; sorted times 1.53, 1.56, 1.58, 1.58, 1.59, 1.61, 1.62, 1.62, 1.64,
+1.65, 1.66, 1.66, 1.69, 1.71, 1.71, 1.74, 1.88, 1.89, 2.29, 26.34 ms (the last run is an outlier;
+the median is unaffected). Model: none, cache: none.
