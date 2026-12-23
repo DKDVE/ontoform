@@ -91,6 +91,11 @@ Further decisions for this item (2026-12-22, sixth round):
 - **05.15 — No empty codes.** An empty code cannot reach `export`: it is `error[invalid-values]`
   in `check` (item 01, Decision 01.20), which `export` runs (AC7). Resolves Open question 4.
 
+Note (2026-12-23): relationships now have names. Item 01's plan decision P4 gives every
+relationship a required `name`, unique among relationships (item 01, Decision 01.5 as refined by
+P3 and P4), so the `rdfs:label` of AC6 and the minted IRI of AC5 have a name to use for a
+relationship.
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |

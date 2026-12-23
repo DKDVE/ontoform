@@ -98,6 +98,13 @@ Further decision for this item (2026-12-22, sixth round: code values, after item
   (06.7). A renamed attribute (06.2) is matched to its old entry, so its values are compared with
   the old ones.
 
+Note (2026-12-23): relationships now have names. Item 01's plan decision P4 gives every
+relationship a required `name`, unique among relationships (item 01, Decision 01.5 as refined by
+P3 and P4), because two relationships can link the same pair of concepts. AC2's "relationships
+have no name ... and are matched by `from`, `to` and join columns" predates P4. Whether
+relationships are now matched by name is a decision for the person, raised in item 01's plan
+(Questions for the person), not one for item 06's plan stage. Relationships also accept `renamed_from` (item 01, AC11).
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |
