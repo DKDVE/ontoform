@@ -226,6 +226,12 @@ relationship.
    `export` refuses such a file (AC7) and this case cannot occur. If it is decided otherwise,
    proposal: an empty code is percent-encoded like any other, giving the IRI above, with
    `skos:notation ""`.
+5. (plan stage) Per-kind IRI segments (raised 2026-12-23 by the person, item 01 plan decision
+   P7). Relationship names are unique among relationships but may equal a concept's name (item
+   01, P4), so IRIs minted from names alone can collide. IRIs need a path segment per kind, for
+   example `{base}concept/{name}` and `{base}relationship/{name}`. The plan has to apply this
+   to every minted IRI and say how it fits the IRI forms written in 05.7, 05.13 and AC4
+   (`{base}{concept}/...`).
 
 ## How
 

@@ -313,6 +313,17 @@ Taken by the project owner on the first version of this plan.
   `bench/results/schema/lqhs-diagnosis.md`, finding 1), so `(from, to)` is not an identity. This gives item 05 its
   `rdfs:label` and item 06 an identity for matching; both specs carry a dated note.
 
+Further plan decisions (person, 2026-12-23, second round):
+
+- **P5 — `renamed_from` on relationships.** Accepted. Relationships take an optional
+  `renamed_from` like every other named entry (AC11 after P4); `check` accepts it without a
+  diagnostic and does not check it against anything.
+- **P6 — How item 06 matches relationships.** By `name`, with `renamed_from` for renames, not
+  by `from`, `to` and join columns. Item 06's spec is amended and back in review; item 01's
+  behaviour does not change.
+- **P7 — Item 05 IRIs.** A relationship and a concept may share a name (P4), so item 05's IRIs
+  need a path segment per kind; recorded as a plan-stage Open question in item 05's spec.
+
 ### Answers to the plan-stage questions
 
 1. **Code names (Open question 1).** 25 codes, all kebab-case (01.15). "Free" means the code
@@ -716,16 +727,6 @@ These go beyond the spec's decisions; the person approved all of them on 2026-12
 
 ### Questions for the person
 
-- **How item 06 matches relationships (not plan stage for item 06).** Item 06's AC2 (approved)
-  matches relationships by `from`, `to` and join columns, which cannot tell apart two
-  relationships between the same concepts without `join`, such as this plan's
-  `party_as_holder` and `party_as_agent` (P3 allows that when a side is abstract). Matching
-  decides what `diff` reports, so it is a behaviour decision for item 06, raised here because
-  P4 causes it. Proposal: relationships are matched by `name`, with `renamed_from` for renames,
-  as for the other named entries; this would change item 06's AC1 (relationship renamed) and
-  AC2. It does not change this item: `check` accepts `name` and `renamed_from` on relationships
-  either way.
-- **For item 05's plan (plan stage there).** Relationships have their own name namespace (P4),
-  separate from concepts, metrics and rules, so a relationship and a concept may share a name.
-  Item 05's plan must mint IRIs that cannot collide in that case (for example a per-kind path
-  segment).
+None open. The two raised in the previous version were settled by P6 (item 06 matches
+relationships by name) and P7 (item 05's IRIs get a per-kind segment, a plan-stage question
+there).
