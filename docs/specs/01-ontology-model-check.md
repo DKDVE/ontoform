@@ -1,6 +1,6 @@
 # 01 — Ontology model (TOML) and `check`
 
-**Status:** Approved
+**Status:** Plan in review
 **Backlog item:** 01 · **Depends on:** none
 
 Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
@@ -286,4 +286,378 @@ a library entry point for those items. The `ontoform check` command always takes
 
 ## How
 
-_Left empty until Status is `Approved`._
+Plan written 2026-12-23. Paths under `src/ontology/`, `src/check/`, `tests/check.rs`,
+`tests/fixtures/`, `examples/acme/` and `benches/` are new. Line references to `src/`, `Cargo.toml`
+and `.claude/scripts/verify.sh` are to `main` at `47e8522`.
+
+### Answers to the plan-stage questions
+
+1. **Code names (Open question 1).** 24 codes, all kebab-case (01.15). "Free" means the code
+   needs no DDL and runs in the schema-free entry point (AC9); "DDL" means it needs the DDL.
+
+   | Code | Severity | Needs DDL | Reported when |
+   |---|---|---|---|
+   | `unsupported-format-version` | error | free | `format` is not the integer `1` (AC8) |
+   | `missing-format-version` | error | free | the file has no `format` key |
+   | `missing-name` | error | free | the file has no top-level `name`, or it is empty |
+   | `duplicate-name` | error | free | two concepts, metrics or rules share a name (one namespace for the three kinds, so a name alone identifies an entry in messages, IRIs and tool calls without its kind; this is a choice put to the person below), or two attributes of one concept share a name; the message names the name and kind, never which occurrence came first |
+   | `unknown-concept` | error | free | a relationship's `from`/`to` or a metric's `concept` names no concept |
+   | `metric-on-abstract-concept` | error | free | a metric's concept has no table |
+   | `invalid-cardinality` | error | free | `cardinality` is not one of the four values of 01.16 |
+   | `unknown-aggregation` | error | free | `aggregation` is not `count`, `count-distinct`, `sum`, `avg`, `min` or `max` |
+   | `invalid-filter` | error | free | a metric's `filter` does not parse as one SQLite expression |
+   | `invalid-predicate` | error | free | a rule's `predicate` does not parse as one SQLite expression |
+   | `missing-key` | error | free | a concept with a table has no `key`, or `key = []` (01.12) |
+   | `unknown-grain` | error | free | a grain entry names no attribute of the metric's concept (01.14) |
+   | `invalid-values` | error | free | an attribute's `values` is not a table, is an empty table, has a meaning that is not a string, an empty meaning, or an empty key (01.19, 01.20) |
+   | `attribute-without-table` | error | free | a concept without a table has attributes (an attribute maps to a column of its concept's table, 01.2) |
+   | `abstract-concept` | warning | free | a concept has no table (01.13) |
+   | `key-without-table` | warning | free | a concept without a table has a `key` (01.17) |
+   | `unknown-table` | error | DDL | a concept's `table` is not in the DDL |
+   | `unknown-column` | error | DDL | an attribute's `column` is not in its concept's table |
+   | `unknown-key-column` | error | DDL | a `key` column is not in the concept's table (01.12) |
+   | `unknown-join-column` | error | DDL | a `join` column is not in the table of its side's concept (or that concept has no table) |
+   | `unknown-measure-column` | error | DDL | a metric's `measure` is in no DDL table |
+   | `column-outside-concept` | error | DDL | a metric's `measure`, or a column in its `filter`, exists in the DDL but not in the concept's table (01.10) |
+   | `unknown-sql-table` | error | DDL | a filter or predicate names a table (in `FROM` or as a column qualifier) that is not in the DDL and is not an alias the expression defines |
+   | `unknown-sql-column` | error | DDL | a filter or predicate names a column that is in no table it can refer to |
+
+   Every case AC2 lists has a code; `unknown-concept` covers both the relationship and the
+   metric case, and AC2's fixtures include one of each. "Empty" means zero length; whether a name, key or
+   meaning made only of whitespace counts as empty is left to the same answer as item 02's Open
+   question 12, and until then only `""` is empty.
+2. **JSON output (Open question 2).** `ontoform check --format json` prints JSON Lines: one
+   object per diagnostic per line, keys in the fixed order `code`, `severity`, `file`, `line`,
+   `column`, `message`; `line` and `column` are 1-based integers, `severity` is `"error"` or
+   `"warning"`. Nothing else is printed on stdout. The schema is documented in `README.md` next
+   to the code list (AC12). The JSON is written by a 30-line escaper in `src/check/render.rs`
+   (`"`, `\`, control characters as `\uXXXX`), so `serde_json` is not added to the normal build;
+   it is a dev-dependency only (already in `Cargo.lock` through dag-agent) so the test can parse
+   the output independently.
+3. **Benchmark (Open question 3).** No criterion. `benches/check.rs` uses `harness = false` and
+   only `std`: it runs the release binary (`env!("CARGO_BIN_EXE_ontoform")`, which Cargo sets
+   for benchmarks) 20 times with `check examples/acme/ontology.toml --ddl
+   bench/acme/DDL/ACME_small.ddl`, asserts each run exits 0, and prints the median wall-clock
+   time in milliseconds and the 20 times sorted. Measuring the whole process includes start-up,
+   which is what a CI user waits for. `cargo bench --bench check` runs it; it is not part of
+   `verify.sh`.
+4. **Splitting the DDL (Open question 4).** Reused unchanged from item 00:
+   `ontoform::schema::parse_ddl` (`src/schema/ddl.rs:73`) splits before every `CREATE TABLE`
+   line and parses each piece with the SQLite dialect. A `SchemaError` is an input error, exit 2
+   (AC3).
+5. **`visitor` (Open question 7).** Yes. Reference-checking walks every expression of a filter
+   or predicate, including subqueries; `sqlparser`'s `visit_expressions` and `visit_relations`
+   do this, while a hand-written walker over `Expr` (over 80 variants in 0.64) would be large
+   and drift with upgrades. `sqlparser = { version = "0.64", default-features = false,
+   features = ["visitor"] }` in the normal build; `eval` drops its `"sqlparser/visitor"` entry
+   (`Cargo.toml:47`). This brings one crate into the normal build that is not there today: the
+   proc-macro `sqlparser_derive` 0.7.0 (already in `Cargo.lock` through `eval`). A proc-macro runs
+   at compile time and is not linked into the binary; its cost is build time plus the derived
+   visitor code, and both are measured (step 1 and step 10). The approved Lightweight row says
+   `check` "adds no new dependency for parsing"; this is a compile-time dependency for
+   reference-checking, raised for the person below.
+
+### Design
+
+**The file format.** Top-level keys, then arrays of tables. Field names are snake_case; enum
+values are kebab-case (01.15, 01.16). Unknown keys are refused (`#[serde(deny_unknown_fields)]`),
+so a typo such as `tabel` cannot pass silently: like any TOML that does not deserialize, it is a
+parse error, exit 2, printed with toml's line and column.
+
+```toml
+format = 1                                   # required; only 1 is supported (AC8)
+name = "acme"                                # required (AC11)
+base_iri = "https://example.com/acme#"       # optional (item 05, 05.4)
+description = "..."                          # optional
+
+[[concepts]]
+name = "claim"                               # required on every named entry
+table = "Claim"                              # optional; no table = abstract (01.2)
+key = ["Claim_Identifier"]                   # required when table is set (01.12)
+description = "..."                          # optional on every entry
+renamed_from = "old_name"                    # optional on concepts, attributes, metrics, rules (06.2)
+
+[[concepts.attributes]]
+name = "status"
+column = "Claim_Status_Code"                 # required
+values = { O = "Open", C = "Closed" }        # optional (01.18)
+
+[[relationships]]                            # no name (01.5, item 06 AC2)
+from = "claim"
+to = "catastrophe"
+cardinality = "many-to-one"                  # 01.16
+join = [{ from = "Catastrophe_Identifier", to = "Catastrophe_Identifier" }]  # optional
+
+[[metrics]]
+name = "open_claims"
+concept = "claim"
+aggregation = "count"
+measure = "Claim_Identifier"                 # a column of the concept's table (01.10)
+filter = "Claim_Close_Date IS NULL"          # optional SQLite expression (01.3)
+grain = ["status"]                           # optional attribute names (01.14)
+
+[[rules]]
+name = "closed_after_open"
+statement = "A claim closes on or after the day it opens."
+predicate = "Claim_Close_Date IS NULL OR Claim_Close_Date >= Claim_Open_Date"  # optional
+```
+
+`join` pairs a column of `from`'s table with a column of `to`'s table; a relationship without
+`join` is allowed (it still links the concepts for item 04's `join_path`). Table and column names
+match the DDL ignoring ASCII case, as SQLite does. The `id` in the README's current example
+becomes `name`, and `format = 1` is added to it.
+
+**Positions.** The `toml` crate (0.8, already in `Cargo.lock`) gives byte spans through
+`toml::Spanned<T>`; tried 2026-12-23 on toml 0.8.23: an entry of `[[concepts]]` deserialized as
+`Spanned<Concept>` has a span starting at its `[[concepts]]` header, and each field's span starts
+at its value. A diagnostic about a field points at that field's value; one about a missing field
+points at the entry's header (or line 1, column 1 for a missing top-level key). One exception:
+`invalid-values` points at the attribute's entry, as AC13 asks for the attribute's line. Spans become
+1-based line and column (column counted in characters) once, in `src/ontology/pos.rs`.
+A filter's or predicate's column is reported at the string's own position, not inside it.
+
+**Parsing in two passes.** Pass 1 deserializes only `format` into `Option<Spanned<toml::Value>>`,
+ignoring every other key. If it is present and not the integer `1`, `check` reports
+`unsupported-format-version` alone and runs nothing else, so a newer file is never misread (AC8).
+Pass 2 deserializes the whole file. `values`, `cardinality` and `aggregation` are read as raw
+TOML values or strings and validated by `check`, so a bad one is a diagnostic (exit 1), never a
+parse error.
+
+**Modules and public API** (all items have `///` docs; errors per CLAUDE.md):
+
+- `src/ontology/mod.rs`, `model.rs`, `raw.rs`, `pos.rs`, `error.rs` (new, always built):
+  - `pub struct Pos { pub line: usize, pub column: usize }`
+  - `pub enum Parsed { Supported(Ontology), Unsupported { found: String, pos: Pos } }`:
+    `parse` runs pass 1 first; if `format` is present and is not the integer `1` (`2`, `"1"`,
+    `1.0`, …) it returns `Ok(Parsed::Unsupported { found, pos })` without running pass 2, so a
+    newer file with keys format 1 does not know is never a parse error (AC8). A missing `format`
+    goes on to pass 2 and is reported by `check` as `missing-format-version`.
+  - `pub struct Ontology { pub format: Option<Pos>, pub name: Option<Located<String>>,
+    pub base_iri: Option<String>, pub description: Option<String>, pub concepts: Vec<Concept>,
+    pub relationships: Vec<Relationship>, pub metrics: Vec<Metric>, pub rules: Vec<Rule> }`
+  - `pub struct Located<T> { pub value: T, pub pos: Pos }`, used on every field a diagnostic
+    can point at.
+  - `Concept { name, table: Option<Located<String>>, key: Option<Located<Vec<String>>>,
+    description, renamed_from, attributes: Vec<Attribute>, pos }`, `Attribute { name, column,
+    values: Option<Located<Values>>, description, renamed_from, pos }`, `Relationship { from,
+    to, cardinality: Located<String>, join: Vec<Located<JoinPair>>, description, pos }`,
+    `Metric { name, concept, aggregation: Located<String>, measure, filter, grain, description,
+    renamed_from, pos }`, `Rule { name, statement, predicate, description, renamed_from, pos }`.
+  - `pub enum Values { Map(BTreeMap<String, String>), Malformed(String) }`: a well-formed table
+    of strings becomes `Map` (items 04, 05 and 06 read it); anything else keeps a reason for
+    `invalid-values`. A `BTreeMap` because value order is not meaningful (item 06, 06.19).
+  - `pub enum Cardinality` and `pub enum Aggregation` with `parse(&str) -> Option<Self>` and
+    `as_str`, for later items.
+  - `pub fn parse(source: &str) -> Result<Parsed, OntologyError>`; `OntologyError::Toml {
+    line, column, message }` (thiserror) for invalid TOML, an unknown key, a wrong type, or a
+    missing required field. The model keeps the raw strings so `check` decides.
+  - `raw.rs` holds the private serde structs with `Spanned` fields; `model.rs` the public
+    types. Later items depend only on `model.rs`, not on the `toml` crate's types.
+- `src/check/mod.rs`, `code.rs`, `free.rs`, `ddl.rs`, `sql.rs`, `render.rs`, `error.rs` (new,
+  always built):
+  - `pub enum Code` (24 variants above) with `pub const ALL: [Code; 24]`, `name() -> &'static
+    str`, `severity() -> Severity`, `needs_ddl() -> bool`. `Code::ALL` and the `match` arms are
+    the single source of truth; exhaustive `match`es in `name`, `needs_ddl` and a private
+    `index()` make a new variant fail to compile until it is named and tagged, and a unit test
+    asserts `Code::ALL[c.index()] == c` for every variant, so a variant left out of `ALL` fails
+    (AC2).
+  - `pub enum Severity { Error, Warning }`.
+  - `pub struct Diagnostic { pub code: Code, pub pos: Pos, pub message: String }`.
+  - `pub fn check_without_schema(parsed: &Parsed) -> Vec<Diagnostic>`: every `Free` code and
+    nothing else (AC9), sorted. Items 04 and 05 call `parse` then this, so they see an
+    unsupported version through the library, not only through the CLI.
+  - `pub fn check(parsed: &Parsed, schema: &Schema) -> Vec<Diagnostic>`: the free checks plus
+    the DDL checks, sorted by line, column, code name, then message (one file, so file order is
+    trivial; AC4). For `Parsed::Unsupported`, both return only `unsupported-format-version`.
+  - **Cascades.** One mistake gives one diagnostic: column, key and join checks are skipped for
+    a concept whose table is unknown; join checks are skipped for a relationship side whose
+    concept is unknown; grain and measure/filter-reference checks are skipped for a metric whose
+    concept is unknown or abstract, and measure/filter-reference checks also for a metric whose
+    concept's table is unknown; `unknown-join-column` is reported for an abstract side only
+    when that concept exists. `abstract-concept` is the one diagnostic that stays alongside
+    others, because it is a warning about the concept itself.
+  - `pub fn render_human(file: &str, diags: &[Diagnostic]) -> String`: one line each,
+    `<file>:<line>:<column>: error[<code>]: <message>` (01.15); the `file:line:col:` prefix is
+    the form editors and CI problem matchers read.
+  - `pub fn render_json(file: &str, diags: &[Diagnostic]) -> String` (answer 2).
+  - `sql.rs`: `parse_expression(text) -> Result<Expr, String>` (`Parser::new(&SQLiteDialect)
+    .try_with_sql(text)?.parse_expr()`, then the next token must be EOF, else it is not one
+    expression), and `references(&Expr) -> Refs { tables, aliases, columns }` built with
+    `visit_relations` (tables in `FROM`, with their aliases) and `visit_expressions`
+    (`Identifier` and `CompoundIdentifier`). Tried 2026-12-23 with sqlparser 0.64: on
+    `c.x IS NULL AND y > 3 AND EXISTS (SELECT 1 FROM T t2 WHERE t2.z = 1)` the visitor yields
+    `c.x`, `y` and `t2.z`.
+  - Resolution rules: a metric filter may name its concept's table (bare or as qualifier) and
+    any table its own subqueries bring in; a bare column must be in one of those, else it is
+    `column-outside-concept` if some DDL table has it and `unknown-sql-column` if none does. A
+    rule predicate has no concept, so a bare column must be in some DDL table, and a qualified
+    one in the qualifier's table. A qualifier that is neither a DDL table nor an alias defined in
+    the expression is `unknown-sql-table`. Only `Identifier` and `CompoundIdentifier` are
+    references: function names, literals and `*` are not. A double-quoted string is an
+    identifier in sqlparser's SQLite dialect, as it is in SQLite when such a column exists;
+    `check` therefore treats `"x"` as a column reference (documented in the README).
+- `src/schema/ddl.rs` (changed): add `pub fn Table::column(&self, name) -> Option<&Column>`
+  (ASCII case ignored) and `pub fn Schema::tables_with_column(&self, name) -> impl Iterator`.
+  Additive; item 00's code is unchanged.
+- `src/main.rs` (changed): new subcommand `check`:
+  `ontoform check [ONTOLOGY] --ddl <PATH> [--deny-warnings] [--format human|json]`, `ONTOLOGY`
+  defaulting to `ontology.toml` (item 06, 06.18). `--ddl` is required, so clap reports a missing
+  one as a usage error with exit 2 (AC3). Diagnostics go to stdout; input errors (unreadable or
+  unparsable ontology or DDL) go to stderr as `error: <file>:<line>:<column>: <message>` (or
+  without a position when there is none). Exit code: 2 for usage or input errors, 1 if any error
+  diagnostic (or any warning under `--deny-warnings`), else 0. The check path returns its exit
+  code as a value rather than an `Err`, so exit 1 prints nothing on stderr beyond the
+  diagnostics on stdout; `main.rs` maps a new `ontoform::check::CheckError::Input` to exit code
+  2 the same way it maps `BenchError` today (`src/main.rs:43`).
+- `src/lib.rs` (changed): `pub mod ontology; pub mod check;`, documented.
+- `Cargo.toml` (changed): `serde` and `toml` lose `optional = true` and leave the `eval` list;
+  `sqlparser` gains `features = ["visitor"]` and `eval` drops `"sqlparser/visitor"`; dev-dependency
+  `serde_json = "1.0"`; `[[bench]] name = "check" harness = false`; `[[test]] name = "check"`
+  with no required features.
+- `.claude/scripts/verify.sh` (changed): three steps (AC5, AC12): `cargo tree -e normal
+  --no-default-features` must list none of `dag-agent`, `rmcp`, `reqwest`, `hyper` (checked by
+  matching `^<name> v` on `--prefix none` output); `cargo test --no-default-features --test
+  check`; and, if `git tag --list 'v*'` is not empty, every line of
+  `git show <latest v-tag by version sort>:tests/fixtures/codes.txt` must appear in today's
+  `tests/fixtures/codes.txt` (local git only). With no release tag yet the step prints that it
+  is skipped and passes.
+- `README.md` (changed): the example becomes valid under this format (it is also committed as a
+  test fixture so it cannot drift: `tests/check.rs::readme_example_parses`), plus a
+  "Diagnostic codes" section listing the 24 codes and the JSON schema.
+- `examples/acme/ontology.toml` (new): item 01's committed ACME example, which items 04, 05 and
+  07 use. It holds: concepts with tables `claim` (`Claim`, key `["Claim_Identifier"]`),
+  `catastrophe` (`Catastrophe`, key `["Catastrophe_Identifier"]`, `ACME_small.ddl:154`), `agreement_party_role` (`Agreement_Party_Role`, the four-column
+  key of `ACME:ACME_Insurance/DDL/ACME_small.ddl:134`) with attribute `role` on
+  `Party_Role_Code` carrying `values = { AG = "Agent", PH = "Policyholder" }`,
+  `policy_coverage_detail` (two-column key, `ACME_small.ddl:88`) and `claim_coverage`
+  (`Claim_Coverage`, three-column key, `ACME_small.ddl:72`); attribute `status` of `claim` on
+  `Claim_Status_Code` (`ACME_small.ddl:16`); one abstract concept `party`; relationships
+  `claim` → `catastrophe` (`many-to-one`, joined on `Catastrophe_Identifier`), `claim_coverage`
+  → `claim` (`many-to-one`, on `Claim_Identifier`) and `claim_coverage` →
+  `policy_coverage_detail` (`many-to-one`, on `Effective_Date` and
+  `Policy_Coverage_Detail_Identifier`), so `claim` and `policy_coverage_detail` are linked only
+  through a third concept, as item 04's AC2 needs; metric
+  `open_claims_by_status` (`count` of `Claim_Identifier`, filter `Claim_Close_Date IS NULL`,
+  grain `["status"]`); rule `closed_after_open` with a predicate. Cargo builds only `.rs` files
+  under `examples/`, so the directory adds no build target.
+
+**Determinism (AC4).** `check` reads two files, makes no network call, reads no clock and no
+environment variable, and iterates only `Vec`s in file order and `BTreeMap`s. The final sort
+makes the order independent of the order checks run in. No `HashMap` is iterated for output.
+
+### Test plan
+
+`tests/check.rs` runs the built binary (`env!("CARGO_BIN_EXE_ontoform")`) for CLI behaviour and
+calls the library for the rest. No test needs the `eval` feature, a key or the network. Fixtures:
+`tests/fixtures/check/schema.ddl` (a three-table DDL), one `tests/fixtures/check/<code>.toml` per
+code, each valid except for the one problem, and `tests/fixtures/codes.txt`.
+
+| Test | Checks |
+|---|---|
+| `acme_example_passes` | AC1: exit 0, stdout exactly the one `warning[abstract-concept]` line for `party`, stderr empty; exit 1 with `--deny-warnings`; every tabled concept has `key`, one has two or more columns |
+| `each_code_has_a_fixture` | AC2: loops over `Code::ALL`; each fixture gives exactly one diagnostic other than `warning[abstract-concept]` (which the fixtures for `metric-on-abstract-concept`, `key-without-table` and `attribute-without-table` need), of that code, at the line and column written in a `# expect: <line>:<column>` comment on the fixture's first line; asserts the fixture list and `Code::ALL` match one to one, every name is kebab-case (`^[a-z]+(-[a-z]+)*$`) and the human line contains `error[<code>]` or `warning[<code>]` |
+| `exit_codes` | AC3: errors → 1; no `--ddl` → 2; missing ontology, missing DDL, invalid TOML, unknown key, unparsable DDL → 2 each; warnings only → 0, and 1 with `--deny-warnings` |
+| `output_is_deterministic` | AC4: 100 runs on a fixture with errors on several lines, both formats: identical stdout, stderr and exit code; diagnostics are sorted |
+| `reads_acme_ddl` | AC6: `parse_ddl` on `bench/acme/DDL/ACME_small.ddl` gives 13 tables; spot-checks column lists of `Claim` and `Agreement_Party_Role` |
+| `json_output_fields` | AC7: each stdout line parses with `serde_json` (dev-dependency) into exactly the six keys with the right types, and `code` equals `Code::name()` |
+| `refuses_newer_format` | AC8: `format = 2` (with a key unknown to format 1) gives only `unsupported-format-version`, exit 1, no parse error; also `format = "1"` and a missing `format` |
+| `schema_free_checks_run_alone` | AC9: on every fixture, `check_without_schema` returns exactly the free-tagged subset of `check`'s output; on a fixture with only DDL problems it returns nothing |
+| `fields_for_later_items` | AC11: `base_iri`, `description`, `renamed_from` on each named entry, `key` and `grain` give no diagnostic; tabled concept without `key` is `missing-key` both with and without the DDL |
+| `codes_are_stable_and_documented` | AC12: `Code::ALL` names equal the lines of `codes.txt` (same order); the README's code list, between `<!-- codes:start -->` and `<!-- codes:end -->` markers, equals the same set |
+| `attribute_values` | AC13: valid `values` passes; not a table, non-string meaning, empty meaning, empty key, empty table each give `invalid-values` at the attribute's entry (its `[[concepts.attributes]]` header, or the inline table's start), which is what "the attribute's line" means here, also via `check_without_schema`; a value absent from the data passes |
+| `readme_example_parses` | the README's TOML example (extracted between markers) passes `check` against the ACME DDL |
+
+AC5 is checked by the two `verify.sh` steps; AC10 by `benches/check.rs` plus the recorded
+numbers. Unit tests sit in each module: span → line/column (including a multi-byte character
+before the span), the two-pass format probe, the escaper, expression parsing (one expression
+only: `a = 1; DROP TABLE x` is `invalid-filter`), and alias resolution.
+
+Proptest invariants (in `src/check/mod.rs` tests, 256 cases each):
+- for any string, `ontology::parse` returns `Ok` or `Err` and never panics, and on `Ok`,
+  `check` against the fixture schema never panics;
+- every diagnostic's line is between 1 and the number of lines in the file;
+- reversing the order of `[[concepts]]` entries in a generated valid file leaves the set of
+  `(code, message)` pairs unchanged (messages name entries, never positions or which
+  occurrence came first).
+
+### Cache and determinism
+
+`check` makes no LLM call, so nothing goes through `ResponseCache` and no replay cache changes.
+`src/check/` and `src/ontology/` import nothing from `dag-agent`; AC5's `cargo tree` step
+enforces it for the dependency graph. Item 00's committed baseline is unaffected: the only change
+to code it uses is the additive `Schema`/`Table` helpers, and `verify.sh` still replays
+`bench/results/schema/report.md` byte for byte.
+
+### Dependencies, binary size and build time
+
+No crate that is not already in `Cargo.lock`. `serde` (with `derive`), `toml` 0.8 and their
+dependencies (for example `serde_derive`, `serde_spanned`, `toml_datetime`, `toml_edit`,
+`toml_write`, `indexmap`, `winnow`) move from `eval`-only into every build, and so does the
+proc-macro `sqlparser_derive` through `visitor` (answer 5). All are pure Rust.
+Per CLAUDE.md the plan does not estimate the size: step 1 builds `cargo build --release
+--no-default-features` on `main` (`47e8522`) and step 10 on the finished branch, each stripped
+with `strip` on a copy, and both sizes go into this spec with the date and commit (AC10). The
+clean `--no-default-features` build time before and after is recorded the same way, since the
+`serde` derives and the visitor are the main compile-time cost.
+
+### Steps
+
+Each step: failing test first, then code, `cargo check`, one Conventional Commit.
+
+1. Record the stripped `--no-default-features` release binary size and clean build time on
+   `main`; set Status `In progress`. `docs(specs): start item 01`
+2. `Cargo.toml` changes (serde/toml always on, `visitor`, `serde_json` dev-dependency); `eval`
+   still builds and replays. No `[[test]]` or `[[bench]]` entry yet. `build: make serde, toml and the
+   sqlparser visitor part of every build`
+3. `src/ontology/`: raw serde structs, public model, spans → `Pos`, two-pass parse,
+   `OntologyError`; unit tests. `feat(ontology): parse ontology.toml with positions`
+4. `src/check/code.rs`: `Code`, `Severity`, `ALL`, names, tags; `tests/fixtures/codes.txt`;
+   README code list; creates `tests/check.rs` with its `[[test]]` entry and
+   `codes_are_stable_and_documented`. `feat(check): diagnostic codes`
+5. `src/check/free.rs`: the 16 free codes and `check_without_schema`, with their fixtures; the
+   free half of `each_code_has_a_fixture`, `attribute_values` and `fields_for_later_items`
+   through `check_without_schema`, and `refuses_newer_format` at library level (their CLI and
+   with-DDL halves land in steps 7 and 8). `feat(check): schema-free checks`
+6. `src/schema/` helpers and `src/check/sql.rs`: expression parsing and reference extraction;
+   unit tests. `feat(check): parse and resolve SQL in filters and predicates`
+7. `src/check/ddl.rs`: the 8 DDL codes and `check`, with fixtures; `each_code_has_a_fixture` and
+   `schema_free_checks_run_alone` complete; `reads_acme_ddl`. `feat(check): checks against the DDL`
+8. `src/check/render.rs` and the `check` subcommand in `src/main.rs`: human and JSON output, exit
+   codes; `exit_codes`, `json_output_fields`, `output_is_deterministic`; proptests.
+   `feat(cli): ontoform check`
+9. `examples/acme/ontology.toml`, the README example and format docs; `acme_example_passes`,
+   `readme_example_parses`. `docs: ACME example ontology and format reference`
+10. `verify.sh` steps for AC5 and AC12; `benches/check.rs` with its `[[bench]]` entry; run it and record the median, run
+    count, machine and CPU, commit and "model: none, cache: none (`check` makes no LLM call)",
+    plus the binary sizes and build times, in this spec. `test(check): verify steps and
+    benchmark`
+11. `/verify`, rust-reviewer on `git diff main...HEAD`, fixes, tick criteria, Status `Ready to
+    merge`. `docs(specs): item 01 ready to merge`
+
+### Questions for the person (plan stage; none changes an acceptance criterion)
+
+- **`sqlparser_derive` in the normal build (answer 5).** Enabling `visitor` adds this proc-macro
+  crate to every build (compile time only; nothing extra linked but the derived code). The
+  alternative is a hand-written walker over `Expr`, with no new crate but much more code to keep
+  in step with `sqlparser`. The plan takes `visitor`; build time and binary size are measured
+  before and after either way.
+- **Choices a user will see, beyond the spec's decisions.** Each can be reversed before step 5
+  without changing the plan's shape:
+  - unknown keys, wrong types, and missing required fields other than the top-level `name`
+    (an entry's `name`, an attribute's `column`, a metric's `concept`, `aggregation` or
+    `measure`, a rule's `statement`, a relationship's `from`, `to` or `cardinality`) are parse
+    errors (exit 2) rather than diagnostics;
+  - `format` is required (`missing-format-version`), so every file from item 02 and every
+    fixture of items 04–06 carries `format = 1`, and the code is stable from 0.1;
+  - concepts, metrics and rules share one name namespace;
+  - an abstract concept may not have attributes (`attribute-without-table`);
+  - `values = {}` and `key = []` are errors (`invalid-values`, `missing-key`);
+  - names, keys and meanings made only of whitespace count as non-empty until item 02's Open
+    question 12 is answered;
+  - table and column names match the DDL ignoring ASCII case, as SQLite does;
+  - a double-quoted string in a filter or predicate is read as a column reference.
+- `join` on a relationship is optional. Making it required for two concepts with tables would add
+  one code (`missing-join`).
+- **For item 05's plan (not this item).** Item 05's AC3 and AC6 give every relationship an
+  `rdfs:label` equal to its name, but relationships have no name (01.5, item 06 AC2); item 05's
+  plan has to say what the label is.
