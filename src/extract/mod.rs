@@ -7,11 +7,13 @@
 mod error;
 mod inputs;
 mod leak;
+mod sample;
 
 use std::path::PathBuf;
 
 pub use error::ExtractError;
 pub use leak::{QUESTION_FILE_SHA256, R2RML_MAPPING_SHA256, REFERENCE_ONTOLOGY_SHA256};
+pub use sample::{sample, SampledColumn, Sampling};
 
 use crate::model_name::is_alias;
 use crate::schema::Schema;
@@ -90,6 +92,9 @@ pub struct Prepared {
     pub ddl_text: String,
     /// The docs' texts, in bytewise order of their paths (02.10).
     pub docs: Vec<String>,
+    /// What `--sample-values` read; `None` exactly when it was not given, and then no file
+    /// but the DDL and the docs was opened (02.17).
+    pub sampling: Option<Sampling>,
     /// The configuration.
     pub config: ExtractConfig,
 }
@@ -119,8 +124,8 @@ pub fn check_model(model: &str, allow_alias: bool) -> Result<(), ExtractError> {
 }
 
 /// Reads and checks every input; makes no call. In order: the model, the threshold, the
-/// output file, the DDL, the docs (with the leak check of 02.2) and, for a replay, the cache
-/// file.
+/// output file, the DDL, the docs (with the leak check of 02.2), the sampled values and, for a
+/// replay, the cache file.
 ///
 /// # Errors
 ///
@@ -139,6 +144,10 @@ pub fn prepare(config: &ExtractConfig) -> Result<Prepared, ExtractError> {
     }
     let (ddl_text, schema) = inputs::read_ddl(&config.ddl)?;
     let docs = inputs::read_docs(&config.docs)?;
+    let sampling = match &config.sample_values {
+        Some(dir) => Some(sample(dir, &schema, config.sample_threshold)?),
+        None => None,
+    };
     if !config.record && !config.cache.is_file() {
         return Err(ExtractError::NoCache {
             path: config.cache.clone(),
@@ -148,6 +157,7 @@ pub fn prepare(config: &ExtractConfig) -> Result<Prepared, ExtractError> {
         schema,
         ddl_text,
         docs,
+        sampling,
         config: config.clone(),
     })
 }

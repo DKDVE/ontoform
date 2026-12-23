@@ -3,7 +3,10 @@
 
 mod common_extract;
 
-use common_extract::{acme_ddl, code_and_stderr, root, run_in};
+use common_extract::{
+    acme_ddl, code_and_stderr, fixture, fixture_schema, root, run_in, sampled_names,
+};
+use ontoform::extract::sample;
 
 /// AC10: `extract` is in the default build.
 #[test]
@@ -117,4 +120,94 @@ fn leak_check() {
         assert!(stderr.contains(of), "{file}: {stderr}");
         assert!(!cache.exists());
     }
+}
+
+/// AC18, the library half: exactly the four columns of AC18 are sampled, with their values in
+/// bytewise order; only the DDL tables' `.csv` files are opened; threshold 4 keeps three.
+#[test]
+fn sample_values_under_threshold() {
+    let schema = fixture_schema("mini");
+    let dir = fixture("mini/data");
+    let sampling = sample(&dir, &schema, 50).expect("sample");
+    assert_eq!(
+        sampled_names(&sampling),
+        vec![
+            "Ticket_Log.Status_Code",
+            "Ticket_Log.Wide_Code",
+            "Visit.Visit_Site",
+            "Visit.Agent_Ref",
+        ]
+    );
+    let status = &sampling.columns[0].values;
+    assert_eq!(status, &["zqst-done", "zqst-hold", "zqst-open"]);
+    let wide = &sampling.columns[1].values;
+    assert_eq!(wide.len(), 49);
+    let mut sorted = wide.clone();
+    sorted.sort();
+    assert_eq!(wide, &sorted);
+    assert_eq!(sampling.columns[2].values, ["zqs-1", "zqs-2"]);
+    assert_eq!(sampling.columns[3].values, ["zqa-1", "zqa-2"]);
+    let opened: Vec<String> = sampling
+        .opened
+        .iter()
+        .map(|p| p.file_name().expect("name").to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        opened,
+        vec!["TICKET_LOG.csv", "agent.csv", "VISIT.csv", "note_item.csv"]
+    );
+    assert_eq!(sampling.missing_tables, vec!["Sales_Order", "Sales_Line"]);
+
+    let four = sample(&dir, &schema, 4).expect("sample");
+    assert_eq!(
+        sampled_names(&four),
+        vec![
+            "Ticket_Log.Status_Code",
+            "Visit.Visit_Site",
+            "Visit.Agent_Ref"
+        ]
+    );
+}
+
+/// P5: a field of only whitespace is empty for the threshold, the repeat rule and the
+/// all-empty rule; values that are not empty are kept untrimmed.
+#[test]
+fn whitespace_fields_are_empty() {
+    let schema = fixture_schema("whitespace");
+    let dir = fixture("whitespace/data");
+    let values = |threshold: usize| -> Vec<(String, Vec<String>)> {
+        sample(&dir, &schema, threshold)
+            .expect("sample")
+            .columns
+            .into_iter()
+            .map(|c| (c.table, c.values))
+            .collect()
+    };
+    let owned = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        values(50),
+        vec![
+            ("W_One".to_owned(), owned(&["AG", "PH"])),
+            ("W_Four".to_owned(), owned(&["a", "b", "c"])),
+            ("W_Five".to_owned(), owned(&[" x "])),
+        ]
+    );
+    // Untrimmed, `W_Four` would have 4 distinct values and fail threshold 4.
+    assert!(values(4)
+        .iter()
+        .any(|(t, v)| t == "W_Four" && *v == owned(&["a", "b", "c"])));
+}
+
+/// A table matched by two `.csv` files is an input error, before any call.
+#[test]
+fn two_csv_files_for_one_table_are_refused() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    std::fs::write(temp.path().join("w_one.csv"), "Row_No,Code\n1,a\n").expect("write");
+    std::fs::write(temp.path().join("W_ONE.csv"), "Row_No,Code\n1,a\n").expect("write");
+    let error = sample(temp.path(), &fixture_schema("whitespace"), 50).expect_err("refused");
+    assert_eq!(error.exit_code(), 2);
+    assert!(
+        error.to_string().contains("both match table `W_One`"),
+        "{error}"
+    );
 }

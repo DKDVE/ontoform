@@ -47,3 +47,18 @@ pub fn code_and_stderr(output: &Output) -> (i32, String) {
         String::from_utf8_lossy(&output.stderr).into_owned(),
     )
 }
+
+/// The parsed DDL of a fixture directory's `schema.ddl`.
+pub fn fixture_schema(dir: &str) -> ontoform::schema::Schema {
+    let text = std::fs::read_to_string(fixture(dir).join("schema.ddl")).expect("read DDL");
+    ontoform::schema::parse_ddl(&text).expect("parse DDL")
+}
+
+/// `Table.Column` of each sampled column.
+pub fn sampled_names(sampling: &ontoform::extract::Sampling) -> Vec<String> {
+    sampling
+        .columns
+        .iter()
+        .map(|c| format!("{}.{}", c.table, c.column))
+        .collect()
+}
