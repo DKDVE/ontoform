@@ -1,0 +1,55 @@
+# expect: 28:7
+format = 1
+name = "shop"
+description = "Fixture: a small shop."
+
+[[concepts]]
+name = "customer"
+table = "Customer"
+key = ["Customer_Id"]
+
+[[concepts.attributes]]
+name = "segment"
+column = "Segment_Code"
+values = { R = "Retail", W = "Wholesale" }
+
+[[concepts]]
+name = "order"
+table = "Orders"
+key = ["Order_Id"]
+
+[[concepts.attributes]]
+name = "status"
+column = "Status_Code"
+
+[[concepts]]
+name = "order_line"
+table = "Order_Line"
+key = []
+
+[[relationships]]
+name = "order_customer"
+from = "order"
+to = "customer"
+cardinality = "many-to-one"
+join = [{ from = "Customer_Id", to = "Customer_Id" }]
+
+[[relationships]]
+name = "line_order"
+from = "order_line"
+to = "order"
+cardinality = "many-to-one"
+join = [{ from = "Order_Id", to = "Order_Id" }]
+
+[[metrics]]
+name = "revenue"
+concept = "order"
+aggregation = "sum"
+measure = "Amount"
+filter = "Status_Code <> 'X'"
+grain = ["status"]
+
+[[rules]]
+name = "amount_not_negative"
+statement = "An order's amount is never negative."
+predicate = "Orders.Amount IS NULL OR Orders.Amount >= 0"
