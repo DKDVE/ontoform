@@ -425,6 +425,22 @@ Plan written 2026-12-23. Paths under `src/extract/`, `src/model_name.rs`, `src/h
 `.gitattributes` and `.claude/scripts/verify.sh` are to `main` at `454d31f`; `dag-agent:` and
 `ACME:` references are as at the top of this spec.
 
+### Plan decisions (person, 2026-12-23)
+
+Taken by the project owner on the first version of this plan.
+
+- **P1 — Earlier nodes are repaired too.** If one of the four earlier nodes (`concepts`,
+  `relationships`, `metrics`, `rules`) returns an answer that is not JSON of its shape, that node
+  is called again, up to 3 times, with a `Repair attempt <n> of 3.` line that names the JSON
+  error, so each retry has its own cache key and is a fresh call rather than a cache hit. Only
+  after the third failed repair does the run fail, exit 1. Reason: otherwise a cached bad answer
+  would make every re-run fail the same way. Tested by
+  `tests/extract.rs::intermediate_answer_is_repaired_then_refused`.
+- **P2 — Choices accepted as proposed.** `openai:gpt-oss-120b` for the recording; `MAX_TOKENS`
+  16,384 and a 300 s timeout per call; `--force` to overwrite an existing output; a repair's
+  problem list counts as the model's own words for AC7's leak check; cut-off replies are not
+  cached (risk noted below; to be fixed upstream by dag-agent's backlog item 12).
+
 ### Answers to the plan-stage questions
 
 1. **dag-agent API (Open question 1).** No `engine::execute` and no pipeline file. ontoform
@@ -485,7 +501,8 @@ ontoform extract --ddl <PATH> --model <openai:EXACT> --cache <PATH>
   unparsable DDL, docs or CSV, alias model, a model string without `openai:`, the leak check,
   an existing output without `--force`, a replay without a cache file, threshold 0); 1 for a
   failure during the run (a draft refused after 3 repairs, a node context over the limit, a
-  replay miss, a provider error, an intermediate node's answer that is not JSON). Every input is
+  replay miss, a provider error, an earlier node's answer that is still not JSON of its shape
+  after 3 repairs, P1). Every input is
   read and checked before the first call.
 - On stderr, after a run: the tables without a primary key (02.15), the attributes whose values
   were dropped (02.22), and one summary line `extract: <N> model calls, <L> live, <S> s`, which
@@ -545,7 +562,7 @@ ontoform extract --ddl <PATH> --model <openai:EXACT> --cache <PATH>
   - `error.rs`: `ExtractError` (thiserror) with `exit_code()`, as `BenchError` has
     (`src/bench/error.rs:159`); variants for input errors (2), `AliasModel` (2), `Leak { path, of }` (2),
     `OutputExists` (2), `NoCache` (2), `ContextTooLarge { node, attempt, bytes, limit }` (1),
-    `NotJson { node, attempt, message }` (1), `Refused { problems: Vec<String> }` (1),
+    `NotJson { node, attempt, message }` (1, after the node's last repair, P1), `Refused { problems: Vec<String> }` (1),
     `Call { node, attempt, source: NodeError }` (1).
   - `leak.rs`: the SHA-256 of the three files of 02.2 as constants, taken from
     `bench/acme/SHA256SUMS:33`, `:35` and `:36`; a unit test reads `SHA256SUMS` and asserts they
@@ -569,7 +586,7 @@ ontoform extract --ddl <PATH> --model <openai:EXACT> --cache <PATH>
   - `answer.rs`: the JSON types, reading an answer, the reviewer-scope check (02.16) and the
     values check (02.22).
   - `toml_out.rs`: the header and the deterministic TOML writer (02.3, 02.7, 02.18).
-  - `pipeline.rs`: the chain, the repair loop, `ReplayOnly` (fails every call, naming node and
+  - `pipeline.rs`: the chain, the repair loops (the reviewer's, 02.4, and each earlier node's, P1), `ReplayOnly` (fails every call, naming node and
     attempt) and `Counting` (wraps the live executor and counts calls that reach it).
 - `src/lib.rs` (changed): `#[cfg(feature = "extract")] pub mod extract;`, `pub mod model_name;`,
   `mod hash;` (cfg'd).
@@ -595,14 +612,28 @@ writes each as a `## <id>` section in `spec.inputs` order, `dag-agent:src/nodes/
 | `relationships` | the same, then `concepts` |
 | `metrics` | the same, then `concepts`, `relationships` |
 | `rules` | the same, then `concepts`, `relationships`, `metrics` |
-| `reviewer` | the same, then `concepts`, `relationships`, `metrics`, `rules`; on a repair also `previous_answer`, `problems`, `repair` |
+| `reviewer` | the same, then `concepts`, `relationships`, `metrics`, `rules` |
+
+On a repair, sections are appended after all of the node's inputs above, always last: an
+earlier node (P1) appends `previous_answer`, `repair`; the reviewer appends `previous_answer`,
+`problems`, `repair`. For an earlier node, `previous_answer` is its own last answer (`Model`) and
+`repair` (`Supplied`) reads `Repair attempt <n> of 3. Your previous answer is not valid:
+<error>.`, where `<error>` is the error of attempt n−1. To keep that error free of the model's
+text (the `repair` section is `Supplied`, so AC7's leak check reads it), an earlier answer is first
+parsed into a plain `serde_json::Value`, whose syntax errors give only a position (for example
+`expected value at line 1 column 1`), and its shape is then checked by ontoform's own messages,
+which name only the keys ontoform expects (the array's name and `name`) and item numbers, never a key the model wrote (for example `item 1 of "metrics" has no string "name"`);
+typed deserialization, whose errors quote values, is not used for earlier answers. Later nodes
+receive only the node's accepted answer. `Scripted` and `ReplayOnly` learn the attempt from the
+`repair` input: none means attempt 0, otherwise the `<n>` it starts with.
 
 ¹ only with `--sample-values` (AC17). `ddl` is the DDL file's text, verbatim, as item 00's schema
 arm sends it. `docs` is `(no documentation was given)` or each file's text under `### Document
 <n>`, numbered from 1 in the order of 02.10; no file name or path appears (AC13).
 `sampled_values` is one line per sampled column, `<Table>.<Column>: <JSON array of the values>`
 (JSON string escaping, so a value with a comma or quote stays unambiguous), or `(no column met
-the sampling rules)`. An earlier node's section is its answer, verbatim.
+the sampling rules)`. An earlier node's section is its accepted answer exactly as the model
+returned it, fences included; the fence is unwrapped only to read it.
 
 Each preamble is a shared part plus the node's task. The shared part says what an ontology entry
 is, that answers are one JSON object and nothing else, that `key` is never needed (02.14), that
@@ -634,10 +665,13 @@ fenced block (```` ```json ```` or ```` ``` ````) is unwrapped first; nothing el
   key). A reply that does not read is a problem for the repair loop, like a `check` error.
 - The four earlier answers are read only for their names, to know what the reviewer was given
   (02.16): each must be a JSON object holding its array, each item an object with a string
-  `name`. Each is read right after its node answers, before the next node's call. One that is not is
-  `NotJson` naming the node, exit 1, with no repair: 02.4 repairs the
-  draft, which only the reviewer writes. Being passed on verbatim, everything else in them reaches
-  the reviewer untouched.
+  `name`. Each is read right after its node answers, before the next node's call. One that is not
+  is repaired (P1): the same node is called again as attempt 1, 2 or 3, with the repair sections
+  described under the node table; the first answer that reads is accepted and passed on, and the failed ones are
+  not. If attempt 3 still does not read, the run fails with `NotJson` naming the node and the last
+  error, exit 1, before any later node's call, and no file is written. Being passed on verbatim,
+  everything else in an accepted answer reaches the later nodes untouched. An earlier node's
+  repairs count separately from the reviewer's (each node has its own 3).
 
 **One reviewer attempt.** Attempt 0 is the reviewer's first call; attempts 1 to 3 are repairs
 (02.4). For each attempt, in order:
@@ -730,8 +764,9 @@ it through the binary with `replay_cli`.
 | `acme_draft_replays_offline` | AC1: the binary, no key, no `--record`, on the ACME DDL with `--sample-values bench/acme/data`, the committed cache and the model of its header, writes a file byte-identical to `expected.toml`; its `# sample-values:` line names exactly `Agreement_Party_Role.Party_Role_Code` and `Policy_Amount.Amount_Type_Code`; the cache file's bytes are unchanged |
 | `acme_draft_passes_check` | AC2: `ontoform check expected.toml --ddl bench/acme/DDL/ACME_small.ddl` exits 0 |
 | `pipeline_has_five_nodes` | AC3: on `mini` with docs and sampling, `calls` has the five node IDs in the order of 02.1, each node's `spec.inputs` as in the table above, and each `message` contains the DDL text, each doc's text, the sampled-values lines and every earlier node's answer verbatim |
-| `no_call_bypasses_cache` | AC4: a full library replay of the committed ACME cache with an inner executor that fails and counts sees 0 calls and gives `expected.toml`; and on `mini`, a run recorded with `Scripted` into a temporary cache (repairs included) replays with a failing inner executor to the same draft |
+| `no_call_bypasses_cache` | AC4: a full library replay of the committed ACME cache with an inner executor that fails and counts sees 0 calls and gives `expected.toml`; and on `mini`, a run recorded with `Scripted` into a temporary cache, including one earlier-node repair (P1) and one reviewer repair, replays with a failing inner executor to the same draft |
 | `invalid_draft_is_repaired_then_refused` | AC5: `Scripted`'s reviewer always answers with an `unknown-table` error; the reviewer is called 4 times (attempt 0 and 3 repairs), each repair's `problems` holds the error, the temporary cache has 8 lines, the error is `Refused` with exit code 1 and the error's text holds the diagnostics, and no output file exists; replayed through the binary with `replay_cli`: exit 1, stderr holds each problem line, no output file; a second case repaired at attempt 2 writes the draft |
+| `intermediate_answer_is_repaired_then_refused` | P1: `Scripted`'s `metrics` answers invalid JSON holding the distinctive string `zq-leak-probe` at attempt 0, a shapeless object `{"metrics": [{"label": "zq-leak-probe"}]}` at attempt 1, then a valid answer at attempt 2. Checks: `metrics` reaches the inner executor 3 times; attempt 1's `repair` is `Repair attempt 1 of 3. Your previous answer is not valid: ` followed by serde_json's syntax message, attempt 2's ends `item 1 of "metrics" has no string "name".`; `zq-leak-probe` is in each repair's `previous_answer` and in no `repair` section; the cache has exactly 7 lines, one per call (no repair was a cache hit); `rules` and `reviewer` receive only the accepted answer; a replay of that cache with a failing inner executor gives the same draft. Second case: `metrics` never answers valid JSON; it is called 4 times, `rules` and `reviewer` never, the error is `NotJson` naming `metrics` with `attempt == 3`, exit code 1, and through `replay_cli` the process exits 1 with the error on stderr and no output file |
 | `json_to_toml_is_deterministic` | AC6: one answer converted 100 times, and a copy with every object's keys reversed, give identical bytes |
 | `leak_check` | AC7: the binary refuses `--docs` set to each of `insurance.ttl`, the R2RML file and `acme-benchmark.ttl` with exit 2 and creates no cache file; and the `Supplied` sections and preambles of every call in a replay of the committed ACME cache contain none of the forbidden strings of AC7, read from `bench/acme/` by a test helper that collects every `QandA:prompt` and `QandA:queryText` literal (both `"..."` and `"""..."""`; this covers the SQL and the SPARQL gold queries), every `rdfs:comment` and `rdfs:label` literal of `insurance.ttl` (labels dropped when they occur, ASCII case ignored, in the DDL, the docs or the sampled values), and every `rr:template` and `rr:tableName` value; Turtle string escapes (`\n`, `\"`, `\\`) are undone before matching; ontoform's fixed problem wordings are checked as well |
 | `header_names_version_model_cache` | AC8: with and without sampling, the header is exactly the lines above, with `CARGO_PKG_VERSION`, the model and the SHA-256 of the cache file; two runs from different working directories with `TZ` and `HOME` changed give the same header; no line contains a path or a date |
@@ -786,11 +821,18 @@ together with the clean default-features build time before and after (two runs e
 
 ### Risks of this plan
 
-- **Cut-off replies are not cached.** `CachedExecutor` caches no error
+- **Cut-off replies are not cached** (accepted, P2). `CachedExecutor` caches no error
   (`dag-agent:src/replay/mod.rs:639`-`:640`), and a reply cut off at `max_tokens` is one. Unlike
   item 00, which records a cut-off as a marker (`src/bench/run.rs:87`), `extract` cannot score a
   cut-off draft, so a cut-off fails the recording live (exit 1) and the person re-records; a
-  committed cache never holds one, so a replay never meets one.
+  committed cache never holds one, so a replay never meets one. The fix is upstream, dag-agent's
+  backlog item 12; until then this stays as is.
+- **A failed recording fails again from its cache.** If a recording ends in `NotJson` or
+  `Refused`, its cache holds every failed answer, so re-running on it fails the same way; the
+  person deletes the cache before recording again (step 9 says so).
+- **More calls per run.** With P1, a run makes at most 4 calls per earlier node and 4 reviewer
+  calls, 20 in all; each repair input is checked against the context limit like any other
+  (AC11).
 - **Repairs on ACME may pass the context limit.** A repair adds the previous answer and the
   problems to the reviewer's input; if ACME's grows past 64 KiB, step 9 ends with
   `ContextTooLarge` and that is reported as it is, for the person to decide (02.13 lets them
@@ -821,8 +863,9 @@ Each step: failing test first, then code, `cargo check`, one Conventional Commit
    `oversized_context_fails`, `machine_independent`, `header_names_version_model_cache`,
    `prompt_asks_for_business_names`, `no_data_without_sample_values`, the rest of
    `sample_values_under_threshold`. `feat(extract): five-node pipeline through the response cache`
-7. The repair loop, the reviewer-scope and values checks, no-key tables;
-   `invalid_draft_is_repaired_then_refused`, `reviewer_cannot_add`,
+7. The repair loops (the reviewer's, and the earlier nodes' of P1), the reviewer-scope and
+   values checks, no-key tables; `invalid_draft_is_repaired_then_refused`,
+   `intermediate_answer_is_repaired_then_refused`, `reviewer_cannot_add`,
    `unsampled_values_are_repaired_or_dropped`, `table_without_primary_key`,
    `draft_writes_ddl_keys`. `feat(extract): repair loop`
 8. Record the sizes and build times after; `/verify`. `docs(specs): record item 02 binary sizes`
@@ -861,29 +904,33 @@ Filled in by the person after step 9; read by `spec_record_matches_cache`.
 - sample-values: bench/acme/data, threshold 50
 <!-- recording:end -->
 
-### User-visible choices for the person
+### User-visible choices
 
-These go beyond the spec's decisions:
+Accepted by the person (P2, 2026-12-23):
 
 - the model of the committed recording is `openai:gpt-oss-120b`, the model of item 00's baseline
   (`bench/cache/schema/run.toml:1`), so that item 03 uses one model across arms (02.6);
 - `MAX_TOKENS` 16,384 per call and a 300 s timeout per call (item 00 uses 2,048 and 60 s,
   `src/bench/prompt.rs:16`, `:18`; a whole ontology as JSON is far longer than one SQL query). A
   reply cut off at `max_tokens` is a provider error, exit 1, and is not cached;
-- `--model` and `--cache` are always required; `--output` defaults to `ontology.toml` and an
-  existing file needs `--force`;
-- an intermediate node's answer that is not JSON of its shape fails the run (exit 1) without a
-  repair, since 02.4 repairs the draft and only the reviewer writes it;
+- an existing output file needs `--force`;
+- the `problems` section of a repair counts as the model's words for AC7's leak check, since it
+  quotes the names the model chose; its fixed wordings are checked like any template.
+
+Replaced by P1: an earlier node's answer that is not JSON of its shape is repaired up to 3 times
+before the run fails.
+
+Not yet decided by the person (they do not change an acceptance criterion):
+
+- `--model` and `--cache` are always required; `--output` defaults to `ontology.toml`;
 - a reviewer answer that is not valid JSON of its shape is a problem for the repair loop, like a
   `check` error; a `key` in it is ignored rather than refused (02.14);
 - a reply wrapped in one fenced code block is unwrapped;
 - docs appear in the prompt as numbered documents without their file names (AC13);
 - the reviewer may add attributes: 02.16 names concepts, relationships, metrics and rules only;
 - exit 1, not 2, for a node context over the limit, since it can happen after calls were made;
-- whitespace-only fields count as values (answer 7);
-- the `problems` section of a repair counts as the model's words for AC7's leak check, since it
-  quotes the names the model chose; its fixed wordings are checked like any template.
+- whitespace-only fields count as values (answer 7).
 
 ### Questions for the person
 
-None beyond the choices above.
+Only the undecided choices above.
