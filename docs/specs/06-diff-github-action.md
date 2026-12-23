@@ -129,9 +129,8 @@ to 7):
   the attributes of its own concept (or of the concept that concept was renamed from).
   `renamed_from` cannot cross kinds or concepts: a `renamed_from` that names only an entry of
   another kind is a name the old file does not have (exit 2 under 06.12 if the current name is
-  absent too), and an attribute moved to another concept is one removal and one addition.
-  Resolves Open question 6. What a `renamed_from` on a moved attribute does (exit 2, or ignored
-  with a note) is Open question 9.
+  absent too), and an attribute moved to another concept is one removal and one addition (without
+  `renamed_from`; with one, 06.24). Resolves Open question 6. A `renamed_from` on a moved attribute is settled by 06.24.
 - **06.22 — References that follow a rename.** A reference is a relationship's `from` or `to`,
   a metric's `concept`, or an entry of a metric's `grain`. When an entry is renamed in this diff
   (06.2), a reference whose old value is the entry's old name and whose new value is its new
@@ -142,6 +141,15 @@ to 7):
   metric's `grain` are sets: reordering them is not a change. A concept's `key` keeps its order,
   because item 05 builds R2RML subject IRIs from the key columns in order (item 05, Decision
   05.7), so reordering `key` is "concept changed". Resolves Open question 8.
+
+Further decision for this item (2026-12-23, ninth round):
+
+- **06.24 — `renamed_from` across concepts.** A `renamed_from` on an attribute is resolved only
+  against the old attributes of its own concept (or of the concept that concept was renamed
+  from, 06.21). If neither the `renamed_from` name nor the attribute's current name is there,
+  `diff` exits 2 under 06.12, even when another concept of the old file has an attribute with
+  that name. So `renamed_from` follows one rule for every kind, and a mistaken one is caught
+  rather than ignored. Resolves Open question 9 (option a).
 
 ## Effect on the three goals
 
@@ -205,7 +213,8 @@ to 7):
 - [ ] AC4 — `diff` exits 0 when there are no changes and 1 when there are; it exits 2 if either
   input is missing or fails to parse, or if an entry's `renamed_from` names nothing in the old
   file and the old file has no entry under its current name either, with an error message naming
-  that entry (06.12); a stale `renamed_from` never makes it exit 2.
+  that entry (06.12). Names are looked up within the entry's kind and, for an attribute, within
+  its concept (06.21, 06.24). A stale `renamed_from` never makes it exit 2.
   (checked by: `tests/diff.rs::exit_codes`)
 - [ ] AC5 — `diff` writes text by default, and Markdown and JSON with `--format markdown` and
   `--format json`; each is byte-identical across 100 runs on the same inputs and uses LF line
@@ -249,7 +258,10 @@ to 7):
   `renamed_from` naming only a concept, and whose current name is not a metric in the old file,
   exits 2 with a message naming the metric. An attribute moved from one concept to another,
   keeping its name and with no `renamed_from`, gives exactly one "attribute removed" on the old
-  concept and one "attribute added" on the new.
+  concept and one "attribute added" on the new. An attribute `status` of concept `claim` that
+  becomes attribute `state` of concept `policy` with `renamed_from = "status"`, where the old
+  `policy` has neither `status` nor `state`, makes `diff` exit 2 with a message naming `state`
+  (06.24).
   (checked by: `tests/diff.rs::matching_is_per_kind`)
 - [ ] AC10 — References follow renames (06.22). Renaming a concept that one relationship's
   `from`, another's `to` and a metric's `concept` name, all updated to the new name, gives
@@ -335,7 +347,8 @@ to 7):
    or a metric's `grain`. Proposal: `join` and `grain` are sets (reordering is not a change);
    `key` keeps its order, because item 05 builds R2RML subject IRIs from the key columns in
    order (item 05, Decision 05.7), so reordering it is "concept changed".
-9. What a `renamed_from` on a moved attribute does (raised 2026-12-23 by the spec review; not
+9. Resolved 2026-12-23 by 06.24 (option a, the proposal). What a `renamed_from` on a moved
+   attribute does (raised 2026-12-23 by the spec review; not
    plan stage, as it decides an exit code, AC4 and AC9). Example: attribute `status` of concept
    `claim` in the old file becomes attribute `state` of concept `policy` in the new one, with
    `renamed_from = "status"`. Under 06.21 the field is resolved only against `policy`'s old
