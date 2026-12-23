@@ -1,6 +1,6 @@
 # 02 — `extract` via dag-agent
 
-**Status:** Approved
+**Status:** Plan in review
 **Backlog item:** 02 · **Depends on:** 01
 
 Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
@@ -420,4 +420,470 @@ error.
 
 ## How
 
-_Left empty until Status is `Approved`._
+Plan written 2026-12-23. Paths under `src/extract/`, `src/model_name.rs`, `src/hash.rs`,
+`tests/extract.rs` and `tests/fixtures/extract/` are new. Line references to `src/`, `Cargo.toml`,
+`.gitattributes` and `.claude/scripts/verify.sh` are to `main` at `454d31f`; `dag-agent:` and
+`ACME:` references are as at the top of this spec.
+
+### Answers to the plan-stage questions
+
+1. **dag-agent API (Open question 1).** No `engine::execute` and no pipeline file. ontoform
+   builds each node's `NodeSpec` itself and calls one `CachedExecutor` per run directly, as
+   item 00 does for every reply (`src/bench/run.rs:483`-`:495`). The chain of 02.12 is static, but
+   the repair loop is not, and calling the executor directly gives the context check of X3 a
+   place to run before each call (AC11). One `ResponseCache` on the `--cache` file serves every
+   call of the run, so all five nodes and every repair share one file, as AC1 and 02.7 need.
+2. **JSON shape (Open question 2).** Answered under Design, "What the model returns".
+3. **`missing-key` in repairs (Open question 3).** Not sent. A `missing-key` on a concept whose
+   table is in the DDL and has no primary key is left out of the problems a repair lists, since
+   no answer can fix it (02.15) and listing it would invite the model to invent a key that
+   `extract` would ignore anyway (02.14). Any other `missing-key` (none is expected, as `extract`
+   writes every key itself) is sent like any other error.
+4. **Header syntax (Open question 9).** Answered under Design, "The header". Columns are listed,
+   and given in the prompt, in DDL order: tables in file order, then columns in declaration
+   order.
+5. **Note when values are dropped with sampling off (Open question 10).** Yes: one line on stderr
+   per attribute, `note: dropped values of <concept>.<attribute>: --sample-values was not
+   given`. The draft does not change.
+6. **Threshold option and tables without a CSV (Open question 11).** `--sample-threshold <N>`,
+   default 50, at least 1 (0 is a usage error, exit 2). A DDL table with no matching CSV in
+   `<DIR>` is skipped and named on stderr (`note: no CSV for table <Table> in <DIR>`); the run
+   goes on. Two `.csv` files whose stems both match one table (for example `claim.csv` and
+   `Claim.csv`) are an input error, exit 2, before any call: which one to read would otherwise
+   depend on the file system.
+7. **Whitespace-only fields (Open question 12).** Non-empty: a field made only of spaces is a
+   value, as in item 00's loader (`src/bench/db.rs:417` tests `field.is_empty()`) and in item 01,
+   where only `""` is empty until this question is answered (item 01, How, answer 1). Item 01's
+   check and this sampling therefore agree: a sampled value is never an empty key.
+
+### Design
+
+**Command line.**
+
+```text
+ontoform extract --ddl <PATH> --model <openai:EXACT> --cache <PATH>
+                 [--docs <PATH>]... [--sample-values <DIR>] [--sample-threshold <N>]
+                 [--output <PATH>] [--force] [--record] [--allow-alias]
+                 [--context-limit <BYTES>]
+```
+
+- `--model` is always required: the model is part of every cache key (`dag-agent:src/replay/mod.rs:236`),
+  so a replay needs it too, and the header records it (02.7).
+- `--cache` is required. Without `--record` the run is a replay: the inner executor fails every
+  call, as item 00's `ReplayOnly` does (`src/bench/run.rs:59`), so nothing reaches a provider;
+  a missing cache file is an input error (exit 2) before any call. With `--record`, a cache miss
+  calls dag-agent's `RigNodeExecutor` (as `eval` does, `src/main.rs:203`) and the response is
+  stored.
+- `--output` defaults to `ontology.toml` (item 06, 06.18). An existing file is refused with exit
+  2 before any call unless `--force` is given, so a hand-edited ontology is never overwritten by
+  accident (02.5 still holds: with `--force` the draft is fresh, not merged). The draft is written
+  through a temporary file in the same directory and a rename, so a failed run leaves no file
+  and no partial file (AC5).
+- `--context-limit` defaults to 65,536 (02.13).
+- Exit codes: 0 when a draft is written (also with the `# TODO` concepts of 02.15 and the values
+  dropped under 02.22); 2 for a usage or input error found before any call (unreadable or
+  unparsable DDL, docs or CSV, alias model, a model string without `openai:`, the leak check,
+  an existing output without `--force`, a replay without a cache file, threshold 0); 1 for a
+  failure during the run (a draft refused after 3 repairs, a node context over the limit, a
+  replay miss, a provider error, an intermediate node's answer that is not JSON). Every input is
+  read and checked before the first call.
+- On stderr, after a run: the tables without a primary key (02.15), the attributes whose values
+  were dropped (02.22), and one summary line `extract: <N> model calls, <L> live, <S> s`, which
+  is how the person gets the call count and wall-clock time for the record of AC12. Nothing on
+  stderr goes into the draft.
+
+**Modules and public API** (all items have `///` docs; errors per CLAUDE.md):
+
+- `src/model_name.rs` (new, always built): `pub fn is_alias(name: &str) -> bool` for the part
+  after `openai:`: `auto`, `latest`, or ending in `-latest` (02.11). `bench::check_model`
+  (`src/bench/prompt.rs:105`, its test at `:114`) calls it instead of its own test, so `extract` and item 00 share one
+  deny-list; item 00's behaviour and messages do not change.
+- `src/hash.rs` (new, built with `eval` or `extract`): `pub(crate) fn sha256_hex(&[u8]) ->
+  String`, moved from `src/bench/data.rs:71`; `src/bench/data.rs` and `src/bench/run.rs:16` (which
+  imports it from `super::data`) then use it.
+- `TEMPERATURE` moves from `src/bench/run.rs:32` to
+  `src/model_name.rs` (always built), and `bench` re-exports it, so item 00 and `extract` record
+  one text that cannot drift.
+- `src/schema/ddl.rs` (changed, additive): `Column` gains `pub type_name: String` (the type as
+  sqlparser prints it, for example `VARCHAR(20)`) and `pub fn is_text(&self) -> bool` (the type
+  name up to `(`, trimmed, is `CHAR`, `VARCHAR` or `TEXT`, ASCII case ignored; 02.20); `Table`
+  gains `pub primary_key: Vec<String>`, the key columns in the DDL's order, from a `PRIMARY KEY
+  (...)` table constraint (`ACME:ACME_Insurance/DDL/ACME_small.ddl:17`) or a column's own
+  `PRIMARY KEY` option, empty when there is none. sqlparser 0.64 gives the constraint as
+  `TableConstraint::PrimaryKey` with `columns: Vec<IndexColumn>` (`sqlparser-0.64.0:src/ast/table_constraints.rs:463`),
+  so `ASC` is dropped. The only struct literals are in `src/schema/ddl.rs` itself (`:100`, `:204`).
+  Foreign keys are not needed: 02.20 samples a foreign-key column like any other text column.
+- `src/extract/` (new, `#[cfg(feature = "extract")]`):
+  - `mod.rs`: `pub struct ExtractConfig { ddl: PathBuf, docs: Vec<PathBuf>, sample_values:
+    Option<PathBuf>, sample_threshold: usize, model: String, allow_alias: bool, cache: PathBuf,
+    context_limit: usize, output: PathBuf, force: bool }` (fields `pub`); constants `NODE_IDS:
+    [&str; 5] = ["concepts", "relationships", "metrics", "rules", "reviewer"]`, `MAX_REPAIRS = 3`,
+    `MAX_TOKENS = 16_384`, `TIMEOUT_MS = 300_000`, `DEFAULT_CONTEXT_LIMIT = 65_536`,
+    `DEFAULT_SAMPLE_THRESHOLD = 50`.
+    `pub fn prepare(config: &ExtractConfig) -> Result<Prepared, ExtractError>` reads and checks
+    every input (no call); `pub struct Prepared { pub schema: Schema, pub ddl_text: String, pub
+    docs: Vec<String>, pub sampling: Option<Sampling>, pub config: ExtractConfig }` (`sampling` is
+    `None` exactly when `--sample-values` is absent, and then no file but the DDL and the docs was
+    opened); `pub async fn extract(prepared: &Prepared, inner: Box<dyn
+    NodeExecutor>) -> Result<Extraction, ExtractError>` runs the pipeline; `pub async fn
+    extract_to_file(config: &ExtractConfig, inner: Box<dyn NodeExecutor>) -> Result<Extraction,
+    ExtractError>` does both and writes the draft only on success, through `<output>.tmp` in the
+    output's directory and `std::fs::rename` (no `tempfile` in the `extract` feature); a stale
+    `<output>.tmp` is overwritten. The CLI calls `extract_to_file`; tests call it with a mock inner
+    executor, so "writes no file" (AC5) is tested on the same code path the CLI runs.
+    `Extraction { pub draft: String, pub calls: Vec<CallRecord>, pub live_calls: usize, pub
+    tables_without_key: Vec<String>, pub dropped_values: Vec<String> }`.
+    `CallRecord { pub node: String, pub attempt: u32, pub preamble: String, pub message: String,
+    pub sections: Vec<Section> }` is the exact text sent: `message` is dag-agent's own
+    `user_message` (`dag-agent:src/nodes/llm.rs:349`), so it is the text the cache key hashes.
+    `Section { pub id: String, pub text: String, pub origin: Origin }` with `Origin::Supplied`
+    (templates, DDL, docs, sampled values) or `Origin::Model` (an earlier node's answer, a
+    previous answer, and the problem list, which quotes the model's names). The `repair` section is `Supplied`. The `problems` section is `Model`: each line is
+    ontoform's fixed wording around names the model chose, and AC7 exempts the model's own words;
+    the fixed wordings are checked separately (see `leak_check`). Tests read prompts
+    from `calls`: the cache file stores only hashes of them (`dag-agent:src/replay/mod.rs:84`).
+  - `error.rs`: `ExtractError` (thiserror) with `exit_code()`, as `BenchError` has
+    (`src/bench/error.rs:159`); variants for input errors (2), `AliasModel` (2), `Leak { path, of }` (2),
+    `OutputExists` (2), `NoCache` (2), `ContextTooLarge { node, attempt, bytes, limit }` (1),
+    `NotJson { node, attempt, message }` (1), `Refused { problems: Vec<String> }` (1),
+    `Call { node, attempt, source: NodeError }` (1).
+  - `leak.rs`: the SHA-256 of the three files of 02.2 as constants, taken from
+    `bench/acme/SHA256SUMS:33`, `:35` and `:36`; a unit test reads `SHA256SUMS` and asserts they
+    match, so a re-vendored file cannot slip past. A `--docs` file whose hash equals one is
+    refused (AC7). `extract` reads nothing under `bench/` at run time.
+  - `inputs.rs`: reads the DDL (`schema::parse_ddl`), the docs (UTF-8, sorted by the bytes of
+    the path as given, 02.10, each hashed for the leak check), and renders the input sections.
+  - `sample.rs` (re-exported from `extract` as `sample`, `Sampling`, `SampledColumn`, since
+    `tests/extract.rs` calls it): `pub fn sample(dir, schema, threshold) -> Result<Sampling, ExtractError>`,
+    `Sampling { columns: Vec<SampledColumn>, opened: Vec<PathBuf>, missing_tables: Vec<String> }`,
+    `SampledColumn { table, column, values: Vec<String> }` (table and column spelled as in the
+    DDL, values distinct, non-empty, in bytewise order). It lists `<DIR>` with `read_dir`, keeps
+    names with the exact extension `csv` whose stem matches a DDL table ignoring ASCII case (as
+    `src/bench/db.rs:74`, `:89`), and opens only those, with the `csv` crate; headers map to DDL
+    columns as in item 00 (`src/bench/db.rs:391`-`:394`, trimmed, ASCII case ignored, unknown
+    header is an input error). A column is sampled when it `is_text()`, is not on its own the
+    whole primary key, has at least one non-empty field, and its distinct non-empty values are
+    fewer than the threshold and fewer than its non-empty rows (02.20). `opened` lets AC18 assert
+    which files were opened, without file permissions.
+  - `prompt.rs`: the five preambles, the node specs and the context check (below).
+  - `answer.rs`: the JSON types, reading an answer, the reviewer-scope check (02.16) and the
+    values check (02.22).
+  - `toml_out.rs`: the header and the deterministic TOML writer (02.3, 02.7, 02.18).
+  - `pipeline.rs`: the chain, the repair loop, `ReplayOnly` (fails every call, naming node and
+    attempt) and `Counting` (wraps the live executor and counts calls that reach it).
+- `src/lib.rs` (changed): `#[cfg(feature = "extract")] pub mod extract;`, `pub mod model_name;`,
+  `mod hash;` (cfg'd).
+- `src/main.rs` (changed): subcommand `extract`; without the feature it refuses as `eval` does
+  (`src/main.rs:115`-`:134`); `exit_code` maps `ExtractError` like `BenchError` (`src/main.rs:52`-`:55`).
+- `Cargo.toml` (changed): `serde_json = { version = "1.0", optional = true }` (already in
+  `Cargo.lock` through dag-agent; stays a dev-dependency too); feature
+  `extract = ["dep:dag-agent", "dep:tokio", "dep:csv", "dep:sha2", "dep:async-trait",
+  "dep:serde_json"]`; `default = ["extract"]` (02.9); `[[test]] name = "extract"
+  required-features = ["extract"]`. `eval` is unchanged.
+- `.gitattributes` (changed): `tests/fixtures/extract/** -text`, as `bench/acme/**` has
+  (`.gitattributes:1`), so a checkout never rewrites the committed cache or draft and the cache's
+  SHA-256 in the header stays true.
+
+**The nodes (02.1, 02.12, 02.17).** Every node has the model of `--model`, `MAX_TOKENS`,
+`TIMEOUT_MS`, no tools and no providers, and a `RunContext` without a document, so dag-agent's
+document cut never applies (X3; as `src/bench/prompt.rs:79`). Input IDs, in this order (dag-agent
+writes each as a `## <id>` section in `spec.inputs` order, `dag-agent:src/nodes/llm.rs:383`):
+
+| Node | Inputs |
+|---|---|
+| `concepts` | `ddl`, `docs`, `sampled_values`¹ |
+| `relationships` | the same, then `concepts` |
+| `metrics` | the same, then `concepts`, `relationships` |
+| `rules` | the same, then `concepts`, `relationships`, `metrics` |
+| `reviewer` | the same, then `concepts`, `relationships`, `metrics`, `rules`; on a repair also `previous_answer`, `problems`, `repair` |
+
+¹ only with `--sample-values` (AC17). `ddl` is the DDL file's text, verbatim, as item 00's schema
+arm sends it. `docs` is `(no documentation was given)` or each file's text under `### Document
+<n>`, numbered from 1 in the order of 02.10; no file name or path appears (AC13).
+`sampled_values` is one line per sampled column, `<Table>.<Column>: <JSON array of the values>`
+(JSON string escaping, so a value with a comma or quote stays unambiguous), or `(no column met
+the sampling rules)`. An earlier node's section is its answer, verbatim.
+
+Each preamble is a shared part plus the node's task. The shared part says what an ontology entry
+is, that answers are one JSON object and nothing else, that `key` is never needed (02.14), that
+values may only use sampled codes (02.22), and asks for business-meaningful attribute names
+(02.19) with an invented example: a column `Ord_Ship_Dt` of a table `Sales_Order` becomes
+`ship_date`, not `ord_ship_dt` (AC19; no ACME name). The reviewer's task says it may correct or
+remove entries but never add a concept, relationship, metric or rule (02.16), and how to read a
+`problems` section.
+
+**Context limit (X3, 02.13).** Before each call, as `src/bench/prompt.rs:89` does: `preamble.len()
++ user_message(spec, inputs, ctx).len()`; over the limit is `ContextTooLarge` naming the node and
+attempt, and no call is made for it or anything after it (AC11). Repairs are checked too.
+
+**What the model returns (Open question 2).** One JSON object. A reply wrapped in a single
+fenced block (```` ```json ```` or ```` ``` ````) is unwrapped first; nothing else is cleaned.
+
+- `concepts`: `{"concepts": [Concept]}`; `relationships`: `{"relationships": [Relationship]}`;
+  `metrics`: `{"metrics": [Metric]}`; `rules`: `{"rules": [Rule]}`.
+- `reviewer`: `{"name": str, "description": str?, "concepts": [...], "relationships": [...],
+  "metrics": [...], "rules": [...]}`.
+- `Concept {name, table?, description?, attributes: [Attribute]?}`, `Attribute {name, column,
+  description?, values: {code: meaning}?}`, `Relationship {name, from, to, cardinality, join:
+  [{from, to}]?, description?}`, `Metric {name, concept, aggregation, measure, filter?, grain:
+  [str]?, description?}`, `Rule {name, statement, predicate?, description?}`. These are item 01's
+  fields (item 01, How, "The file format") without `key` and `renamed_from`: `key` comes from the
+  DDL (02.14), and a fresh draft renames nothing (02.5).
+- The reviewer's answer is read strictly (`serde_json` into these structs,
+  `deny_unknown_fields`, except that a `key` field is accepted and ignored, since 02.14 decides the
+  key). A reply that does not read is a problem for the repair loop, like a `check` error.
+- The four earlier answers are read only for their names, to know what the reviewer was given
+  (02.16): each must be a JSON object holding its array, each item an object with a string
+  `name`. Each is read right after its node answers, before the next node's call. One that is not is
+  `NotJson` naming the node, exit 1, with no repair: 02.4 repairs the
+  draft, which only the reviewer writes. Being passed on verbatim, everything else in them reaches
+  the reviewer untouched.
+
+**One reviewer attempt.** Attempt 0 is the reviewer's first call; attempts 1 to 3 are repairs
+(02.4). For each attempt, in order:
+
+1. read the answer (above);
+2. 02.16: every concept, relationship, metric and rule name must occur, compared exactly (names are
+   case-sensitive in item 01's format), among the names of that kind in the four earlier answers; each that does not is a problem (`reviewer added concept
+   `<name>`, which no earlier node proposed`);
+3. values: with sampling off, every `values` is removed and noted (answer 5), never a problem;
+   with sampling on, for an attribute whose concept's table and column match a sampled column
+   (ASCII case ignored), each key not among its sampled values is a problem naming the attribute
+   and the key; an attribute whose column was not sampled has every key counted as not sampled
+   (AC20);
+4. convert to TOML (below) and run `check::check` with the DDL; every error is a problem, written
+   `error[<code>]: <message>` without a position (the model never sees the TOML, so line numbers
+   would mean nothing), except a `missing-key` at a concept whose table is in the DDL and has no
+   primary key (answer 3; matched by the diagnostic's position, which is the concept entry's).
+   Warnings are not problems.
+
+No problems: the draft is accepted. Problems and an attempt left: the next attempt sends the
+reviewer's inputs plus `previous_answer` (the answer just read, verbatim), `problems` (one per
+line, in the order found, which is the order above and `check`'s sorted order) and `repair`
+(`Repair attempt <n> of 3.`). The `repair` line keeps each attempt's cache key distinct: without
+it, a model that repeated an answer would get the same input twice, and the cache would answer
+attempt 2 with attempt 1's reply, so the loop could never get a new answer. Problems after attempt
+3: if every remaining problem is an unsampled value (step 3), those `values` entries are removed,
+the attributes are listed on stderr, `check` runs once more, and the draft is accepted (02.22);
+otherwise `Refused` with the last attempt's problems, printed one per line on stderr, exit 1, no
+file (AC5).
+
+**JSON to TOML (02.3, AC6).** A hand-written writer, not `toml::to_string`, because the draft
+needs comments (the header, 02.7; `# TODO: choose a key`, 02.15), which serde cannot emit.
+Order: header, a blank line, `format = 1`, `name`, `description`; then each `[[concepts]]`
+(fields `name`, `table`, `key`, `description`, then each `[[concepts.attributes]]` with `name`,
+`column`, `description`, `values`), `[[relationships]]`, `[[metrics]]`, `[[rules]]`, each in the
+reviewer's order with fields in the order of item 01's format, absent optional fields omitted.
+Strings are quoted by `toml::Value::String(s).to_string()`, so escaping is the `toml` crate's;
+`values` is a `BTreeMap` written as an inline table in key order, keys bare when they match
+`[A-Za-z0-9_-]+` and quoted otherwise; `join` is an array of inline tables. Since the JSON is
+read into structs and `values` into a `BTreeMap`, the order of the JSON's object keys cannot
+reach the output (AC6). `key` is the table's DDL primary key, spelled as in the DDL (02.14); for
+a table without one, no `key` and `# TODO: choose a key` on the line directly above
+`[[concepts]]` (02.15). A concept whose `table` is not in the DDL also gets no `key`; `check`'s
+`unknown-table` then goes to the repair loop.
+
+**The header (02.7, 02.18, Open question 9).** Exactly these lines, then a blank line:
+
+```text
+# Draft ontology generated by `ontoform extract`. Review it before merging.
+# ontoform-version: 0.0.0
+# model: openai:gpt-oss-120b
+# cache-sha256: <64 lowercase hex digits>
+# sample-values: no
+```
+
+With sampling, the last line is `# sample-values: yes; threshold <N>; columns <T.C>, <T.C>` (DDL
+order, `, `-separated), or `...; columns (none)` when no column qualified. Item 03 parses the
+line starting `# sample-values: ` (03.11). The cache hash is of the cache file's bytes after the
+run's last call; on a replay the file is unchanged, so the hash is too. Nothing in the header
+depends on a path, the clock, the machine or the user (AC8).
+
+**Determinism and machine independence.** Prompts contain file contents only, never a path
+(AC13). Docs are ordered by path bytes (02.10), sampled columns by DDL order, values bytewise.
+Nothing iterates a `HashMap` for output; dag-agent's input map is read in `spec.inputs` order
+(`dag-agent:src/nodes/llm.rs:381`-`:382`). The run reads no clock except for the stderr
+summary's elapsed time, which never reaches the draft or a prompt.
+
+### Test plan
+
+`tests/extract.rs` (required feature `extract`) runs the binary for CLI behaviour and calls
+`ontoform::extract` with a mock inner executor for the rest. Tests unset `DAG_AGENT_API_KEY`,
+`FREELLMAPI_API_KEY` and `OPENAI_API_KEY` for the binary (`dag-agent:src/nodes/provider.rs:13`,
+`:17`) and use no network. Fixtures: `tests/fixtures/extract/acme/cache.jsonl` and
+`expected.toml` (the committed ACME recording; recorded by a person, step 9);
+`tests/fixtures/extract/mini/` with a DDL in lower-case types holding a composite-key table, a
+table without a primary key, and the columns AC18 lists, its `data/` directory (CSVs with stems in
+another case, one stray CSV, a `.r2rml` file and a `.CSV` file, each with distinctive strings),
+and two docs. `tests/common/mod.rs` needs `eval` (it uses `ontoform::bench`, `tests/common/mod.rs:143`, and
+`tempfile`), so the new helper is `tests/common_extract/mod.rs`, used by `tests/extract.rs` only:
+`Scripted`, a `NodeExecutor` that answers by node and attempt from a table and records every
+call it sees, and `replay_cli`, which runs the binary in replay mode on a cache `Scripted`
+recorded, with the same `--model`, DDL, docs and sampling options the recording used (or the
+keys would not match), and returns exit code, stderr and whether the output exists. `tempfile = "3.27"` is
+added to `[dev-dependencies]` (already in `Cargo.lock`; it stays an optional `eval` dependency).
+CLI-level checks of a mock scenario record it with `Scripted` into a temporary cache, then replay
+it through the binary with `replay_cli`.
+
+| Test | Checks |
+|---|---|
+| `acme_draft_replays_offline` | AC1: the binary, no key, no `--record`, on the ACME DDL with `--sample-values bench/acme/data`, the committed cache and the model of its header, writes a file byte-identical to `expected.toml`; its `# sample-values:` line names exactly `Agreement_Party_Role.Party_Role_Code` and `Policy_Amount.Amount_Type_Code`; the cache file's bytes are unchanged |
+| `acme_draft_passes_check` | AC2: `ontoform check expected.toml --ddl bench/acme/DDL/ACME_small.ddl` exits 0 |
+| `pipeline_has_five_nodes` | AC3: on `mini` with docs and sampling, `calls` has the five node IDs in the order of 02.1, each node's `spec.inputs` as in the table above, and each `message` contains the DDL text, each doc's text, the sampled-values lines and every earlier node's answer verbatim |
+| `no_call_bypasses_cache` | AC4: a full library replay of the committed ACME cache with an inner executor that fails and counts sees 0 calls and gives `expected.toml`; and on `mini`, a run recorded with `Scripted` into a temporary cache (repairs included) replays with a failing inner executor to the same draft |
+| `invalid_draft_is_repaired_then_refused` | AC5: `Scripted`'s reviewer always answers with an `unknown-table` error; the reviewer is called 4 times (attempt 0 and 3 repairs), each repair's `problems` holds the error, the temporary cache has 8 lines, the error is `Refused` with exit code 1 and the error's text holds the diagnostics, and no output file exists; replayed through the binary with `replay_cli`: exit 1, stderr holds each problem line, no output file; a second case repaired at attempt 2 writes the draft |
+| `json_to_toml_is_deterministic` | AC6: one answer converted 100 times, and a copy with every object's keys reversed, give identical bytes |
+| `leak_check` | AC7: the binary refuses `--docs` set to each of `insurance.ttl`, the R2RML file and `acme-benchmark.ttl` with exit 2 and creates no cache file; and the `Supplied` sections and preambles of every call in a replay of the committed ACME cache contain none of the forbidden strings of AC7, read from `bench/acme/` by a test helper that collects every `QandA:prompt` and `QandA:queryText` literal (both `"..."` and `"""..."""`; this covers the SQL and the SPARQL gold queries), every `rdfs:comment` and `rdfs:label` literal of `insurance.ttl` (labels dropped when they occur, ASCII case ignored, in the DDL, the docs or the sampled values), and every `rr:template` and `rr:tableName` value; Turtle string escapes (`\n`, `\"`, `\\`) are undone before matching; ontoform's fixed problem wordings are checked as well |
+| `header_names_version_model_cache` | AC8: with and without sampling, the header is exactly the lines above, with `CARGO_PKG_VERSION`, the model and the SHA-256 of the cache file; two runs from different working directories with `TZ` and `HOME` changed give the same header; no line contains a path or a date |
+| `refuses_alias_model` | AC9: the binary refuses `openai:auto`, `openai:latest` and `openai:gpt-x-latest` with exit 2 and no cache file created; `--allow-alias` lets `openai:auto` past the check (it then stops at the missing cache, exit 2, with a different message); `openai:gpt-oss-120b` passes the check |
+| `extract_in_default_build` | AC10: `Cargo.toml`'s `features.default` contains `extract`; the binary's `extract --help` exits 0. The sizes are recorded by steps 1 and 8 |
+| `oversized_context_fails` | AC11: `Scripted`'s `relationships` answer is a valid `{"relationships": [...]}` of 70,000 bytes, so `metrics` exceeds the default limit; the error is `ContextTooLarge` naming `metrics`, and the inner executor saw only `concepts` and `relationships` |
+| `spec_record_matches_cache` | AC12: reads the block between `<!-- recording:start -->` and `<!-- recording:end -->` in this spec; its model equals every cache line's `components.model`, its call count equals the number of cache lines, its cache path is the fixture and its live run count is 1 |
+| `machine_independent` | AC13: `mini` copied under two temporary roots; run 1 records with `Scripted` and docs in one order, run 2 replays from the other root with docs in the other order and a failing inner executor; same keys (replay succeeds), same draft, docs in path order, no `message` contains either root; the binary replays the same cache with relative paths from a different `current_dir` to the same draft |
+| `draft_writes_ddl_keys` | AC14: every tabled concept's `key` is its table's primary key in DDL order, including the composite one, even when `Scripted` sends a wrong `key` |
+| `table_without_primary_key` | AC15: the no-key table's concept has no `key` and `# TODO: choose a key` on the line above its `[[concepts]]`; `tables_without_key` names it; the reviewer is called once; `check` on the draft reports `error[missing-key]` for it; through `replay_cli`: exit 0 and the table's name on stderr |
+| `reviewer_cannot_add` | AC16: a reviewer answer with a new concept, and separately a new relationship, metric and rule, is a problem and goes to repair; one that renames nothing but drops a metric and fixes a description is accepted |
+| `no_data_without_sample_values` | AC17: without `--sample-values`, `Prepared.sampling` is `None` (so `sample()` never ran and no data file was opened), no call has a `sampled_values` section and no `message` contains any of `mini/data`'s distinctive strings |
+| `sample_values_under_threshold` | AC18: `sample()` on `mini/data` samples exactly the four columns AC18 lists, values bytewise; `opened` holds only the DDL tables' `.csv` files; with threshold 4, exactly three; the stray, `.r2rml` and `.CSV` files' strings appear in no prompt or draft; the draft from `Scripted` carries the values, passes `check`, and its header names exactly the sampled columns; a fixture whose sampled values push `concepts` past a small `--context-limit` gives `ContextTooLarge` naming `concepts` |
+| `prompt_asks_for_business_names` | AC19: every preamble contains the business-names sentence; no preamble or template contains, as a whole identifier, ASCII case ignored, any table or column name of the ACME DDL that contains `_` |
+| `unsampled_values_are_repaired_or_dropped` | AC20: the three cases of AC20, with sampling on (unsampled key repaired; still there after attempt 3 is dropped, listed and exit 0; values on an integer column and on a column at the threshold treated the same) and off (dropped, no repair, noted); the dropped case through `replay_cli`: exit 0 and the attribute on stderr |
+
+Unit tests: the primary key and type name for a table constraint, a column option, a composite
+key and lower-case types (`src/schema/ddl.rs`); `is_alias`; the leak constants against
+`SHA256SUMS`; fence unwrapping; the sampled-values rendering with a value holding `,` and `"`;
+the header's three forms; bare and quoted `values` keys.
+
+Proptests (256 cases each, in `src/extract/toml_out.rs`): for any generated reviewer answer
+(names, descriptions and values drawn from strings with quotes, backslashes, newlines and
+non-ASCII), the TOML parses with `ontology::parse` and gives back the same names, tables,
+columns, descriptions and values; converting it twice, and after shuffling every JSON object's
+keys, gives the same bytes.
+
+### Cache and determinism
+
+Every model call is one `CachedExecutor::execute` on the run's `ResponseCache`, repairs included
+(AC4, AC5); there is no other path to `RigNodeExecutor`, which is built only with `--record`, as
+in `eval` (`src/main.rs:202`-`:203`). Replays use an inner executor that fails, so a replay can
+neither call a provider nor append to the committed cache. Keys hash the node ID, the formatted
+inputs, the model, the preamble and `max_tokens` (`dag-agent:src/replay/mod.rs:236`); so any
+change to a preamble, to the rendering of the DDL, docs or sampled values, to `MAX_TOKENS` or to a
+node ID makes the committed ACME cache miss, and a person must re-record it (Risks). The tests
+that need no recording (`Scripted` into a temporary cache) keep the rest of the suite independent
+of it. `check` stays free of dag-agent: `src/check/` and `src/ontology/` import nothing new, and
+the `--no-default-features` tree check in `verify.sh` (`.claude/scripts/verify.sh:38`-`:51`)
+still passes, since `extract` is a feature. Item 00's replay is unaffected: its preamble, node and
+prompt do not change, and `verify.sh` still compares its report byte for byte.
+
+### Dependencies, binary size and build time
+
+No crate that is not already in `Cargo.lock`. `extract` moves dag-agent (without `tui`), tokio,
+`csv`, `sha2`, `async-trait` and `serde_json` into the default build, with dag-agent's HTTP and
+LLM client stack (rig, reqwest, hyper). Per CLAUDE.md the plan does not estimate the size: step 1
+builds `cargo build --release` and `cargo build --release --no-default-features` on `main`
+(`454d31f`, where both are the same build, since `default = []`) and step 8 on the branch, each
+stripped with `strip` on a copy, and all sizes go into this spec with date and commit (AC10),
+together with the clean default-features build time before and after (two runs each).
+
+### Risks of this plan
+
+- **Cut-off replies are not cached.** `CachedExecutor` caches no error
+  (`dag-agent:src/replay/mod.rs:639`-`:640`), and a reply cut off at `max_tokens` is one. Unlike
+  item 00, which records a cut-off as a marker (`src/bench/run.rs:87`), `extract` cannot score a
+  cut-off draft, so a cut-off fails the recording live (exit 1) and the person re-records; a
+  committed cache never holds one, so a replay never meets one.
+- **Repairs on ACME may pass the context limit.** A repair adds the previous answer and the
+  problems to the reviewer's input; if ACME's grows past 64 KiB, step 9 ends with
+  `ContextTooLarge` and that is reported as it is, for the person to decide (02.13 lets them
+  raise the limit).
+
+### Steps
+
+Each step: failing test first, then code, `cargo check`, one Conventional Commit.
+
+1. Record the stripped release binary sizes and clean build times on `main`; set Status `In
+   progress`. `docs(specs): start item 02`
+2. `src/model_name.rs` (with `TEMPERATURE`, re-exported by `bench`), `src/hash.rs`, `bench`
+   switched to both; primary keys and type names in
+   `src/schema/ddl.rs`, with unit tests. `refactor: share the alias rule and hash; read keys and
+   types from the DDL`
+3. `Cargo.toml` feature `extract` (default) and `tempfile` dev-dependency, `.gitattributes`,
+   `tests/common_extract/mod.rs`, `src/extract/{mod,error,leak,inputs}.rs`
+   with `prepare`, the CLI subcommand and its refusals; `tests/extract.rs` with
+   `extract_in_default_build`, `refuses_alias_model` and the `--docs` half of `leak_check`.
+   `feat(extract): command line and input checks`
+4. `src/extract/sample.rs` and the `mini` fixture; the library half of
+   `sample_values_under_threshold`. `feat(extract): sample code values from CSV files`
+5. `src/extract/answer.rs` and `toml_out.rs`: JSON shapes, header, TOML writer, keys and TODO
+   comments; `json_to_toml_is_deterministic`, proptests. `feat(extract): convert the model's JSON
+   to ontology TOML`
+6. `src/extract/prompt.rs` and `pipeline.rs` without repairs; `Scripted` used from `tests/common_extract`;
+   `pipeline_has_five_nodes`, the `mini` half of `no_call_bypasses_cache`,
+   `oversized_context_fails`, `machine_independent`, `header_names_version_model_cache`,
+   `prompt_asks_for_business_names`, `no_data_without_sample_values`, the rest of
+   `sample_values_under_threshold`. `feat(extract): five-node pipeline through the response cache`
+7. The repair loop, the reviewer-scope and values checks, no-key tables;
+   `invalid_draft_is_repaired_then_refused`, `reviewer_cannot_add`,
+   `unsampled_values_are_repaired_or_dropped`, `table_without_primary_key`,
+   `draft_writes_ddl_keys`. `feat(extract): repair loop`
+8. Record the sizes and build times after; `/verify`. `docs(specs): record item 02 binary sizes`
+9. **Stop for the person**, who records the ACME cache (CLAUDE.md: recordings are not Claude's).
+   The build stays `In progress` and the reply gives the command:
+
+   ```bash
+   DAG_AGENT_API_KEY=… cargo run --release -- extract --ddl bench/acme/DDL/ACME_small.ddl \
+     --sample-values bench/acme/data --model openai:gpt-oss-120b --record \
+     --cache tests/fixtures/extract/acme/cache.jsonl --output tests/fixtures/extract/acme/expected.toml
+   ```
+
+   The person deletes any existing `tests/fixtures/extract/acme/cache.jsonl` first, so the
+   file holds only this run's calls (AC12 counts its lines). The reply asks the person to fill
+   the recording block below from the run's stderr summary. If
+   the run exits 1 (refused after 3 repairs), that is reported as it is, with the problems, and
+   the person decides what to do; nothing is tuned to make it pass.
+10. After the recording: `acme_draft_replays_offline`, `acme_draft_passes_check`,
+    `spec_record_matches_cache`, and the ACME halves of `no_call_bypasses_cache` and `leak_check`.
+    `test(extract): replay the committed ACME draft`
+11. `/verify`, rust-reviewer on `git diff main...HEAD`, fixes, tick criteria, Status `Ready to
+    merge`. `docs(specs): item 02 ready to merge`
+
+### The recording (AC12)
+
+Filled in by the person after step 9; read by `spec_record_matches_cache`.
+
+<!-- recording:start -->
+- model: (not recorded yet)
+- temperature: not set (provider default; dag-agent 0.1.1 sends none)
+- date: (not recorded yet)
+- live runs: 1
+- model calls: (not recorded yet)
+- cache: tests/fixtures/extract/acme/cache.jsonl
+- wall-clock: (not recorded yet)
+- sample-values: bench/acme/data, threshold 50
+<!-- recording:end -->
+
+### User-visible choices for the person
+
+These go beyond the spec's decisions:
+
+- the model of the committed recording is `openai:gpt-oss-120b`, the model of item 00's baseline
+  (`bench/cache/schema/run.toml:1`), so that item 03 uses one model across arms (02.6);
+- `MAX_TOKENS` 16,384 per call and a 300 s timeout per call (item 00 uses 2,048 and 60 s,
+  `src/bench/prompt.rs:16`, `:18`; a whole ontology as JSON is far longer than one SQL query). A
+  reply cut off at `max_tokens` is a provider error, exit 1, and is not cached;
+- `--model` and `--cache` are always required; `--output` defaults to `ontology.toml` and an
+  existing file needs `--force`;
+- an intermediate node's answer that is not JSON of its shape fails the run (exit 1) without a
+  repair, since 02.4 repairs the draft and only the reviewer writes it;
+- a reviewer answer that is not valid JSON of its shape is a problem for the repair loop, like a
+  `check` error; a `key` in it is ignored rather than refused (02.14);
+- a reply wrapped in one fenced code block is unwrapped;
+- docs appear in the prompt as numbered documents without their file names (AC13);
+- the reviewer may add attributes: 02.16 names concepts, relationships, metrics and rules only;
+- exit 1, not 2, for a node context over the limit, since it can happen after calls were made;
+- whitespace-only fields count as values (answer 7);
+- the `problems` section of a repair counts as the model's words for AC7's leak check, since it
+  quotes the names the model chose; its fixed wordings are checked like any template.
+
+### Questions for the person
+
+None beyond the choices above.
