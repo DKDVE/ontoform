@@ -34,6 +34,13 @@ rig = "0.47"
 # Only to parse `check --format json` output independently of the code that writes it.
 serde_json = "1.0"
 
+# Smaller release binaries (spec 01, Measurements: the person chose this containment on
+# 2026-12-23 after `check` linked sqlparser's parser into the default build).
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+
 [features]
 default = []
 # The ACME benchmark harness (`ontoform eval`), off by default.
