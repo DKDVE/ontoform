@@ -91,6 +91,11 @@ Further decisions for this item (2026-12-22, sixth round):
 - **05.15 — No empty codes.** An empty code cannot reach `export`: it is `error[invalid-values]`
   in `check` (item 01, Decision 01.20), which `export` runs (AC7). Resolves Open question 4.
 
+Note (2026-12-23): relationships now have names. Item 01's plan decision P4 gives every
+relationship a required `name`, unique among relationships (item 01, Decision 01.5 as refined by
+P3 and P4), so the `rdfs:label` of AC6 and the minted IRI of AC5 have a name to use for a
+relationship.
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |
@@ -221,6 +226,12 @@ Further decisions for this item (2026-12-22, sixth round):
    `export` refuses such a file (AC7) and this case cannot occur. If it is decided otherwise,
    proposal: an empty code is percent-encoded like any other, giving the IRI above, with
    `skos:notation ""`.
+5. (plan stage) Per-kind IRI segments (raised 2026-12-23 by the person, item 01 plan decision
+   P7). Relationship names are unique among relationships but may equal a concept's name (item
+   01, P4), so IRIs minted from names alone can collide. IRIs need a path segment per kind, for
+   example `{base}concept/{name}` and `{base}relationship/{name}`. The plan has to apply this
+   to every minted IRI and say how it fits the IRI forms written in 05.7, 05.13 and AC4
+   (`{base}{concept}/...`).
 
 ## How
 

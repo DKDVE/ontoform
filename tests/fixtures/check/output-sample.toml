@@ -1,0 +1,14 @@
+format = 1
+name = "shop"
+
+[[concepts]]
+name = "party"
+
+[[concepts]]
+name = "customer"
+table = "Customer"
+key = ["Customer_Id"]
+
+[[concepts.attributes]]
+name = "segment"
+column = "Segment \"Code\"\tx"

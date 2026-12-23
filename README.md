@@ -15,8 +15,9 @@ more accurate.
 </div>
 
 > [!NOTE]
-> **No code yet.** ontoform is being built spec-first: every feature's what, why and acceptance
-> criteria are written and approved before any code. Follow along in [`docs/specs/`](docs/specs/README.md).
+> **Early development.** `ontoform check` and the schema-only arm of `ontoform eval` work; the
+> other commands are still specs. ontoform is being built spec-first: every feature's what, why
+> and acceptance criteria are written and approved before any code. Follow along in [`docs/specs/`](docs/specs/README.md).
 
 ---
 
@@ -72,34 +73,127 @@ changes the ontology.
 ## What an ontology looks like
 
 The file is plain TOML, meant to be read and reviewed by people. This example uses real tables and
-columns from the ACME schema, but the exact format is settled in
-[item 01's spec](docs/specs/01-ontology-model-check.md).
+columns from the ACME schema; a fuller one is [`examples/acme/ontology.toml`](examples/acme/ontology.toml).
 
+<!-- example:start -->
 ```toml
+format = 1
+name = "acme"
+
 [[concepts]]
-id = "claim"
+name = "claim"
 table = "Claim"
 key = ["Claim_Identifier"]
-description = "A request by a policyholder for payment under a policy."
+description = "A request for payment under a policy."
+
+[[concepts.attributes]]
+name = "status"
+column = "Claim_Status_Code"
 
 [[concepts]]
-id = "catastrophe"
+name = "catastrophe"
 table = "Catastrophe"
 key = ["Catastrophe_Identifier"]
 description = "A single event, such as a storm, behind many claims."
 
 [[relationships]]
+name = "claim_catastrophe"
 from = "claim"
 to = "catastrophe"
 cardinality = "many-to-one"
+join = [{ from = "Catastrophe_Identifier", to = "Catastrophe_Identifier" }]
 
 [[metrics]]
-id = "open_claims"
+name = "open_claims"
 concept = "claim"
 aggregation = "count"
 measure = "Claim_Identifier"
 filter = "Claim_Close_Date IS NULL"
+grain = ["status"]
+
+[[rules]]
+name = "closed_after_open"
+statement = "A claim closes on or after the day it opens."
+predicate = "Claim_Close_Date IS NULL OR Claim_Close_Date >= Claim_Open_Date"
 ```
+<!-- example:end -->
+
+### The format
+
+| Entry | Fields |
+|---|---|
+| top level | `format = 1` (required), `name` (required), `base_iri`, `description` |
+| `[[concepts]]` | `name`, `table` (none makes the concept abstract), `key` (required with a table), `description`, `renamed_from` |
+| `[[concepts.attributes]]` | `name`, `column` (a column of the concept's table), `values` (stored value → meaning, e.g. `{ AG = "Agent" }`), `description`, `renamed_from` |
+| `[[relationships]]` | `name` (unique among relationships), `from`, `to`, `cardinality` (`one-to-one`, `one-to-many`, `many-to-one`, `many-to-many`), `join` (pairs of `from`/`to` columns; required when both concepts have a table), `description`, `renamed_from` |
+| `[[metrics]]` | `name`, `concept`, `aggregation` (`count`, `count-distinct`, `sum`, `avg`, `min`, `max`), `measure` (a column of the concept's table), `filter` (a SQLite expression), `grain` (attribute names), `description`, `renamed_from` |
+| `[[rules]]` | `name`, `statement`, `predicate` (a SQLite expression, never evaluated), `description`, `renamed_from` |
+
+Concepts, metrics and rules share one namespace of names; relationships have their own. Unknown
+keys are refused. Table and column names match the DDL ignoring ASCII case, as SQLite does. In a
+filter or predicate, a double-quoted string is read as a column name, as SQLite does when such a
+column exists.
+
+## Checking an ontology
+
+```bash
+ontoform check ontology.toml --ddl schema.ddl
+```
+
+`check` reads only the ontology and the DDL; it never calls an LLM or the network, so the same
+inputs always give the same output. Exit codes: 0 when there is no error, 1 when there is one (or
+any warning with `--deny-warnings`), 2 when an input is missing or does not parse, or the command
+line is wrong. A file that does not parse is reported on stderr as
+`error: <file>:<line>:<column>: <message>`.
+
+`--format json` prints [JSON Lines](https://jsonlines.org/): one object per diagnostic and nothing
+else on stdout, with the keys in this order:
+
+| Key | Type | Value |
+|---|---|---|
+| `code` | string | a code from the table below |
+| `severity` | string | `"error"` or `"warning"` |
+| `file` | string | the ontology path as given |
+| `line` | integer | 1-based line |
+| `column` | integer | 1-based column, in characters |
+| `message` | string | what is wrong, naming the entries involved |
+
+## Diagnostic codes
+
+`ontoform check` reports each problem as `<file>:<line>:<column>: error[<code>]: <message>` (or
+`warning[<code>]`). Code names are stable from 0.1: new codes may be added, existing ones are
+never renamed or removed. "Needs DDL" codes are skipped by the schema-free checks that `serve` and
+`export` run.
+
+<!-- codes:start -->
+| Code | Severity | Needs DDL | Reported when |
+|---|---|---|---|
+| `unsupported-format-version` | error | no | `format` is not the integer `1` |
+| `missing-format-version` | error | no | the file has no `format` key |
+| `missing-name` | error | no | the file has no top-level `name`, or it is empty |
+| `duplicate-name` | error | no | two concepts, metrics or rules share a name; two relationships share a name; or two attributes of one concept share a name |
+| `unknown-concept` | error | no | a relationship's `from`/`to` or a metric's `concept` names no concept |
+| `metric-on-abstract-concept` | error | no | a metric's concept has no table |
+| `missing-join` | error | no | a relationship whose concepts both have a table has no `join`, or `join = []` |
+| `invalid-cardinality` | error | no | `cardinality` is not `one-to-one`, `one-to-many`, `many-to-one` or `many-to-many` |
+| `unknown-aggregation` | error | no | `aggregation` is not `count`, `count-distinct`, `sum`, `avg`, `min` or `max` |
+| `invalid-filter` | error | no | a metric's `filter` does not parse as one SQLite expression |
+| `invalid-predicate` | error | no | a rule's `predicate` does not parse as one SQLite expression |
+| `missing-key` | error | no | a concept with a table has no `key`, or `key = []` |
+| `unknown-grain` | error | no | a grain entry names no attribute of the metric's concept |
+| `invalid-values` | error | no | an attribute's `values` is not a table, is empty, or has an empty key, a meaning that is not a string, or an empty meaning |
+| `attribute-without-table` | error | no | a concept without a table has attributes |
+| `abstract-concept` | warning | no | a concept has no table |
+| `key-without-table` | warning | no | a concept without a table has a `key` |
+| `unknown-table` | error | yes | a concept's `table` is not in the DDL |
+| `unknown-column` | error | yes | an attribute's `column` is not in its concept's table |
+| `unknown-key-column` | error | yes | a `key` column is not in the concept's table |
+| `unknown-join-column` | error | yes | a `join` column is not in the table of its side's concept |
+| `unknown-measure-column` | error | yes | a metric's `measure` is in no table of the DDL |
+| `column-outside-concept` | error | yes | a metric's `measure`, or a column in its `filter`, is in the DDL but not in the concept's table |
+| `unknown-sql-table` | error | yes | a filter or predicate names a table that is not in the DDL and is not an alias it defines |
+| `unknown-sql-column` | error | yes | a filter or predicate names a column that is in no table it can refer to |
+<!-- codes:end -->
 
 ## The experiment
 

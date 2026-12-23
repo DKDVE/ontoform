@@ -1,0 +1,108 @@
+# The ACME Insurance example for ontoform (spec 01). Every table and column below is in
+# bench/acme/DDL/ACME_small.ddl; check it with:
+#
+#   ontoform check examples/acme/ontology.toml --ddl bench/acme/DDL/ACME_small.ddl
+#
+# The only output is a warning that `party` is abstract: it has no table in the DDL.
+
+format = 1
+name = "acme"
+base_iri = "https://example.com/acme#"
+description = "Part of the ACME property and casualty insurance schema: claims, catastrophes, coverages and party roles."
+
+[[concepts]]
+name = "claim"
+table = "Claim"
+key = ["Claim_Identifier"]
+description = "A request for payment under a policy."
+
+[[concepts.attributes]]
+name = "status"
+column = "Claim_Status_Code"
+description = "The claim's status code."
+
+[[concepts]]
+name = "catastrophe"
+table = "Catastrophe"
+key = ["Catastrophe_Identifier"]
+description = "A single event, such as a storm, behind many claims."
+
+[[concepts]]
+name = "claim_coverage"
+table = "Claim_Coverage"
+key = ["Claim_Identifier", "Effective_Date", "Policy_Coverage_Detail_Identifier"]
+description = "Which coverage of a policy a claim is made under."
+
+[[concepts]]
+name = "policy_coverage_detail"
+table = "Policy_Coverage_Detail"
+key = ["Effective_Date", "Policy_Coverage_Detail_Identifier"]
+description = "One coverage of a policy, from its effective date."
+
+[[concepts]]
+name = "agreement_party_role"
+table = "Agreement_Party_Role"
+key = ["Agreement_Identifier", "Party_Identifier", "Party_Role_Code", "Effective_Date"]
+description = "The role a party plays in an agreement, such as a policy."
+
+[[concepts.attributes]]
+name = "role"
+column = "Party_Role_Code"
+values = { AG = "Agent", PH = "Policyholder" }
+
+[[concepts]]
+name = "party"
+description = "A person or organization. The DDL has no Party table, so the concept is abstract."
+
+[[relationships]]
+name = "claim_catastrophe"
+from = "claim"
+to = "catastrophe"
+cardinality = "many-to-one"
+join = [{ from = "Catastrophe_Identifier", to = "Catastrophe_Identifier" }]
+
+[[relationships]]
+name = "coverage_claim"
+from = "claim_coverage"
+to = "claim"
+cardinality = "many-to-one"
+join = [{ from = "Claim_Identifier", to = "Claim_Identifier" }]
+
+[[relationships]]
+name = "coverage_detail"
+from = "claim_coverage"
+to = "policy_coverage_detail"
+cardinality = "many-to-one"
+join = [
+  { from = "Effective_Date", to = "Effective_Date" },
+  { from = "Policy_Coverage_Detail_Identifier", to = "Policy_Coverage_Detail_Identifier" },
+]
+
+# Two relationships between the same pair of concepts: a name tells them apart.
+[[relationships]]
+name = "party_as_holder"
+from = "agreement_party_role"
+to = "party"
+cardinality = "many-to-one"
+description = "The party holding the policy (role code PH)."
+
+[[relationships]]
+name = "party_as_agent"
+from = "agreement_party_role"
+to = "party"
+cardinality = "many-to-one"
+description = "The party acting as agent (role code AG)."
+
+[[metrics]]
+name = "open_claims_by_status"
+concept = "claim"
+aggregation = "count"
+measure = "Claim_Identifier"
+filter = "Claim_Close_Date IS NULL"
+grain = ["status"]
+description = "Claims not yet closed, per status code."
+
+[[rules]]
+name = "closed_after_open"
+statement = "A claim closes on or after the day it opens."
+predicate = "Claim_Close_Date IS NULL OR Claim_Close_Date >= Claim_Open_Date"
