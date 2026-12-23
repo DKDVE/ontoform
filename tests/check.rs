@@ -561,3 +561,58 @@ fn refuses_newer_format() {
         format!("{file}:1:1: error[missing-format-version]: the file has no `format`; add `format = 1`\n")
     );
 }
+
+const ACME_DDL: &str = "bench/acme/DDL/ACME_small.ddl";
+
+/// AC1: the committed ACME example passes with only the abstract-concept warning.
+#[test]
+fn acme_example_passes() {
+    let example = "examples/acme/ontology.toml";
+    let run = ontoform(&["check", example, "--ddl", ACME_DDL]);
+    assert_eq!(run.code, Some(0), "{run:?}");
+    assert_eq!(run.stderr, "");
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    assert_eq!(lines.len(), 1, "{run:?}");
+    assert!(
+        lines[0].starts_with(&format!("{example}:"))
+            && lines[0].contains(": warning[abstract-concept]: concept `party`"),
+        "{run:?}"
+    );
+    let denied = ontoform(&["check", example, "--ddl", ACME_DDL, "--deny-warnings"]);
+    assert_eq!(denied.code, Some(1), "{denied:?}");
+    assert_eq!(denied.stdout, run.stdout);
+
+    let Parsed::Supported(ontology) = parse(&read(example)).unwrap() else {
+        panic!("the example is format 1");
+    };
+    let tabled: Vec<_> = ontology
+        .concepts
+        .iter()
+        .filter(|c| c.table.is_some())
+        .collect();
+    assert!(tabled
+        .iter()
+        .all(|c| c.key.as_ref().is_some_and(|k| !k.value.is_empty())));
+    assert!(tabled
+        .iter()
+        .any(|c| c.key.as_ref().is_some_and(|k| k.value.len() > 1)));
+    assert!(ontology.concepts.iter().any(|c| c.table.is_none()));
+    assert!(!ontology.relationships.is_empty());
+    assert!(ontology
+        .metrics
+        .iter()
+        .any(|m| m.filter.is_some() && m.grain.as_ref().is_some_and(|g| !g.is_empty())));
+    assert!(ontology.rules.iter().any(|r| r.predicate.is_some()));
+}
+
+/// The README's example passes `check` against the ACME DDL, so it cannot drift.
+#[test]
+fn readme_example_parses() {
+    let readme = read("README.md");
+    let block = between(&readme, "<!-- example:start -->", "<!-- example:end -->");
+    let toml = between(block, "```toml\n", "```");
+    let parsed = parse_text(toml);
+    let schema = parse_ddl(&read(ACME_DDL)).unwrap();
+    let found = check(&parsed, &schema);
+    assert!(found.is_empty(), "{found:#?}");
+}

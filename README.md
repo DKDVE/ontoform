@@ -15,8 +15,9 @@ more accurate.
 </div>
 
 > [!NOTE]
-> **No code yet.** ontoform is being built spec-first: every feature's what, why and acceptance
-> criteria are written and approved before any code. Follow along in [`docs/specs/`](docs/specs/README.md).
+> **Early development.** `ontoform check` and the schema-only arm of `ontoform eval` work; the
+> other commands are still specs. ontoform is being built spec-first: every feature's what, why
+> and acceptance criteria are written and approved before any code. Follow along in [`docs/specs/`](docs/specs/README.md).
 
 ---
 
@@ -72,34 +73,90 @@ changes the ontology.
 ## What an ontology looks like
 
 The file is plain TOML, meant to be read and reviewed by people. This example uses real tables and
-columns from the ACME schema, but the exact format is settled in
-[item 01's spec](docs/specs/01-ontology-model-check.md).
+columns from the ACME schema; a fuller one is [`examples/acme/ontology.toml`](examples/acme/ontology.toml).
 
+<!-- example:start -->
 ```toml
+format = 1
+name = "acme"
+
 [[concepts]]
-id = "claim"
+name = "claim"
 table = "Claim"
 key = ["Claim_Identifier"]
-description = "A request by a policyholder for payment under a policy."
+description = "A request for payment under a policy."
+
+[[concepts.attributes]]
+name = "status"
+column = "Claim_Status_Code"
 
 [[concepts]]
-id = "catastrophe"
+name = "catastrophe"
 table = "Catastrophe"
 key = ["Catastrophe_Identifier"]
 description = "A single event, such as a storm, behind many claims."
 
 [[relationships]]
+name = "claim_catastrophe"
 from = "claim"
 to = "catastrophe"
 cardinality = "many-to-one"
+join = [{ from = "Catastrophe_Identifier", to = "Catastrophe_Identifier" }]
 
 [[metrics]]
-id = "open_claims"
+name = "open_claims"
 concept = "claim"
 aggregation = "count"
 measure = "Claim_Identifier"
 filter = "Claim_Close_Date IS NULL"
+grain = ["status"]
+
+[[rules]]
+name = "closed_after_open"
+statement = "A claim closes on or after the day it opens."
+predicate = "Claim_Close_Date IS NULL OR Claim_Close_Date >= Claim_Open_Date"
 ```
+<!-- example:end -->
+
+### The format
+
+| Entry | Fields |
+|---|---|
+| top level | `format = 1` (required), `name` (required), `base_iri`, `description` |
+| `[[concepts]]` | `name`, `table` (none makes the concept abstract), `key` (required with a table), `description`, `renamed_from` |
+| `[[concepts.attributes]]` | `name`, `column` (a column of the concept's table), `values` (stored value → meaning, e.g. `{ AG = "Agent" }`), `description`, `renamed_from` |
+| `[[relationships]]` | `name` (unique among relationships), `from`, `to`, `cardinality` (`one-to-one`, `one-to-many`, `many-to-one`, `many-to-many`), `join` (pairs of `from`/`to` columns; required when both concepts have a table), `description`, `renamed_from` |
+| `[[metrics]]` | `name`, `concept`, `aggregation` (`count`, `count-distinct`, `sum`, `avg`, `min`, `max`), `measure` (a column of the concept's table), `filter` (a SQLite expression), `grain` (attribute names), `description`, `renamed_from` |
+| `[[rules]]` | `name`, `statement`, `predicate` (a SQLite expression, never evaluated), `description`, `renamed_from` |
+
+Concepts, metrics and rules share one namespace of names; relationships have their own. Unknown
+keys are refused. Table and column names match the DDL ignoring ASCII case, as SQLite does. In a
+filter or predicate, a double-quoted string is read as a column name, as SQLite does when such a
+column exists.
+
+## Checking an ontology
+
+```bash
+ontoform check ontology.toml --ddl schema.ddl
+```
+
+`check` reads only the ontology and the DDL; it never calls an LLM or the network, so the same
+inputs always give the same output. Exit codes: 0 when there is no error, 1 when there is one (or
+any warning with `--deny-warnings`), 2 when an input is missing or does not parse, or the command
+line is wrong. A file that does not parse is reported on stderr as
+`error: <file>:<line>:<column>: <message>`.
+
+`--format json` prints [JSON Lines](https://jsonlines.org/): one object per diagnostic and nothing
+else on stdout, with the keys in this order:
+
+| Key | Type | Value |
+|---|---|---|
+| `code` | string | a code from the table below |
+| `severity` | string | `"error"` or `"warning"` |
+| `file` | string | the ontology path as given |
+| `line` | integer | 1-based line |
+| `column` | integer | 1-based column, in characters |
+| `message` | string | what is wrong, naming the entries involved |
 
 ## Diagnostic codes
 
