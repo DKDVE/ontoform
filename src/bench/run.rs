@@ -13,7 +13,7 @@ use dag_agent::state::RunContext;
 use serde::{Deserialize, Serialize};
 
 use super::clock::PinnedClock;
-use super::data::{sha256_hex, verify_checksums};
+use super::data::verify_checksums;
 use super::db::{Database, QueryError, QueryLimits};
 use super::error::BenchError;
 use super::extract::{judge_reply, InvalidReason, Outcome, CUT_OFF_MARKER};
@@ -23,13 +23,13 @@ use super::prompt::{
     MAX_TOKENS, NODE_ID, PREAMBLE,
 };
 use super::questions::{load_questions, Quadrant};
+use crate::hash::sha256_hex;
+pub use crate::model_name::TEMPERATURE;
 
 /// The default number of runs per question (00.6).
 pub const DEFAULT_RUNS: u32 = 5;
 /// Name of the file holding an arm's configuration, in its cache directory.
 pub const RUN_TOML: &str = "run.toml";
-/// The temperature setting recorded with the results: dag-agent 0.1.1 sends none.
-pub const TEMPERATURE: &str = "not set (provider default; dag-agent 0.1.1 sends none)";
 /// rig's message for a reply that hit `max_tokens` before any text, copied from rig 0.47.2
 /// (`FinishReason::Length.no_answer_message()`); a unit test pins it.
 pub const RIG_LENGTH_NO_ANSWER: &str = "the model produced no answer and stopped with \

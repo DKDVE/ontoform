@@ -3,7 +3,9 @@
 //! The benchmark's DDL has no statement terminators, so it does not parse as one script. It is
 //! cut before every line whose first words are `CREATE TABLE` and each piece is parsed alone.
 
-use sqlparser::ast::{ColumnOption, ObjectName, Statement};
+use sqlparser::ast::{
+    ColumnDef, ColumnOption, CreateTable, Expr, IndexColumn, ObjectName, Statement, TableConstraint,
+};
 use sqlparser::dialect::SQLiteDialect;
 use sqlparser::parser::Parser;
 
@@ -16,6 +18,19 @@ pub struct Column {
     pub name: String,
     /// Whether the DDL declares the column `NOT NULL`.
     pub not_null: bool,
+    /// The column's type as `sqlparser` prints it, for example `VARCHAR(20)`.
+    pub type_name: String,
+}
+
+impl Column {
+    /// Whether the column holds text: its type name up to `(`, trimmed, is `CHAR`, `VARCHAR`
+    /// or `TEXT`, ASCII case ignored (spec 02, Decision 02.20).
+    pub fn is_text(&self) -> bool {
+        let base = self.type_name.split('(').next().unwrap_or_default().trim();
+        ["CHAR", "VARCHAR", "TEXT"]
+            .iter()
+            .any(|t| base.eq_ignore_ascii_case(t))
+    }
 }
 
 /// A table declared by the DDL.
@@ -25,6 +40,9 @@ pub struct Table {
     pub name: String,
     /// The columns, in declaration order.
     pub columns: Vec<Column>,
+    /// The primary-key columns in the DDL's order, as the DDL spells them; empty when the
+    /// table has no primary key.
+    pub primary_key: Vec<String>,
     /// The statement's exact text.
     pub statement: String,
     /// The 1-based line where the statement starts.
@@ -99,22 +117,54 @@ pub fn parse_ddl(ddl: &str) -> Result<Schema, SchemaError> {
         };
         tables.push(Table {
             name: last_part(&create.name),
-            columns: create
-                .columns
-                .iter()
-                .map(|column| Column {
-                    name: column.name.value.clone(),
-                    not_null: column
-                        .options
-                        .iter()
-                        .any(|def| matches!(def.option, ColumnOption::NotNull)),
-                })
-                .collect(),
+            columns: create.columns.iter().map(column).collect(),
+            primary_key: primary_key(create),
             statement: text.to_owned(),
             line,
         });
     }
     Ok(Schema { tables })
+}
+
+/// One column of a `CREATE TABLE`.
+fn column(def: &ColumnDef) -> Column {
+    Column {
+        name: def.name.value.clone(),
+        not_null: def
+            .options
+            .iter()
+            .any(|option| matches!(option.option, ColumnOption::NotNull)),
+        type_name: def.data_type.to_string(),
+    }
+}
+
+/// The primary key of a `CREATE TABLE`: from a `PRIMARY KEY (...)` table constraint, else
+/// from the first column declared `PRIMARY KEY`; `ASC` and `DESC` are dropped.
+fn primary_key(create: &CreateTable) -> Vec<String> {
+    for constraint in &create.constraints {
+        if let TableConstraint::PrimaryKey(key) = constraint {
+            return key.columns.iter().filter_map(index_column_name).collect();
+        }
+    }
+    create
+        .columns
+        .iter()
+        .find(|def| {
+            def.options
+                .iter()
+                .any(|option| matches!(option.option, ColumnOption::PrimaryKey(_)))
+        })
+        .map(|def| vec![def.name.value.clone()])
+        .unwrap_or_default()
+}
+
+/// The column an index entry names, without quotes.
+fn index_column_name(column: &IndexColumn) -> Option<String> {
+    match &column.column.expr {
+        Expr::Identifier(ident) => Some(ident.value.clone()),
+        Expr::CompoundIdentifier(parts) => parts.last().map(|ident| ident.value.clone()),
+        _ => None,
+    }
 }
 
 /// The last part of a possibly qualified name, without quotes.
@@ -203,9 +253,12 @@ mod tests {
             schema.tables[0].columns,
             vec![Column {
                 name: "x".into(),
-                not_null: false
+                not_null: false,
+                type_name: "INT".into(),
             }]
         );
+        assert_eq!(schema.tables[0].primary_key, vec!["x".to_owned()]);
+        assert!(schema.tables[1].primary_key.is_empty());
         let not_null = parse_ddl("CREATE TABLE C (z int NOT NULL)").unwrap();
         assert!(not_null.tables[0].columns[0].not_null);
         assert_eq!(schema.tables[0].line, 3);
@@ -219,6 +272,43 @@ mod tests {
             .map(|t| t.name.as_str())
             .collect();
         assert_eq!(with_y, vec!["B"]);
+    }
+
+    #[test]
+    fn primary_keys_from_constraint_column_option_and_composite() {
+        let schema = parse_ddl(
+            "CREATE TABLE A (a int PRIMARY KEY, b int)\n\
+             CREATE TABLE B (x int, y int, PRIMARY KEY (y ASC, x DESC))\n\
+             CREATE TABLE C (\"Quoted Id\" int, PRIMARY KEY (\"Quoted Id\"))\n\
+             CREATE TABLE D (z int)\n",
+        )
+        .unwrap();
+        let keys: Vec<Vec<String>> = schema
+            .tables
+            .iter()
+            .map(|t| t.primary_key.clone())
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                vec!["a".to_owned()],
+                vec!["y".to_owned(), "x".to_owned()],
+                vec!["Quoted Id".to_owned()],
+                Vec::new(),
+            ]
+        );
+    }
+
+    #[test]
+    fn type_names_and_text_columns() {
+        let schema = parse_ddl(
+            "CREATE TABLE T (a varchar(20), b char(2), c TEXT, d int, e numeric(10,2), f character varying(4), g date)",
+        )
+        .unwrap();
+        let columns = &schema.tables[0].columns;
+        let text: Vec<bool> = columns.iter().map(Column::is_text).collect();
+        assert_eq!(text, vec![true, true, true, false, false, false, false]);
+        assert!(columns[0].type_name.eq_ignore_ascii_case("VARCHAR(20)"));
     }
 
     #[test]
