@@ -136,7 +136,7 @@ a library entry point for those items. The `ontoform check` command always takes
 | Goal | Effect (+ / 0 / −) | Reason |
 |---|---|---|
 | Reproducible | + | `check` is a pure function of `ontology.toml` and the DDL; no LLM, no network, no clock. |
-| Lightweight | − (small) | `sqlparser` (01.7) is already in the default build with its default features off, added by item 00 (`Cargo.toml:12`), so `check` adds no new runtime dependency for parsing (the `visitor` feature adds only the compile-time proc-macro `sqlparser_derive`; reworded 2026-12-23 by plan decision P1); it adds the TOML reader (`serde`, `toml`, today optional behind `eval`, `Cargo.toml:23-24`) and the checks themselves. Containment: `serde` and `toml` are pure Rust, and AC5 keeps dag-agent, rmcp, reqwest and hyper out of the `check` build; the stripped `check`-only binary is measured before and after this item and both sizes recorded here (AC10). |
+| Lightweight | − | `check` is the first command in the default build that parses SQL (X2, 01.7), so `sqlparser`'s parser, compiled but unused in that build before this item, is now linked into the binary at runtime: about 4.4 MB of the stripped binary uncontained (813,384 → 8,480,904 bytes). It also adds the TOML reader (`serde`, `toml`, pure Rust) and the checks themselves; the `visitor` feature adds about 0.07 MB. Containment: a release profile with `lto = true`, `codegen-units = 1` and `opt-level = "s"` brings the stripped binary to 3,251,192 bytes (3.25 MB); the profile applies to every release build, `eval` builds included. AC5 keeps dag-agent, rmcp, reqwest and hyper out of the `check` build. Accepted by the person, P8; numbers under How, Measurements. (Reworded 2026-12-23 by P8.) |
 | Honest numbers | 0 | Produces no numbers itself. Makes item 03's numbers interpretable, since every evaluated ontology has passed the same check. |
 
 ## Non-goals
@@ -323,6 +323,14 @@ Further plan decisions (person, 2026-12-23, second round):
   behaviour does not change.
 - **P7 — Item 05 IRIs.** A relationship and a concept may share a name (P4), so item 05's IRIs
   need a path segment per kind; recorded as a plan-stage Open question in item 05's spec.
+
+Further decision (person, 2026-12-23, after the build):
+
+- **P8 — Binary size.** Accepted: the stripped `--no-default-features` release binary grows
+  from 813,384 to 3,251,192 bytes, with the size-tuned release profile (`lto = true`,
+  `codegen-units = 1`, `opt-level = "s"`, which also apply to `eval` builds) as containment.
+  Reason: `check` is the first command that parses SQL, which links `sqlparser`'s parser (about
+  4.4 MB uncontained). The Lightweight row of "Effect on the three goals" is reworded to say so.
 
 ### Answers to the plan-stage questions
 
