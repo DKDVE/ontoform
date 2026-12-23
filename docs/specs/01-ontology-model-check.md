@@ -1,6 +1,6 @@
 # 01 — Ontology model (TOML) and `check`
 
-**Status:** Plan in review
+**Status:** Plan approved
 **Backlog item:** 01 · **Depends on:** none
 
 Sources cited below. A `path:line` without a prefix is in this repository, on the item 00

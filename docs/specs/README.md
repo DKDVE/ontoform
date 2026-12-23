@@ -37,10 +37,10 @@ settle are in [BACKLOG.md](BACKLOG.md).
 | # | Item | Spec | Status |
 |---|---|---|---|
 | 00 | ACME harness and schema-only baseline | [00-acme-harness.md](00-acme-harness.md) | Done |
-| 01 | Ontology model (TOML) and `check` | [01-ontology-model-check.md](01-ontology-model-check.md) | Plan in review |
+| 01 | Ontology model (TOML) and `check` | [01-ontology-model-check.md](01-ontology-model-check.md) | Plan approved |
 | 02 | `extract` via dag-agent | [02-extract.md](02-extract.md) | Approved |
 | 03 | `eval`: baseline, generated and reference ontologies | [03-eval.md](03-eval.md) | Approved |
 | 04 | `serve` over MCP | [04-serve-mcp.md](04-serve-mcp.md) | Approved |
 | 05 | `export` to RDF/OWL (Turtle) | [05-export-turtle.md](05-export-turtle.md) | Approved |
-| 06 | `diff` and a GitHub Action | [06-diff-github-action.md](06-diff-github-action.md) | In review |
+| 06 | `diff` and a GitHub Action | [06-diff-github-action.md](06-diff-github-action.md) | Approved |
 | 07 | Publish 0.1 | [07-publish-0-1.md](07-publish-0-1.md) | Approved |
