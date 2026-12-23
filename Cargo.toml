@@ -25,10 +25,14 @@ tempfile = { version = "3.27", optional = true }
 sha2 = { version = "0.11", optional = true }
 # Already built for dag-agent; needed to implement its `NodeExecutor` trait.
 async-trait = { version = "0.1", optional = true }
+# Only with the `extract` feature: reading the model's JSON answers (spec 02).
+serde_json = { version = "1.0", optional = true }
 
 [dev-dependencies]
 proptest = "1.12"
 tokio = { version = "1.54", features = ["rt", "macros", "test-util"] }
+# Temporary directories in the `extract` tests (spec 02); already an optional `eval` dependency.
+tempfile = "3.27"
 # Only for the test that pins RIG_LENGTH_NO_ANSWER; the rig dag-agent already uses.
 rig = "0.47"
 # Only to parse `check --format json` output independently of the code that writes it.
@@ -42,7 +46,18 @@ codegen-units = 1
 opt-level = "s"
 
 [features]
-default = []
+# `extract` is in the default build (spec 02, Decision 02.9); `check` alone builds with
+# --no-default-features (spec 01, AC5).
+default = ["extract"]
+# `ontoform extract` (spec 02): drafts an ontology through dag-agent.
+extract = [
+    "dep:dag-agent",
+    "dep:tokio",
+    "dep:csv",
+    "dep:sha2",
+    "dep:async-trait",
+    "dep:serde_json",
+]
 # The ACME benchmark harness (`ontoform eval`), off by default.
 eval = [
     "dep:dag-agent",
@@ -60,6 +75,10 @@ required-features = ["eval"]
 
 [[test]]
 name = "check"
+
+[[test]]
+name = "extract"
+required-features = ["extract"]
 
 [[bench]]
 name = "check"

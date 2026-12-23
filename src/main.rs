@@ -19,6 +19,9 @@ enum Command {
     Check(check::CheckArgs),
     /// Measure agent accuracy on the ACME Insurance benchmark (needs the `eval` feature).
     Eval(eval::EvalArgs),
+    /// Draft a fresh ontology.toml from a DDL through an LLM pipeline (needs the `extract`
+    /// feature, on by default). Every model call goes through the --cache file.
+    Extract(extract::ExtractArgs),
 }
 
 fn main() -> ExitCode {
@@ -37,6 +40,7 @@ fn run(cli: Cli) -> anyhow::Result<u8> {
     match cli.command {
         Command::Check(args) => check::run(&args),
         Command::Eval(args) => eval::run(args).map(|()| 0),
+        Command::Extract(args) => extract::run(args).map(|()| 0),
     }
 }
 
@@ -52,6 +56,10 @@ fn exit_code(error: &anyhow::Error) -> u8 {
     #[cfg(feature = "eval")]
     if let Some(bench) = error.downcast_ref::<ontoform::bench::BenchError>() {
         return u8::try_from(bench.exit_code()).unwrap_or(1);
+    }
+    #[cfg(feature = "extract")]
+    if let Some(extract) = error.downcast_ref::<ontoform::extract::ExtractError>() {
+        return u8::try_from(extract.exit_code()).unwrap_or(1);
     }
     let _ = error;
     1
@@ -108,6 +116,96 @@ mod check {
             .and_then(|()| stdout.flush())
             .context("writing the diagnostics")?;
         Ok(exit_code(&diagnostics, args.deny_warnings))
+    }
+}
+
+/// `extract` in a build without the `extract` feature: refuses with a message.
+#[cfg(not(feature = "extract"))]
+mod extract {
+    use clap::Args;
+
+    /// Any flags; this build cannot run `extract`.
+    #[derive(Debug, Args)]
+    pub struct ExtractArgs {
+        /// Ignored.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
+        rest: Vec<String>,
+    }
+
+    /// Refuses: `extract` is not built in.
+    pub fn run(args: ExtractArgs) -> anyhow::Result<()> {
+        let _ = args.rest;
+        anyhow::bail!(
+            "this ontoform was built without the `extract` feature; rebuild with --features extract"
+        )
+    }
+}
+
+#[cfg(feature = "extract")]
+mod extract {
+    use std::path::PathBuf;
+
+    use clap::Args;
+    use ontoform::extract::{
+        prepare, ExtractConfig, DEFAULT_CONTEXT_LIMIT, DEFAULT_SAMPLE_THRESHOLD,
+    };
+
+    /// Flags of `ontoform extract`.
+    #[derive(Debug, Args)]
+    pub struct ExtractArgs {
+        /// The database's DDL.
+        #[arg(long)]
+        ddl: PathBuf,
+        /// The exact model, `openai:<exact-version>`; part of every cache key.
+        #[arg(long)]
+        model: String,
+        /// The cache file every model call goes through. Without --record it must exist.
+        #[arg(long)]
+        cache: PathBuf,
+        /// A Markdown or text documentation file; may be repeated.
+        #[arg(long)]
+        docs: Vec<PathBuf>,
+        /// Send the distinct values of low-cardinality text columns, read from the CSV files
+        /// in this directory, to the model. Off by default: it sends data to the LLM.
+        #[arg(long, value_name = "DIR")]
+        sample_values: Option<PathBuf>,
+        /// Sample only columns with fewer distinct non-empty values than this.
+        #[arg(long, value_name = "N", default_value_t = DEFAULT_SAMPLE_THRESHOLD)]
+        sample_threshold: usize,
+        /// The draft to write.
+        #[arg(long, default_value = "ontology.toml")]
+        output: PathBuf,
+        /// Overwrite an existing output file with a fresh draft.
+        #[arg(long)]
+        force: bool,
+        /// Allow live model calls on a cache miss. Without it nothing calls a provider.
+        #[arg(long)]
+        record: bool,
+        /// Accept an alias model name such as openai:auto.
+        #[arg(long)]
+        allow_alias: bool,
+        /// Context limit per node in bytes.
+        #[arg(long, value_name = "BYTES", default_value_t = DEFAULT_CONTEXT_LIMIT)]
+        context_limit: usize,
+    }
+
+    /// Runs `ontoform extract`.
+    pub fn run(args: ExtractArgs) -> anyhow::Result<()> {
+        let config = ExtractConfig {
+            ddl: args.ddl,
+            docs: args.docs,
+            sample_values: args.sample_values,
+            sample_threshold: args.sample_threshold,
+            model: args.model,
+            allow_alias: args.allow_alias,
+            cache: args.cache,
+            record: args.record,
+            context_limit: args.context_limit,
+            output: args.output,
+            force: args.force,
+        };
+        let _prepared = prepare(&config)?;
+        anyhow::bail!("the extract pipeline is not built yet")
     }
 }
 
