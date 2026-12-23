@@ -50,3 +50,6 @@ eval = [
 [[test]]
 name = "harness"
 required-features = ["eval"]
+
+[[test]]
+name = "check"

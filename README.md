@@ -101,6 +101,43 @@ measure = "Claim_Identifier"
 filter = "Claim_Close_Date IS NULL"
 ```
 
+## Diagnostic codes
+
+`ontoform check` reports each problem as `<file>:<line>:<column>: error[<code>]: <message>` (or
+`warning[<code>]`). Code names are stable from 0.1: new codes may be added, existing ones are
+never renamed or removed. "Needs DDL" codes are skipped by the schema-free checks that `serve` and
+`export` run.
+
+<!-- codes:start -->
+| Code | Severity | Needs DDL | Reported when |
+|---|---|---|---|
+| `unsupported-format-version` | error | no | `format` is not the integer `1` |
+| `missing-format-version` | error | no | the file has no `format` key |
+| `missing-name` | error | no | the file has no top-level `name`, or it is empty |
+| `duplicate-name` | error | no | two concepts, metrics or rules share a name; two relationships share a name; or two attributes of one concept share a name |
+| `unknown-concept` | error | no | a relationship's `from`/`to` or a metric's `concept` names no concept |
+| `metric-on-abstract-concept` | error | no | a metric's concept has no table |
+| `missing-join` | error | no | a relationship whose concepts both have a table has no `join`, or `join = []` |
+| `invalid-cardinality` | error | no | `cardinality` is not `one-to-one`, `one-to-many`, `many-to-one` or `many-to-many` |
+| `unknown-aggregation` | error | no | `aggregation` is not `count`, `count-distinct`, `sum`, `avg`, `min` or `max` |
+| `invalid-filter` | error | no | a metric's `filter` does not parse as one SQLite expression |
+| `invalid-predicate` | error | no | a rule's `predicate` does not parse as one SQLite expression |
+| `missing-key` | error | no | a concept with a table has no `key`, or `key = []` |
+| `unknown-grain` | error | no | a grain entry names no attribute of the metric's concept |
+| `invalid-values` | error | no | an attribute's `values` is not a table, is empty, or has an empty key, a meaning that is not a string, or an empty meaning |
+| `attribute-without-table` | error | no | a concept without a table has attributes |
+| `abstract-concept` | warning | no | a concept has no table |
+| `key-without-table` | warning | no | a concept without a table has a `key` |
+| `unknown-table` | error | yes | a concept's `table` is not in the DDL |
+| `unknown-column` | error | yes | an attribute's `column` is not in its concept's table |
+| `unknown-key-column` | error | yes | a `key` column is not in the concept's table |
+| `unknown-join-column` | error | yes | a `join` column is not in the table of its side's concept |
+| `unknown-measure-column` | error | yes | a metric's `measure` is in no table of the DDL |
+| `column-outside-concept` | error | yes | a metric's `measure`, or a column in its `filter`, is in the DDL but not in the concept's table |
+| `unknown-sql-table` | error | yes | a filter or predicate names a table that is not in the DDL and is not an alias it defines |
+| `unknown-sql-column` | error | yes | a filter or predicate names a column that is in no table it can refer to |
+<!-- codes:end -->
+
 ## The experiment
 
 `ontoform eval` runs the same 44 questions from the
