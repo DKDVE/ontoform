@@ -3,8 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
-use ontoform::check::{check_without_schema, Code, Diagnostic};
+use ontoform::check::{check, check_without_schema, Code, Diagnostic};
 use ontoform::ontology::{parse, Parsed, Pos};
+use ontoform::schema::{parse_ddl, Schema};
 
 /// The repository root.
 fn root() -> PathBuf {
@@ -99,24 +100,78 @@ fn without_abstract(diagnostics: Vec<Diagnostic>, code: Code) -> Vec<Diagnostic>
         .collect()
 }
 
-/// AC2, schema-free half: each free fixture gives exactly its code, at its expected position.
+/// The fixture schema, `tests/fixtures/check/schema.ddl`.
+fn fixture_schema() -> Schema {
+    parse_ddl(&read("tests/fixtures/check/schema.ddl")).unwrap()
+}
+
+/// AC2: every code has a fixture, and each fixture gives exactly its code at its position.
 #[test]
-fn free_fixtures_give_their_code() {
+fn each_code_has_a_fixture() {
+    let schema = fixture_schema();
     let fixtures = code_fixtures();
-    for code in Code::ALL.into_iter().filter(|c| !c.needs_ddl()) {
+    for code in Code::ALL {
         assert!(
             fixtures.iter().any(|(c, _)| *c == code),
             "no fixture for {}",
             code.name()
         );
+        let name = code.name();
+        assert!(
+            name.split('-')
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase())),
+            "{name} is not kebab-case"
+        );
     }
-    for (code, name) in fixtures.iter().filter(|(c, _)| !c.needs_ddl()) {
-        let found = without_abstract(check_without_schema(&parse_fixture(name)), *code);
+    for (code, name) in &fixtures {
+        let found = without_abstract(check(&parse_fixture(name), &schema), *code);
         assert_eq!(found.len(), 1, "{name}: {found:#?}");
         assert_eq!(found[0].code, *code, "{name}: {found:#?}");
         assert_eq!(found[0].pos, expected_pos(name), "{name}: {found:#?}");
     }
-    assert!(check_without_schema(&parse_fixture("valid.toml")).is_empty());
+    assert!(check(&parse_fixture("valid.toml"), &schema).is_empty());
+}
+
+/// AC9: the schema-free entry point gives exactly the free part of `check`, on every fixture.
+#[test]
+fn schema_free_checks_run_alone() {
+    let schema = fixture_schema();
+    let mut ddl_only = 0;
+    for (code, name) in code_fixtures() {
+        let parsed = parse_fixture(&name);
+        let free: Vec<Diagnostic> = check(&parsed, &schema)
+            .into_iter()
+            .filter(|d| !d.code.needs_ddl())
+            .collect();
+        let alone = check_without_schema(&parsed);
+        assert_eq!(alone, free, "{name}");
+        assert!(alone.iter().all(|d| !d.code.needs_ddl()), "{name}");
+        if code.needs_ddl() {
+            ddl_only += 1;
+            assert!(alone.is_empty(), "{name}: {alone:#?}");
+        }
+    }
+    assert!(ddl_only >= 8);
+}
+
+/// AC6: the ACME DDL, which has no statement terminators, is read as 13 tables.
+#[test]
+fn reads_acme_ddl() {
+    let schema = parse_ddl(&read("bench/acme/DDL/ACME_small.ddl")).unwrap();
+    assert_eq!(schema.tables.len(), 13);
+    let columns = |table: &str| -> Vec<String> {
+        schema
+            .table(table)
+            .unwrap()
+            .columns
+            .iter()
+            .map(|c| c.name.clone())
+            .collect()
+    };
+    assert_eq!(columns("Claim").len(), 14);
+    assert_eq!(columns("Claim")[0], "Claim_Identifier");
+    assert!(columns("Claim").contains(&"Claim_Status_Code".to_owned()));
+    assert!(columns("Agreement_Party_Role").contains(&"Party_Role_Code".to_owned()));
 }
 
 /// Parses an ontology text that must be format 1 or unsupported, never a parse error.
@@ -145,11 +200,122 @@ fn refuses_newer_format_in_the_library() {
 /// The base text for small inline cases: one concept with a table and one attribute.
 const SMALL: &str = "format = 1\nname = \"shop\"\n\n[[concepts]]\nname = \"customer\"\ntable = \"Customer\"\nkey = [\"Customer_Id\"]\n\n[[concepts.attributes]]\nname = \"segment\"\ncolumn = \"Segment_Code\"\n";
 
-/// AC13: `values` syntax, schema-free.
+/// Runs both entry points on `text` against the fixture schema.
+fn both(text: &str) -> (Vec<Diagnostic>, Vec<Diagnostic>) {
+    let parsed = parse_text(text);
+    (
+        check(&parsed, &fixture_schema()),
+        check_without_schema(&parsed),
+    )
+}
+
+/// AC11 (and P4, P5): fields later items need are accepted without a diagnostic.
 #[test]
-fn attribute_values_without_schema() {
-    let ok = format!("{SMALL}values = {{ AG = \"Agent\", PH = \"Policyholder\" }}\n");
-    assert!(check_without_schema(&parse_text(&ok)).is_empty());
+fn fields_for_later_items() {
+    let text = r#"format = 1
+name = "shop"
+base_iri = "https://example.com/shop#"
+description = "A shop."
+
+[[concepts]]
+name = "customer"
+table = "Customer"
+key = ["Customer_Id"]
+description = "Someone who buys."
+renamed_from = "client"
+
+[[concepts.attributes]]
+name = "segment"
+column = "Segment_Code"
+description = "Retail or wholesale."
+renamed_from = "kind"
+
+[[concepts]]
+name = "order"
+table = "Orders"
+key = ["Order_Id"]
+
+[[concepts.attributes]]
+name = "status"
+column = "Status_Code"
+
+[[relationships]]
+name = "order_customer"
+from = "order"
+to = "customer"
+cardinality = "many-to-one"
+join = [{ from = "Customer_Id", to = "Customer_Id" }]
+description = "Who placed the order."
+renamed_from = "placed_by"
+
+[[relationships]]
+name = "customer"
+from = "order"
+to = "customer"
+cardinality = "many-to-one"
+join = [{ from = "Customer_Id", to = "Customer_Id" }]
+
+[[metrics]]
+name = "revenue"
+concept = "order"
+aggregation = "sum"
+measure = "Amount"
+grain = ["status"]
+description = "Sum of amounts."
+renamed_from = "sales"
+
+[[rules]]
+name = "amount_not_negative"
+statement = "An order's amount is never negative."
+description = "A sanity rule."
+renamed_from = "positive_amount"
+"#;
+    let (with_ddl, without) = both(text);
+    assert!(with_ddl.is_empty(), "{with_ddl:#?}");
+    assert!(without.is_empty(), "{without:#?}");
+
+    // Two relationships with the same name: one `duplicate-name`, at the second.
+    let renamed = text.replacen(
+        "name = \"customer\"\nfrom",
+        "name = \"order_customer\"\nfrom",
+        1,
+    );
+    let second = renamed
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| *line == "name = \"order_customer\"")
+        .map(|(index, _)| index + 1)
+        .nth(1)
+        .unwrap();
+    for found in [both(&renamed).0, both(&renamed).1] {
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert_eq!(found[0].code, Code::DuplicateName);
+        assert_eq!(
+            found[0].pos,
+            Pos {
+                line: second,
+                column: 8
+            }
+        );
+    }
+
+    // A concept with a table and no key is `missing-key` with and without the DDL.
+    let keyless = text.replacen("key = [\"Order_Id\"]\n", "", 1);
+    for found in [both(&keyless).0, both(&keyless).1] {
+        let codes: Vec<Code> = found.iter().map(|d| d.code).collect();
+        assert_eq!(codes, vec![Code::MissingKey], "{found:#?}");
+    }
+}
+
+/// AC13: `values` syntax, with and without the DDL; values are never checked against data.
+#[test]
+fn attribute_values() {
+    // `ZZ` occurs in no data: `check` reads no data, so it passes.
+    let ok =
+        format!("{SMALL}values = {{ AG = \"Agent\", PH = \"Policyholder\", ZZ = \"Unused\" }}\n");
+    let (with_ddl, without) = both(&ok);
+    assert!(with_ddl.is_empty(), "{with_ddl:#?}");
+    assert!(without.is_empty(), "{without:#?}");
     for bad in [
         "\"AG\"",
         "{ AG = 1 }",
@@ -158,9 +324,21 @@ fn attribute_values_without_schema() {
         "{}",
     ] {
         let text = format!("{SMALL}values = {bad}\n");
-        let found = check_without_schema(&parse_text(&text));
-        assert_eq!(found.len(), 1, "{bad}: {found:#?}");
-        assert_eq!(found[0].code, Code::InvalidValues, "{bad}");
-        assert_eq!(found[0].pos, Pos { line: 9, column: 1 }, "{bad}");
+        let (with_ddl, without) = both(&text);
+        assert_eq!(with_ddl, without, "{bad}");
+        assert_eq!(with_ddl.len(), 1, "{bad}: {with_ddl:#?}");
+        assert_eq!(with_ddl[0].code, Code::InvalidValues, "{bad}");
+        assert_eq!(with_ddl[0].pos, Pos { line: 9, column: 1 }, "{bad}");
     }
+    // An inline attribute table: its own start is the attribute's position.
+    let inline = "format = 1\nname = \"shop\"\n\n[[concepts]]\nname = \"customer\"\ntable = \"Customer\"\nkey = [\"Customer_Id\"]\nattributes = [{ name = \"segment\", column = \"Segment_Code\", values = { R = 1 } }]\n";
+    let (with_ddl, _) = both(inline);
+    assert_eq!(with_ddl.len(), 1, "{with_ddl:#?}");
+    assert_eq!(
+        with_ddl[0].pos,
+        Pos {
+            line: 8,
+            column: 15
+        }
+    );
 }

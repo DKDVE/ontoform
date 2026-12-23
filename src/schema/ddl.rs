@@ -31,6 +31,15 @@ pub struct Table {
     pub line: usize,
 }
 
+impl Table {
+    /// Returns the column whose name equals `name`, ignoring ASCII case.
+    pub fn column(&self, name: &str) -> Option<&Column> {
+        self.columns
+            .iter()
+            .find(|column| column.name.eq_ignore_ascii_case(name))
+    }
+}
+
 /// The tables of a DDL, in file order.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Schema {
@@ -44,6 +53,13 @@ impl Schema {
         self.tables
             .iter()
             .find(|table| table.name.eq_ignore_ascii_case(name))
+    }
+
+    /// The tables, in file order, that have a column named `name`, ignoring ASCII case.
+    pub fn tables_with_column<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Table> {
+        self.tables
+            .iter()
+            .filter(move |table| table.column(name).is_some())
     }
 }
 
@@ -196,6 +212,13 @@ mod tests {
         assert_eq!(schema.tables[1].name, "B");
         assert_eq!(schema.tables[1].line, 9);
         assert!(schema.table("b").is_some());
+        assert!(schema.tables[0].column("X").is_some());
+        assert!(schema.tables[0].column("y").is_none());
+        let with_y: Vec<&str> = schema
+            .tables_with_column("Y")
+            .map(|t| t.name.as_str())
+            .collect();
+        assert_eq!(with_y, vec!["B"]);
     }
 
     #[test]

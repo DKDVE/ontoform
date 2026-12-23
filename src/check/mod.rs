@@ -5,12 +5,14 @@
 //! (AC9).
 
 mod code;
+mod ddl;
 mod free;
 mod sql;
 
 pub use code::{Code, Severity};
 
 use crate::ontology::{Parsed, Pos};
+use crate::schema::Schema;
 
 /// One problem found by `check`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,9 +50,29 @@ pub fn check_without_schema(parsed: &Parsed) -> Vec<Diagnostic> {
     out
 }
 
-/// Sorts diagnostics by line, column, code name, then message (AC4).
-fn sort(diagnostics: &mut [Diagnostic]) {
+/// Runs every check: the schema-free ones and those against `schema`, sorted by line, column,
+/// code name and message (AC4).
+///
+/// A DDL finding never suppresses a schema-free one, so the schema-free part of the result
+/// always equals [`check_without_schema`] (AC9). For a file of an unsupported format, the only
+/// diagnostic is `unsupported-format-version`.
+pub fn check(parsed: &Parsed, schema: &Schema) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    match parsed {
+        Parsed::Unsupported { .. } => out.extend(free::unsupported(parsed)),
+        Parsed::Supported(ontology) => {
+            free::check(ontology, &mut out);
+            ddl::check(ontology, schema, &mut out);
+        }
+    }
+    sort(&mut out);
+    out
+}
+
+/// Sorts diagnostics by line, column, code name, then message (AC4), and drops exact repeats.
+fn sort(diagnostics: &mut Vec<Diagnostic>) {
     diagnostics.sort_by(|a, b| {
         (a.pos, a.code.name(), &a.message).cmp(&(b.pos, b.code.name(), &b.message))
     });
+    diagnostics.dedup();
 }

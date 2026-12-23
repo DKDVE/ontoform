@@ -1,4 +1,4 @@
-# expect: 28:20
+# expect: 28:7
 format = 1
 name = "shop"
 description = "Fixture: a small shop."
