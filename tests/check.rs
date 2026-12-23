@@ -60,7 +60,7 @@ fn code_fixtures() -> Vec<(Code, String)> {
         let Some(stem) = name.strip_suffix(".toml") else {
             continue;
         };
-        if stem == "valid" {
+        if stem == "valid" || stem == "output-sample" {
             continue;
         }
         let code_name = stem.split('.').next().unwrap();
@@ -181,7 +181,7 @@ fn parse_text(text: &str) -> Parsed {
 
 /// AC8 at library level: a newer format is refused alone, never misread.
 #[test]
-fn refuses_newer_format_in_the_library() {
+fn refuses_newer_format_through_the_library() {
     for format in ["2", "\"1\"", "1.0"] {
         let text = format!(
             "format = {format}\nname = \"x\"\n[[concepts]]\nname = \"a\"\nnot_in_format_1 = 3\n"
@@ -340,5 +340,224 @@ fn attribute_values() {
             line: 8,
             column: 15
         }
+    );
+}
+
+/// What one run of the binary printed and returned.
+#[derive(Debug, PartialEq, Eq)]
+struct Run {
+    stdout: String,
+    stderr: String,
+    code: Option<i32>,
+}
+
+/// Runs `ontoform` with `args` from the repository root.
+fn ontoform(args: &[&str]) -> Run {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_ontoform"))
+        .args(args)
+        .current_dir(root())
+        .output()
+        .unwrap();
+    Run {
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+        code: output.status.code(),
+    }
+}
+
+/// Writes `text` to a file of the test's scratch directory and returns its path.
+fn scratch(name: &str, text: &str) -> String {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&path, text).unwrap();
+    path.display().to_string()
+}
+
+const SCHEMA: &str = "tests/fixtures/check/schema.ddl";
+
+/// P2: a file that does not deserialize exits 2 with `error: <file>:<line>:<column>: <message>`.
+#[test]
+fn parse_errors_have_positions() {
+    let cases = [
+        (
+            "unknown-key.toml",
+            format!("{SMALL}colour = \"red\"\n"),
+            (12, 1),
+        ),
+        (
+            "no-column.toml",
+            "format = 1\nname = \"shop\"\n\n[[concepts]]\nname = \"customer\"\ntable = \"Customer\"\nkey = [\"Customer_Id\"]\n\n[[concepts.attributes]]\nname = \"segment\"\n".to_owned(),
+            (9, 1),
+        ),
+        (
+            "name-type.toml",
+            "format = 1\nname = \"shop\"\n\n[[concepts]]\nname = 3\n".to_owned(),
+            (5, 8),
+        ),
+        (
+            "relationship-without-name.toml",
+            format!("{SMALL}\n[[relationships]]\nfrom = \"customer\"\nto = \"customer\"\ncardinality = \"one-to-one\"\n"),
+            (13, 1),
+        ),
+    ];
+    for (name, text, (line, column)) in cases {
+        let file = scratch(name, &text);
+        let Err(ontoform::ontology::OntologyError::Toml { message, .. }) = parse(&text) else {
+            panic!("{name} should not parse");
+        };
+        let run = ontoform(&["check", &file, "--ddl", SCHEMA]);
+        assert_eq!(run.code, Some(2), "{name}: {run:?}");
+        assert_eq!(run.stdout, "", "{name}");
+        assert_eq!(
+            run.stderr,
+            format!("error: {file}:{line}:{column}: {message}\n"),
+            "{name}"
+        );
+    }
+}
+
+/// AC3: exit codes.
+#[test]
+fn exit_codes() {
+    let fixture = |name: &str| format!("tests/fixtures/check/{name}");
+    // Any error-level diagnostic: 1.
+    assert_eq!(
+        ontoform(&["check", &fixture("unknown-column.toml"), "--ddl", SCHEMA]).code,
+        Some(1)
+    );
+    assert_eq!(
+        ontoform(&["check", &fixture("missing-key.toml"), "--ddl", SCHEMA]).code,
+        Some(1)
+    );
+    // No problem: 0.
+    assert_eq!(
+        ontoform(&["check", &fixture("valid.toml"), "--ddl", SCHEMA]).code,
+        Some(0)
+    );
+    // No --ddl: a usage error.
+    assert_eq!(ontoform(&["check", &fixture("valid.toml")]).code, Some(2));
+    // Missing, unreadable or unparsable inputs: 2.
+    let invalid = scratch("invalid.toml", "format = \n");
+    let unknown_key = scratch(
+        "unknown-top-key.toml",
+        "format = 1\nname = \"x\"\nextra = 1\n",
+    );
+    let bad_ddl = scratch("bad.ddl", "CREATE TABLE A (x int\n");
+    let not_ddl = scratch("not.ddl", "DROP TABLE A\n");
+    for args in [
+        vec!["check", "tests/fixtures/check/absent.toml", "--ddl", SCHEMA],
+        vec![
+            "check",
+            &fixture("valid.toml"),
+            "--ddl",
+            "tests/fixtures/check/absent.ddl",
+        ],
+        vec!["check", "tests/fixtures/check", "--ddl", SCHEMA],
+        vec!["check", &invalid, "--ddl", SCHEMA],
+        vec!["check", &unknown_key, "--ddl", SCHEMA],
+        vec!["check", &fixture("valid.toml"), "--ddl", &bad_ddl],
+        vec!["check", &fixture("valid.toml"), "--ddl", &not_ddl],
+    ] {
+        let run = ontoform(&args);
+        assert_eq!(run.code, Some(2), "{args:?}: {run:?}");
+        assert!(run.stderr.starts_with("error: "), "{args:?}: {run:?}");
+        assert_eq!(run.stdout, "", "{args:?}");
+    }
+    // Only warnings: 0, or 1 with --deny-warnings.
+    let warnings = fixture("abstract-concept.toml");
+    let run = ontoform(&["check", &warnings, "--ddl", SCHEMA]);
+    assert_eq!(run.code, Some(0), "{run:?}");
+    assert!(run.stdout.contains("warning[abstract-concept]"));
+    let run = ontoform(&["check", &warnings, "--ddl", SCHEMA, "--deny-warnings"]);
+    assert_eq!(run.code, Some(1), "{run:?}");
+    assert_eq!(run.stderr, "");
+}
+
+/// AC4: 100 runs give byte-identical output and exit code, and diagnostics are sorted.
+#[test]
+fn output_is_deterministic() {
+    let text = format!(
+        "{SMALL}values = {{}}\n\n[[concepts]]\nname = \"party\"\n\n[[concepts]]\nname = \"order\"\ntable = \"Orderz\"\n\n[[metrics]]\nname = \"m\"\nconcept = \"nobody\"\naggregation = \"total\"\nmeasure = \"x\"\nfilter = \"a =\"\n\n[[rules]]\nname = \"m\"\nstatement = \"s\"\npredicate = \"Nope.x = 1 AND y = 2\"\n"
+    );
+    let file = scratch("many-problems.toml", &text);
+    for format in ["human", "json"] {
+        let first = ontoform(&["check", &file, "--ddl", SCHEMA, "--format", format]);
+        assert_eq!(first.code, Some(1), "{first:?}");
+        assert!(first.stdout.lines().count() >= 8, "{}", first.stdout);
+        for _ in 1..100 {
+            assert_eq!(
+                ontoform(&["check", &file, "--ddl", SCHEMA, "--format", format]),
+                first
+            );
+        }
+    }
+    let diagnostics = check(&parse_text(&text), &fixture_schema());
+    let keys: Vec<(Pos, &str, &str)> = diagnostics
+        .iter()
+        .map(|d| (d.pos, d.code.name(), d.message.as_str()))
+        .collect();
+    let mut sorted = keys.clone();
+    sorted.sort();
+    assert_eq!(keys, sorted);
+}
+
+/// AC7: JSON Lines with exactly the six keys, in order, with the right types.
+#[test]
+fn json_output_fields() {
+    let file = "tests/fixtures/check/output-sample.toml";
+    let run = ontoform(&["check", file, "--ddl", SCHEMA, "--format", "json"]);
+    assert_eq!(run.code, Some(1), "{run:?}");
+    let expected = check(&parse_fixture("output-sample.toml"), &fixture_schema());
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    assert_eq!(lines.len(), expected.len());
+    assert!(lines.len() >= 2);
+    for (line, diagnostic) in lines.iter().zip(&expected) {
+        let value: serde_json::Value = serde_json::from_str(line).unwrap();
+        let object = value.as_object().unwrap();
+        let keys: Vec<&str> = line
+            .trim_start_matches('{')
+            .split(",\"")
+            .map(|part| part.trim_start_matches('"').split('"').next().unwrap())
+            .collect();
+        assert_eq!(
+            keys,
+            ["code", "severity", "file", "line", "column", "message"],
+            "{line}"
+        );
+        assert_eq!(object.len(), 6);
+        assert_eq!(object["code"], diagnostic.code.name());
+        assert_eq!(object["severity"], diagnostic.severity().as_str());
+        assert_eq!(object["file"], file);
+        assert_eq!(object["line"].as_u64(), Some(diagnostic.pos.line as u64));
+        assert_eq!(
+            object["column"].as_u64(),
+            Some(diagnostic.pos.column as u64)
+        );
+        assert_eq!(object["message"], diagnostic.message.as_str());
+    }
+}
+
+/// AC8: a newer format is refused with its own code, exit 1, not a parse error.
+#[test]
+fn refuses_newer_format() {
+    for format in ["2", "\"1\""] {
+        let file = scratch(
+            &format!("format-{}.toml", format.len()),
+            &format!("format = {format}\nname = \"x\"\n\n[[concepts]]\nname = \"a\"\nshape = \"new in format 2\"\n"),
+        );
+        let run = ontoform(&["check", &file, "--ddl", SCHEMA]);
+        assert_eq!(run.code, Some(1), "{run:?}");
+        assert_eq!(run.stderr, "");
+        assert_eq!(run.stdout.lines().count(), 1, "{run:?}");
+        assert!(
+            run.stdout.contains("error[unsupported-format-version]"),
+            "{run:?}"
+        );
+    }
+    let file = scratch("no-format.toml", "name = \"x\"\n");
+    let run = ontoform(&["check", &file, "--ddl", SCHEMA]);
+    assert_eq!(run.code, Some(1));
+    assert_eq!(
+        run.stdout,
+        format!("{file}:1:1: error[missing-format-version]: the file has no `format`; add `format = 1`\n")
     );
 }

@@ -15,6 +15,8 @@ struct Cli {
 /// The subcommands.
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Validate an ontology against the DDL. Never calls an LLM or the network.
+    Check(check::CheckArgs),
     /// Measure agent accuracy on the ACME Insurance benchmark (needs the `eval` feature).
     Eval(eval::EvalArgs),
 }
@@ -22,7 +24,7 @@ enum Command {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match run(cli) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => ExitCode::from(code),
         Err(error) => {
             eprintln!("error: {error:#}");
             ExitCode::from(exit_code(&error))
@@ -30,21 +32,83 @@ fn main() -> ExitCode {
     }
 }
 
-/// Runs the command.
-fn run(cli: Cli) -> anyhow::Result<()> {
+/// Runs the command and returns its exit code.
+fn run(cli: Cli) -> anyhow::Result<u8> {
     match cli.command {
-        Command::Eval(args) => eval::run(args),
+        Command::Check(args) => check::run(&args),
+        Command::Eval(args) => eval::run(args).map(|()| 0),
     }
 }
 
-/// The exit code for `error`: the harness's own code when it has one, else 1.
+/// The exit code for `error`: 2 for an input `check` cannot read, the harness's own code when
+/// it has one, else 1.
 fn exit_code(error: &anyhow::Error) -> u8 {
+    if error
+        .downcast_ref::<ontoform::check::CheckError>()
+        .is_some()
+    {
+        return 2;
+    }
     #[cfg(feature = "eval")]
     if let Some(bench) = error.downcast_ref::<ontoform::bench::BenchError>() {
         return u8::try_from(bench.exit_code()).unwrap_or(1);
     }
     let _ = error;
     1
+}
+
+/// `ontoform check` (spec 01).
+mod check {
+    use std::io::Write;
+    use std::path::PathBuf;
+
+    use anyhow::Context;
+    use clap::{Args, ValueEnum};
+    use ontoform::check::{check, exit_code, load, render_human, render_json};
+
+    /// How diagnostics are printed.
+    #[derive(Debug, Clone, Copy, ValueEnum)]
+    pub enum Format {
+        /// One line per diagnostic: `<file>:<line>:<column>: error[<code>]: <message>`.
+        Human,
+        /// JSON Lines: one object per diagnostic.
+        Json,
+    }
+
+    /// Flags of `ontoform check`.
+    #[derive(Debug, Args)]
+    pub struct CheckArgs {
+        /// The ontology file.
+        #[arg(default_value = "ontology.toml")]
+        ontology: PathBuf,
+        /// The database's DDL.
+        #[arg(long)]
+        ddl: PathBuf,
+        /// Exit with code 1 on any warning.
+        #[arg(long)]
+        deny_warnings: bool,
+        /// The output format.
+        #[arg(long, value_enum, default_value_t = Format::Human)]
+        format: Format,
+    }
+
+    /// Checks the ontology, prints the diagnostics on stdout and returns the exit code.
+    /// Unreadable inputs are a `CheckError`, which `main` maps to exit code 2.
+    pub fn run(args: &CheckArgs) -> anyhow::Result<u8> {
+        let (parsed, schema) = load(&args.ontology, &args.ddl)?;
+        let diagnostics = check(&parsed, &schema);
+        let file = args.ontology.display().to_string();
+        let text = match args.format {
+            Format::Human => render_human(&file, &diagnostics),
+            Format::Json => render_json(&file, &diagnostics),
+        };
+        let mut stdout = std::io::stdout().lock();
+        stdout
+            .write_all(text.as_bytes())
+            .and_then(|()| stdout.flush())
+            .context("writing the diagnostics")?;
+        Ok(exit_code(&diagnostics, args.deny_warnings))
+    }
 }
 
 /// `eval` in a build without the `eval` feature: refuses with a message.
