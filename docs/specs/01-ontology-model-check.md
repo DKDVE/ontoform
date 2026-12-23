@@ -1,6 +1,6 @@
 # 01 — Ontology model (TOML) and `check`
 
-**Status:** Plan approved
+**Status:** In progress
 **Backlog item:** 01 · **Depends on:** none
 
 Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
@@ -731,3 +731,13 @@ These go beyond the spec's decisions; the person approved all of them on 2026-12
 None open. The two raised in the previous version were settled by P6 (item 06 matches
 relationships by name) and P7 (item 05's IRIs get a per-kind segment, a plan-stage question
 there).
+
+### Measurements
+
+Recorded by the build (AC10; Dependencies, binary size and build time). Machine: WSL2 on
+Linux 6.6.87.2, Intel(R) Core(TM) i5-10300H CPU @ 2.50GHz, 8 logical CPUs; rustc 1.100.1.
+Model: none, cache: none (`check` makes no LLM call).
+
+| When | Commit | Stripped `--no-default-features` release binary | Clean `--no-default-features` release build |
+|---|---|---|---|
+| Before (2026-12-23) | `main` at `47e8522` | 813,384 bytes | 69.3 s (1 run, empty target directory) |
