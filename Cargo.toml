@@ -8,11 +8,14 @@ description = "Ontology as code: generate, check, export and serve a business on
 publish = false
 
 [dependencies]
-# Always built: the `schema` module (item 01's `check` reuses it) and the CLI.
-sqlparser = { version = "0.64", default-features = false }
+# Always built: the `schema`, `ontology` and `check` modules and the CLI. The `visitor`
+# feature lets `check` walk filter and predicate expressions (spec 01, plan decision P1).
+sqlparser = { version = "0.64", default-features = false, features = ["visitor"] }
 clap = { version = "4.6", features = ["derive"] }
 thiserror = "2.0"
 anyhow = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+toml = "0.8"
 # Only with the `eval` feature (the ACME harness, spec 00).
 dag-agent = { version = "0.1", default-features = false, optional = true }
 rusqlite = { version = "0.44", features = ["bundled", "hooks"], optional = true }
@@ -20,8 +23,6 @@ csv = { version = "1.4", optional = true }
 tokio = { version = "1.54", features = ["rt", "macros"], optional = true }
 tempfile = { version = "3.27", optional = true }
 sha2 = { version = "0.11", optional = true }
-serde = { version = "1.0", features = ["derive"], optional = true }
-toml = { version = "0.8", optional = true }
 # Already built for dag-agent; needed to implement its `NodeExecutor` trait.
 async-trait = { version = "0.1", optional = true }
 
@@ -30,6 +31,8 @@ proptest = "1.12"
 tokio = { version = "1.54", features = ["rt", "macros", "test-util"] }
 # Only for the test that pins RIG_LENGTH_NO_ANSWER; the rig dag-agent already uses.
 rig = "0.47"
+# Only to parse `check --format json` output independently of the code that writes it.
+serde_json = "1.0"
 
 [features]
 default = []
@@ -41,10 +44,7 @@ eval = [
     "dep:tokio",
     "dep:tempfile",
     "dep:sha2",
-    "dep:serde",
-    "dep:toml",
     "dep:async-trait",
-    "sqlparser/visitor",
 ]
 
 [[test]]
