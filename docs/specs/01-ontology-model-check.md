@@ -443,7 +443,8 @@ still links the concepts for item 04's `join_path`. Relationships accept `rename
 other named entry: AC11 accepts `renamed_from` "on named entries", and since P4 relationships
 are named entries. `check` only accepts the field (it is not checked against anything, as for
 the other kinds); what `diff` does with it on a relationship is item 06's to decide (see the
-question for the person below). Table and column names
+question for the person below). (Resolved 2026-12-23 by item 06, Decision 06.20: matched by name, with
+`renamed_from` for renames.) Table and column names
 match the DDL ignoring ASCII case, as SQLite does. The `id` in the README's current example
 becomes `name`; it gains `format = 1` and a top-level `name`, and its relationship gets a
 `name` and a `join`.

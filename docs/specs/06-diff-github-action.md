@@ -1,6 +1,6 @@
 # 06 — `diff` and a GitHub Action
 
-**Status:** Approved
+**Status:** In review
 **Backlog item:** 06 · **Depends on:** 01 (not on item 07: Decision 06.8)
 
 Sources cited below. Every `path:line` points to:
@@ -12,7 +12,7 @@ Sources cited below. Every `path:line` points to:
 
 A reviewer opening a pull request that changes `ontology.toml` sees, in one comment on the pull
 request, what changed in business terms: "concept `Claim` gained attribute `reported date`",
-"metric `total loss`: definition changed from `<old>` to `<new>`", "relationship `Policy → Agent`
+"metric `total loss`: definition changed from `<old>` to `<new>`", "relationship `policy_agent` (`Policy → Agent`)
 removed", "concept `Insured` renamed from `PolicyHolder`". `ontoform diff` produces that summary
 locally from two files, as text, Markdown or JSON. A composite GitHub Action at the root of this
 repository fetches the base version of the ontology itself, runs `ontoform check`, fails the pull
@@ -103,7 +103,21 @@ relationship a required `name`, unique among relationships (item 01, Decision 01
 P3 and P4), because two relationships can link the same pair of concepts. AC2's "relationships
 have no name ... and are matched by `from`, `to` and join columns" predates P4. Whether
 relationships are now matched by name is a decision for the person, raised in item 01's plan
-(Questions for the person), not one for item 06's plan stage. Relationships also accept `renamed_from` (item 01, AC11).
+(Questions for the person), not one for item 06's plan stage. Relationships also accept
+`renamed_from` (item 01, AC11). Resolved 2026-12-23 by 06.20 (item 01, plan decisions P5 and P6).
+
+Further decision for this item (2026-12-23, seventh round: relationship names, after item 01's
+plan decisions P4 to P6):
+
+- **06.20 — Relationships are matched by name.** `diff` matches a relationship in the two files
+  by its `name`, not by `from`, `to` and join columns, and renames go through `renamed_from`
+  exactly as for the other named entries (06.2, 06.9, 06.12 to 06.15). A relationship whose
+  `from`, `to`, `cardinality`, `join` or `description` differs under the same name is
+  "relationship changed" (but see Open question 7 for a `from` or `to` that only follows a
+  concept rename); a new name without `renamed_from` is one removal and one addition.
+  Reason: two relationships can link the same pair of concepts, for example a holder role and an
+  agent role between the same concepts (item 01, P4), so `(from, to)` plus join columns is not
+  an identity, and two such relationships without `join` could not be told apart at all.
 
 ## Effect on the three goals
 
@@ -126,20 +140,22 @@ relationships are now matched by name is a decision for the person, raised in it
 
 - [ ] AC1 — The test enumerates every variant of `diff`'s change-kind type, and each variant has a
   committed pair of fixture files that produces exactly that change and nothing else. The variants
-  include at least: concept added, removed, renamed and changed (table or description); attribute
-  added, removed, renamed and changed; relationship added, removed and changed; metric added,
+  include at least: concept added, removed, renamed and changed (table, key or description); attribute
+  added, removed, renamed and changed; relationship added, removed, renamed and changed (`from`,
+  `to`, `cardinality`, `join` or description, 06.20); metric added,
   removed, renamed and changed; rule added, removed, renamed and changed; ontology metadata
-  changed (name, base IRI); attribute value added, removed and meaning changed (06.19). A further
+  changed (name, base IRI, description); attribute value added, removed and meaning changed (06.19). A further
   test changes each field of item 01's model, one at a time, and requires a non-empty diff for
-  each. One more fixture pair renames an attribute with `renamed_from` and changes one value's
+  each, except `renamed_from`, which is not a change in itself and is covered by AC2 (a stale
+  `renamed_from` gives an empty diff, 06.13). One more fixture pair renames an attribute with `renamed_from` and changes one value's
   meaning; its diff is exactly two changes, "attribute renamed" and "value meaning changed" with
   the old and new meaning, and no attribute or value removed or added (06.2, 06.19).
   (checked by: `tests/diff.rs::each_change_kind_has_a_fixture`,
   `tests/diff.rs::every_field_change_is_reported` and
   `tests/diff.rs::renamed_attribute_values_compared`)
-- [ ] AC2 — `renamed_from` is accepted on named entries (concepts, attributes, metrics, rules);
-  relationships have no name (item 01, Decision 01.5) and are matched by `from`, `to` and join
-  columns. A rename is reported only when a new entry's `renamed_from` names an entry of the old
+- [ ] AC2 — `renamed_from` is accepted on every named entry (concepts, attributes,
+  relationships, metrics, rules), and every named entry is matched by its name, relationships
+  included (06.20; item 01, plan decisions P4 and P5). A rename is reported only when a new entry's `renamed_from` names an entry of the old
   file that is absent from the new one, and the old file has no entry under the new entry's
   current name; the same change without `renamed_from` is one removal and
   one addition (06.2). If the old file has neither the `renamed_from` name nor the entry's
@@ -150,7 +166,8 @@ relationships are now matched by name is a decision for the person, raised in it
   old file holding both the `renamed_from` name and the current name (stale: no rename, the old
   entry is reported removed, 06.14), and a copied entry, where the new file keeps A and adds B
   with `renamed_from = "A"` (B is a plain addition with a note that `renamed_from` was ignored
-  because A still exists; never exit 2, 06.15).
+  because A still exists; never exit 2, 06.15). Each of these fixtures exists once for a
+  concept and once for a relationship (06.20).
   (checked by: `tests/diff.rs::renames_need_renamed_from`)
 - [ ] AC3 — Reordering keys, reformatting whitespace or reordering entries in a file, with no
   change in meaning, produces an empty diff and exit code 0 (06.7).
@@ -191,6 +208,11 @@ relationships are now matched by name is a decision for the person, raised in it
   exactly 1 ontoform comment holding the latest diff. On a pull request from a fork, `check`
   still fails an invalid ontology and no comment is attempted. (checked by: those runs, linked in
   this spec)
+- [ ] AC8 — Relationships are matched by name (06.20): a fixture pair holding two relationships
+  between the same two concepts, one of which is abstract so neither needs `join` (item 01, P3),
+  that changes the cardinality of one of them gives exactly one change, "relationship changed",
+  naming that relationship.
+  (checked by: `tests/diff.rs::relationships_matched_by_name`)
 
 ## Constraints from CLAUDE.md
 
@@ -213,7 +235,8 @@ relationships are now matched by name is a decision for the person, raised in it
 - **`check` needs the DDL.** `check` validates against the DDL (item 01, Decision X2) and refuses
   to run without one (item 01 AC3), so the Action passes it the `ddl` input (06.17).
 - **Missed renames.** A rename without `renamed_from` (06.2) shows as a removal and an addition;
-  reviewers then miss that references were meant to follow.
+  reviewers then miss that references were meant to follow. Since 06.20 this includes
+  relationships: renaming one without `renamed_from` is a removal and an addition.
 - **Comment spam.** An Action that posts a new comment on every push floods the pull request; it
   must update one comment (AC7).
 - **Forks and secrets.** Pull requests from forks get a read-only token by default, so the Action
@@ -231,6 +254,34 @@ relationships are now matched by name is a decision for the person, raised in it
 4. (plan stage) How the comment's Markdown is produced from the JSON output (06.6), or whether
    the Action also calls `--format markdown`.
 5. (plan stage) Whether `tests/action.rs` needs a YAML parser as a dev-dependency.
+6. Which entries a name is matched against (raised 2026-12-23 by the spec review; not plan
+   stage, as it decides exit codes, AC2 and AC4). Item 01 gives relationships their own name
+   namespace, while concepts, metrics and rules share one (item 01, P4), so a relationship may
+   carry the same name as a concept. 06.12 to 06.15 look up "the entry's current name" and "the
+   `renamed_from` name" in the old file without saying among which entries. Example: a new
+   relationship `claim_link` with `renamed_from = "claim"`, where the old file has a concept
+   `claim` and no relationship `claim`: a rename under one reading, exit 2 under the other.
+   Proposal: an entry is matched, and its `renamed_from` resolved, only against entries of the
+   same kind in the old file: relationships against relationships, concepts against concepts,
+   metrics against metrics, rules against rules, and an attribute against the attributes of its
+   concept (or of the concept that concept was renamed from); `renamed_from` cannot cross
+   concepts, so an attribute moved to another concept is one removal and one addition. The
+   example then exits 2, and AC2 gains that fixture.
+7. Whether a reference that only follows a rename is a change (raised 2026-12-23 by the spec
+   review; not plan stage, as it decides what `diff` reports and AC1's "exactly that change"
+   for the concept-renamed fixture). When concept `policy` is renamed to `contract` with
+   `renamed_from`, every relationship's `from`/`to` and every metric's `concept` naming it must
+   change too; under 06.20 as written each would also be reported as changed. Proposal: a
+   reference whose old value is the old name of an entry renamed in this diff, and whose new
+   value is that entry's new name, is not reported as a change; any other change to the entry is.
+   The concept-renamed fixture of AC1 then includes one relationship and one metric that name
+   the concept, and the diff is exactly the one "concept renamed".
+8. Whether the order of items inside a list field is meaningful (raised 2026-12-23 by the spec
+   review; not plan stage, as it decides AC3's "formatting only" case). 06.7 makes entry order
+   not meaningful but says nothing about the pairs of a relationship's `join`, a concept's `key`
+   or a metric's `grain`. Proposal: `join` and `grain` are sets (reordering is not a change);
+   `key` keeps its order, because item 05 builds R2RML subject IRIs from the key columns in
+   order (item 05, Decision 05.7), so reordering it is "concept changed".
 
 ## How
 
