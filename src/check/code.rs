@@ -222,9 +222,15 @@ mod tests {
 
     #[test]
     fn all_lists_every_variant_once() {
-        for code in Code::ALL {
-            assert_eq!(Code::ALL[code.index()], code);
+        // `index()` is exhaustive, so every variant has a slot; each slot holding the variant
+        // whose index it is rules out duplicates and swaps, and with 25 distinct indexes in 25
+        // slots no variant can be missing.
+        for (position, code) in Code::ALL.iter().enumerate() {
+            assert_eq!(code.index(), position, "{}", code.name());
         }
+        let mut indexes: Vec<usize> = Code::ALL.iter().map(|c| c.index()).collect();
+        indexes.dedup();
+        assert_eq!(indexes.len(), Code::ALL.len());
     }
 
     #[test]

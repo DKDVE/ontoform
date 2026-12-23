@@ -179,7 +179,9 @@ fn sql_references(
     let mut found = Vec::new();
     for relation in &refs.relations {
         if let Some(name) = &relation.table {
-            if schema.table(name).is_none() {
+            // `FROM x` where `x` is a CTE the expression defines is not a DDL table.
+            let cte = refs.relation(name).is_some_and(|r| r.table.is_none());
+            if schema.table(name).is_none() && !cte {
                 found.push((
                     Code::UnknownSqlTable,
                     format!("{what} names table `{name}`, which is not in the DDL"),
@@ -235,7 +237,7 @@ fn sql_references(
                     }
                     None => schema.tables_with_column(name).next().is_some(),
                 };
-                if visible || derived {
+                if visible || derived || refs.defines_column(name) {
                     continue;
                 }
                 if let (Some(table), Some(_)) = (table, schema.tables_with_column(name).next()) {
@@ -358,6 +360,20 @@ mod tests {
         assert!(codes(
             "EXISTS (SELECT 1 FROM Customer AS k WHERE k.Segment_Code = 'R')",
             false
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn ctes_and_projection_aliases_are_not_unknown() {
+        assert!(codes(
+            "EXISTS (WITH x AS (SELECT Customer_Id FROM Customer) SELECT 1 FROM x WHERE x.Customer_Id = Orders.Customer_Id)",
+            true
+        )
+        .is_empty());
+        assert!(codes(
+            "Amount > (SELECT avg(Amount) AS a FROM Orders o2 ORDER BY a)",
+            true
         )
         .is_empty());
     }

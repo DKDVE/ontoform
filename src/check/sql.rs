@@ -3,7 +3,9 @@
 
 use std::ops::ControlFlow;
 
-use sqlparser::ast::{Expr, Ident, ObjectName, TableFactor, Visit, Visitor};
+use sqlparser::ast::{
+    Expr, Ident, ObjectName, Query, Select, SelectItem, TableFactor, Visit, Visitor,
+};
 use sqlparser::dialect::SQLiteDialect;
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::Token;
@@ -55,9 +57,19 @@ pub(crate) struct Refs {
     pub(crate) relations: Vec<Relation>,
     /// Column references: every `Identifier` and `CompoundIdentifier`.
     pub(crate) columns: Vec<ColumnRef>,
+    /// Names the expression defines for its own use: CTE names (`WITH x AS ...`), which count
+    /// as derived tables, and projection aliases (`SELECT a AS b ... ORDER BY b`).
+    pub(crate) defined_columns: Vec<String>,
 }
 
 impl Refs {
+    /// Whether `name` is a projection alias the expression defines, ignoring ASCII case.
+    pub(crate) fn defines_column(&self, name: &str) -> bool {
+        self.defined_columns
+            .iter()
+            .any(|c| c.eq_ignore_ascii_case(name))
+    }
+
     /// The relation whose alias (or, without one, table name) is `name`, ignoring ASCII case.
     pub(crate) fn relation(&self, name: &str) -> Option<&Relation> {
         self.relations
@@ -86,6 +98,25 @@ struct Collect {
 
 impl Visitor for Collect {
     type Break = ();
+
+    fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<()> {
+        for cte in query.with.iter().flat_map(|with| &with.cte_tables) {
+            self.refs.relations.push(Relation {
+                table: None,
+                alias: Some(cte.alias.name.value.clone()),
+            });
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_select(&mut self, select: &Select) -> ControlFlow<()> {
+        for item in &select.projection {
+            if let SelectItem::ExprWithAlias { alias, .. } = item {
+                self.refs.defined_columns.push(alias.value.clone());
+            }
+        }
+        ControlFlow::Continue(())
+    }
 
     fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
         match factor {
@@ -180,6 +211,15 @@ mod tests {
     fn functions_literals_and_stars_are_not_columns() {
         let found = refs("upper(a) = 'X' AND (SELECT count(*) FROM T) > 0 AND b IS NOT NULL");
         assert_eq!(found.columns, vec![column(None, "a"), column(None, "b")]);
+    }
+
+    #[test]
+    fn ctes_and_projection_aliases_are_defined_names() {
+        let found =
+            refs("EXISTS (WITH x AS (SELECT 1 AS one) SELECT avg(a) AS m FROM x ORDER BY m)");
+        assert_eq!(found.relation("x").map(|r| r.table.is_none()), Some(true));
+        assert!(found.defines_column("M"));
+        assert!(found.defines_column("one"));
     }
 
     #[test]

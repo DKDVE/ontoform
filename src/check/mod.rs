@@ -229,6 +229,30 @@ mod tests {
         }
 
         #[test]
+        fn fragment_files_never_panic(parts in prop::collection::vec(prop::sample::select(vec![
+            "format = 1\n", "format = 2\n", "name = \"x\"\n", "name = \"\"\n",
+            "\n[[concepts]]\nname = \"a\"\n", "table = \"Orders\"\n", "table = \"Nope\"\n",
+            "key = []\n", "key = [\"Order_Id\", \"Q\"]\n",
+            "\n[[concepts.attributes]]\nname = \"s\"\ncolumn = \"Status_Code\"\n",
+            "values = { A = \"a\" }\n", "values = { \"\" = 1 }\n",
+            "\n[[relationships]]\nname = \"r\"\nfrom = \"a\"\nto = \"a\"\ncardinality = \"one-to-one\"\n",
+            "join = [{ from = \"Order_Id\", to = \"x\" }]\n",
+            "\n[[metrics]]\nname = \"m\"\nconcept = \"a\"\naggregation = \"sum\"\nmeasure = \"Amount\"\n",
+            "filter = \"Amount > (SELECT max(Quantity) FROM Order_Line l WHERE l.Order_Id = Orders.Order_Id)\"\n",
+            "grain = [\"s\", \"t\"]\n",
+            "\n[[rules]]\nname = \"q\"\nstatement = \"s\"\n", "predicate = \"y.z = 1 OR \\\"w\\\" IS NULL\"\n",
+        ]), 0..12)) {
+            let text: String = parts.concat();
+            if let Ok(parsed) = parse(&text) {
+                let lines = text.lines().count().max(1);
+                for d in check(&parsed, &schema()) {
+                    prop_assert!(d.pos.line >= 1 && d.pos.line <= lines, "{d:?}");
+                }
+                let _ = check_without_schema(&parsed);
+            }
+        }
+
+        #[test]
         fn lines_are_inside_the_file((concepts, relationships) in files()) {
             let text = render(&concepts, &relationships, &pool());
             let lines = text.lines().count().max(1);

@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ontoform::check::{check, check_without_schema, Code, Diagnostic};
+use ontoform::check::{check, check_without_schema, render_human, Code, Diagnostic};
 use ontoform::ontology::{parse, Parsed, Pos};
 use ontoform::schema::{parse_ddl, Schema};
 
@@ -92,11 +92,17 @@ fn expected_pos(name: &str) -> Pos {
     }
 }
 
-/// Drops the abstract-concept warnings that fixtures with an abstract concept need.
+/// Drops the abstract-concept warning from the three fixtures that need an abstract concept;
+/// every other fixture keeps all its diagnostics.
 fn without_abstract(diagnostics: Vec<Diagnostic>, code: Code) -> Vec<Diagnostic> {
+    let needs_abstract = [
+        Code::MetricOnAbstractConcept,
+        Code::KeyWithoutTable,
+        Code::AttributeWithoutTable,
+    ];
     diagnostics
         .into_iter()
-        .filter(|d| code == Code::AbstractConcept || d.code != Code::AbstractConcept)
+        .filter(|d| !(needs_abstract.contains(&code) && d.code == Code::AbstractConcept))
         .collect()
 }
 
@@ -127,7 +133,23 @@ fn each_code_has_a_fixture() {
         let found = without_abstract(check(&parse_fixture(name), &schema), *code);
         assert_eq!(found.len(), 1, "{name}: {found:#?}");
         assert_eq!(found[0].code, *code, "{name}: {found:#?}");
-        assert_eq!(found[0].pos, expected_pos(name), "{name}: {found:#?}");
+        let pos = expected_pos(name);
+        assert_eq!(found[0].pos, pos, "{name}: {found:#?}");
+        // The human output names the file and line, and prints the code as `severity[code]`.
+        let line = render_human(name, &found);
+        let prefix = format!(
+            "{name}:{}:{}: {}[{}]: ",
+            pos.line,
+            pos.column,
+            code.severity().as_str(),
+            code.name()
+        );
+        assert!(line.starts_with(&prefix), "{line}");
+        assert!(
+            line.contains(&format!("error[{}]", code.name()))
+                || line.contains(&format!("warning[{}]", code.name())),
+            "{line}"
+        );
     }
     assert!(check(&parse_fixture("valid.toml"), &schema).is_empty());
 }
