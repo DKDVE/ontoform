@@ -441,6 +441,23 @@ Taken by the project owner on the first version of this plan.
   problem list counts as the model's own words for AC7's leak check; cut-off replies are not
   cached (risk noted below; to be fixed upstream by dag-agent's backlog item 12).
 
+Further plan decisions (person, 2026-12-23, second round), on the choices left open:
+
+- **P3 — Choices accepted as proposed.** `--model` and `--cache` are required and `--output`
+  defaults to `ontology.toml`; a reviewer answer that is not valid JSON of its shape goes through
+  the repair loop, and a `key` field in it is ignored (02.14); a reply wrapped in a single code
+  fence is unwrapped; docs appear in the prompt numbered, without file names; a node context over
+  the limit exits 1.
+- **P4 — The reviewer may not add attributes.** An attribute absent from the reviewer's input is
+  an addition like a new concept, relationship, metric or rule (02.16): a problem for the repair
+  loop. The input's attributes are those the `concepts` node gave each concept, identified by the
+  pair (concept name, attribute name). Tested by
+  `tests/extract.rs::reviewer_cannot_add_attributes`.
+- **P5 — A field of only whitespace is empty.** For sampling (02.20), a field is empty when it is
+  empty after trimming whitespace, and that test is used for the threshold, the repeat rule and
+  the "empty in every row" rule; values are otherwise kept untrimmed. Answer 7 below applies it. Tested by
+  `tests/extract.rs::whitespace_fields_are_empty`.
+
 ### Answers to the plan-stage questions
 
 1. **dag-agent API (Open question 1).** No `engine::execute` and no pipeline file. ontoform
@@ -467,10 +484,16 @@ Taken by the project owner on the first version of this plan.
    goes on. Two `.csv` files whose stems both match one table (for example `claim.csv` and
    `Claim.csv`) are an input error, exit 2, before any call: which one to read would otherwise
    depend on the file system.
-7. **Whitespace-only fields (Open question 12).** Non-empty: a field made only of spaces is a
-   value, as in item 00's loader (`src/bench/db.rs:417` tests `field.is_empty()`) and in item 01,
-   where only `""` is empty until this question is answered (item 01, How, answer 1). Item 01's
-   check and this sampling therefore agree: a sampled value is never an empty key.
+7. **Whitespace-only fields (Open question 12).** Decided by P5: a field whose text is empty
+   after `str::trim` (which strips Unicode White_Space, so also U+00A0 and U+3000, not only ASCII
+   spaces and tabs) is empty, so it is not a value, does not count as a non-empty row, and a
+   column whose every field is like that is not sampled or listed. Only the empty check trims: a
+   value that is not empty is kept exactly as the CSV writes it, so ` AG` and `AG` stay two
+   values, and the model sees the codes the data holds. This differs from item 00's loader, which
+   tests `field.is_empty()` (`src/bench/db.rs:417`); item 00 is not changed. Item 01's `check`
+   still treats a whitespace-only `values` key as non-empty (item 01, How, answer 1, which left it
+   to this question); sampling never produces such a key, so a sampled draft cannot meet the
+   difference. Whether `check` should change is for item 01, not decided here.
 
 ### Design
 
@@ -574,13 +597,16 @@ ontoform extract --ddl <PATH> --model <openai:EXACT> --cache <PATH>
     `tests/extract.rs` calls it): `pub fn sample(dir, schema, threshold) -> Result<Sampling, ExtractError>`,
     `Sampling { columns: Vec<SampledColumn>, opened: Vec<PathBuf>, missing_tables: Vec<String> }`,
     `SampledColumn { table, column, values: Vec<String> }` (table and column spelled as in the
-    DDL, values distinct, non-empty, in bytewise order). It lists `<DIR>` with `read_dir`, keeps
+    DDL, values distinct, non-empty after trimming (P5) but written untrimmed, in bytewise
+    order). It lists `<DIR>` with `read_dir`, keeps
     names with the exact extension `csv` whose stem matches a DDL table ignoring ASCII case (as
-    `src/bench/db.rs:74`, `:89`), and opens only those, with the `csv` crate; headers map to DDL
+    `src/bench/db.rs:74`, `:89`), and opens only those, with the `csv` crate at its default `Trim::None`, as item 00 does
+    (`src/bench/db.rs:382`-`:384`), so values reach `sample` untrimmed (P5); headers map to DDL
     columns as in item 00 (`src/bench/db.rs:391`-`:394`, trimmed, ASCII case ignored, unknown
     header is an input error). A column is sampled when it `is_text()`, is not on its own the
     whole primary key, has at least one non-empty field, and its distinct non-empty values are
-    fewer than the threshold and fewer than its non-empty rows (02.20). `opened` lets AC18 assert
+    fewer than the threshold and fewer than its non-empty rows (02.20), where "non-empty" means
+    non-empty after trimming whitespace (P5). `opened` lets AC18 assert
     which files were opened, without file permissions.
   - `prompt.rs`: the five preambles, the node specs and the context check (below).
   - `answer.rs`: the JSON types, reading an answer, the reviewer-scope check (02.16) and the
@@ -622,7 +648,7 @@ earlier node (P1) appends `previous_answer`, `repair`; the reviewer appends `pre
 text (the `repair` section is `Supplied`, so AC7's leak check reads it), an earlier answer is first
 parsed into a plain `serde_json::Value`, whose syntax errors give only a position (for example
 `expected value at line 1 column 1`), and its shape is then checked by ontoform's own messages,
-which name only the keys ontoform expects (the array's name and `name`) and item numbers, never a key the model wrote (for example `item 1 of "metrics" has no string "name"`);
+which name only the keys ontoform expects (the array's name, `attributes` and `name`) and item numbers, never a key the model wrote (for example `item 1 of "metrics" has no string "name"` or `item 2 of "concepts" has attribute 1 with no string "name"`);
 typed deserialization, whose errors quote values, is not used for earlier answers. Later nodes
 receive only the node's accepted answer. `Scripted` and `ReplayOnly` learn the attempt from the
 `repair` input: none means attempt 0, otherwise the `<n>` it starts with.
@@ -640,7 +666,8 @@ is, that answers are one JSON object and nothing else, that `key` is never neede
 values may only use sampled codes (02.22), and asks for business-meaningful attribute names
 (02.19) with an invented example: a column `Ord_Ship_Dt` of a table `Sales_Order` becomes
 `ship_date`, not `ord_ship_dt` (AC19; no ACME name). The reviewer's task says it may correct or
-remove entries but never add a concept, relationship, metric or rule (02.16), and how to read a
+remove entries but never add a concept, relationship, metric, rule or attribute (02.16, P4; an
+attribute is identified by its concept's name and its own name, so renaming one is adding one), and how to read a
 `problems` section.
 
 **Context limit (X3, 02.13).** Before each call, as `src/bench/prompt.rs:89` does: `preamble.len()
@@ -664,8 +691,9 @@ fenced block (```` ```json ```` or ```` ``` ````) is unwrapped first; nothing el
   `deny_unknown_fields`, except that a `key` field is accepted and ignored, since 02.14 decides the
   key). A reply that does not read is a problem for the repair loop, like a `check` error.
 - The four earlier answers are read only for their names, to know what the reviewer was given
-  (02.16): each must be a JSON object holding its array, each item an object with a string
-  `name`. Each is read right after its node answers, before the next node's call. One that is not
+  (02.16, P4): each must be a JSON object holding its array, each item an object with a string
+  `name`; in the `concepts` answer, an item's `attributes`, if present, must be an array of
+  objects each with a string `name`. Each is read right after its node answers, before the next node's call. One that is not
   is repaired (P1): the same node is called again as attempt 1, 2 or 3, with the repair sections
   described under the node table; the first answer that reads is accepted and passed on, and the failed ones are
   not. If attempt 3 still does not read, the run fails with `NotJson` naming the node and the last
@@ -679,7 +707,9 @@ fenced block (```` ```json ```` or ```` ``` ````) is unwrapped first; nothing el
 1. read the answer (above);
 2. 02.16: every concept, relationship, metric and rule name must occur, compared exactly (names are
    case-sensitive in item 01's format), among the names of that kind in the four earlier answers; each that does not is a problem (`reviewer added concept
-   `<name>`, which no earlier node proposed`);
+   `<name>`, which no earlier node proposed`); likewise every attribute, as the pair (concept
+   name, attribute name), must occur among the attributes the `concepts` answer gave that
+   concept (P4; `reviewer added attribute `<attribute>` to concept `<concept>``);
 3. values: with sampling off, every `values` is removed and noted (answer 5), never a problem;
    with sampling on, for an attribute whose concept's table and column match a sampled column
    (ASCII case ignored), each key not among its sampled values is a problem naming the attribute
@@ -749,7 +779,12 @@ summary's elapsed time, which never reaches the draft or a prompt.
 `tests/fixtures/extract/mini/` with a DDL in lower-case types holding a composite-key table, a
 table without a primary key, and the columns AC18 lists, its `data/` directory (CSVs with stems in
 another case, one stray CSV, a `.r2rml` file and a `.CSV` file, each with distinctive strings),
-and two docs. `tests/common/mod.rs` needs `eval` (it uses `ontoform::bench`, `tests/common/mod.rs:143`, and
+and two docs. The DDL also holds two P4 tables, `Sales_Order` (`Ord_Ship_Dt`, `Ord_Status`,
+primary key `Ord_Id`) and `Sales_Line` (`Line_Qty`, primary key `Line_Id`), invented names free of
+ACME's (AC19); `mini/data` has no CSV for either, so they add no sampled column to AC18's four
+(each gives the stderr note of answer 6, and no test expects an empty stderr from `mini`). `tests/fixtures/extract/whitespace/` has its own DDL (text columns, one table per
+case of `whitespace_fields_are_empty`, with no primary key, so the whole-key rule never applies) and its `data/` CSVs, with stems equal to the table names.
+`tests/common/mod.rs` needs `eval` (it uses `ontoform::bench`, `tests/common/mod.rs:143`, and
 `tempfile`), so the new helper is `tests/common_extract/mod.rs`, used by `tests/extract.rs` only:
 `Scripted`, a `NodeExecutor` that answers by node and attempt from a table and records every
 call it sees, and `replay_cli`, which runs the binary in replay mode on a cache `Scripted`
@@ -779,7 +814,9 @@ it through the binary with `replay_cli`.
 | `table_without_primary_key` | AC15: the no-key table's concept has no `key` and `# TODO: choose a key` on the line above its `[[concepts]]`; `tables_without_key` names it; the reviewer is called once; `check` on the draft reports `error[missing-key]` for it; through `replay_cli`: exit 0 and the table's name on stderr |
 | `reviewer_cannot_add` | AC16: a reviewer answer with a new concept, and separately a new relationship, metric and rule, is a problem and goes to repair; one that renames nothing but drops a metric and fixes a description is accepted |
 | `no_data_without_sample_values` | AC17: without `--sample-values`, `Prepared.sampling` is `None` (so `sample()` never ran and no data file was opened), no call has a `sampled_values` section and no `message` contains any of `mini/data`'s distinctive strings |
+| `reviewer_cannot_add_attributes` | P4, on `mini`: the `concepts` answer gives concept `order` (table `Sales_Order`) the attributes `ship_date` (`Ord_Ship_Dt`) and `status` (`Ord_Status`), and concept `order_line` (table `Sales_Line`) the attribute `quantity` (`Line_Qty`). A reviewer answer adding `total` to `order` is a problem naming both, and the repair loop runs; one that moves `status` from `order` to `order_line` is a problem for that concept's new attribute (it is absent from that concept's input); one that drops `status` and fixes `ship_date`'s description is accepted with no repair; an answer still adding an attribute after attempt 3 is `Refused`, exit 1 |
 | `sample_values_under_threshold` | AC18: `sample()` on `mini/data` samples exactly the four columns AC18 lists, values bytewise; `opened` holds only the DDL tables' `.csv` files; with threshold 4, exactly three; the stray, `.r2rml` and `.CSV` files' strings appear in no prompt or draft; the draft from `Scripted` carries the values, passes `check`, and its header names exactly the sampled columns; a fixture whose sampled values push `concepts` past a small `--context-limit` gives `ContextTooLarge` naming `concepts` |
+| `whitespace_fields_are_empty` | P5, on the `whitespace` fixture through `sample()`, at the default threshold unless said: a text column with `AG`, `AG`, `PH`, `PH` and two fields of spaces is sampled with values `AG`, `PH` only; a column whose fields are ` `, ` `, a tab (without trimming, 2 distinct in 3 rows, so sampled) is not sampled and not in `Sampling.columns` (so not in the header); a column `a`, `b`, ` `, ` ` (without trimming, 3 distinct values in 4 rows, so sampled) is not sampled (2 distinct in 2 non-empty rows); a column `a`, `a`, `b`, `c` plus a field of spaces is sampled with `a`, `b`, `c` at the default threshold, and also with threshold 4, where without trimming it would have 4 distinct values and be excluded; a column ` x `, ` x ` is sampled with the one value ` x `, spaces kept |
 | `prompt_asks_for_business_names` | AC19: every preamble contains the business-names sentence; no preamble or template contains, as a whole identifier, ASCII case ignored, any table or column name of the ACME DDL that contains `_` |
 | `unsampled_values_are_repaired_or_dropped` | AC20: the three cases of AC20, with sampling on (unsampled key repaired; still there after attempt 3 is dropped, listed and exit 0; values on an integer column and on a column at the threshold treated the same) and off (dropped, no repair, noted); the dropped case through `replay_cli`: exit 0 and the attribute on stderr |
 
@@ -830,6 +867,10 @@ together with the clean default-features build time before and after (two runs e
 - **A failed recording fails again from its cache.** If a recording ends in `NotJson` or
   `Refused`, its cache holds every failed answer, so re-running on it fails the same way; the
   person deletes the cache before recording again (step 9 says so).
+- **P4 limits what the reviewer can fix.** Renaming an attribute is adding one (P4), so the
+  reviewer cannot turn a copied column name into a business name (02.19); only the `concepts`
+  node can. 02.16 already treats a renamed concept the same way, and AC16 allows only correcting
+  or removing, so no criterion changes.
 - **More calls per run.** With P1, a run makes at most 4 calls per earlier node and 4 reviewer
   calls, 20 in all; each repair input is checked against the context limit like any other
   (AC11).
@@ -854,7 +895,7 @@ Each step: failing test first, then code, `cargo check`, one Conventional Commit
    `extract_in_default_build`, `refuses_alias_model` and the `--docs` half of `leak_check`.
    `feat(extract): command line and input checks`
 4. `src/extract/sample.rs` and the `mini` fixture; the library half of
-   `sample_values_under_threshold`. `feat(extract): sample code values from CSV files`
+   `sample_values_under_threshold`, and `whitespace_fields_are_empty`. `feat(extract): sample code values from CSV files`
 5. `src/extract/answer.rs` and `toml_out.rs`: JSON shapes, header, TOML writer, keys and TODO
    comments; `json_to_toml_is_deterministic`, proptests. `feat(extract): convert the model's JSON
    to ontology TOML`
@@ -866,6 +907,7 @@ Each step: failing test first, then code, `cargo check`, one Conventional Commit
 7. The repair loops (the reviewer's, and the earlier nodes' of P1), the reviewer-scope and
    values checks, no-key tables; `invalid_draft_is_repaired_then_refused`,
    `intermediate_answer_is_repaired_then_refused`, `reviewer_cannot_add`,
+   `reviewer_cannot_add_attributes`,
    `unsampled_values_are_repaired_or_dropped`, `table_without_primary_key`,
    `draft_writes_ddl_keys`. `feat(extract): repair loop`
 8. Record the sizes and build times after; `/verify`. `docs(specs): record item 02 binary sizes`
@@ -920,17 +962,18 @@ Accepted by the person (P2, 2026-12-23):
 Replaced by P1: an earlier node's answer that is not JSON of its shape is repaired up to 3 times
 before the run fails.
 
-Not yet decided by the person (they do not change an acceptance criterion):
+Accepted by the person (P3, 2026-12-23):
 
 - `--model` and `--cache` are always required; `--output` defaults to `ontology.toml`;
 - a reviewer answer that is not valid JSON of its shape is a problem for the repair loop, like a
   `check` error; a `key` in it is ignored rather than refused (02.14);
 - a reply wrapped in one fenced code block is unwrapped;
 - docs appear in the prompt as numbered documents without their file names (AC13);
-- the reviewer may add attributes: 02.16 names concepts, relationships, metrics and rules only;
-- exit 1, not 2, for a node context over the limit, since it can happen after calls were made;
-- whitespace-only fields count as values (answer 7).
+- exit 1, not 2, for a node context over the limit, since it can happen after calls were made.
+
+Changed by the person: the reviewer may not add attributes (P4); a field of only whitespace is
+empty for sampling (P5).
 
 ### Questions for the person
 
-Only the undecided choices above.
+None.
