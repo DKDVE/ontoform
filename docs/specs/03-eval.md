@@ -198,6 +198,21 @@ Further decisions for this item (2026-12-22, fourth round: code values):
 Next to the `generated` row, the person records whether its draft was built with
 `--sample-values` and which columns it sampled, as the report states them (03.11).
 
+**Reading the results (2026-12-25).** Added with the person's authorisation, after the
+diagnosis in [`bench/results/eval/diagnosis.md`](../../bench/results/eval/diagnosis.md).
+
+The `reference` arm's R2RML mapping describes the benchmark's hosted database, not the SQLite
+copy the harness queries:
+- every table it names carries the `myinsurancecompany.omg-pc-database.` prefix;
+- 17 of its 39 queries use tables outside the copy's 13;
+- 12 of the column names it maps exist in no table of the copy.
+
+So the `reference` score measures an ontology mapped to a different database, not a hand-built
+upper bound. The fair comparison is `generated` against `schema`.
+
+All three arms share a 2048-token output limit, which 39 of the 660 replies hit (schema 6,
+generated 18, reference 15).
+
 ## Constraints from CLAUDE.md
 
 - **Every LLM call goes through `ResponseCache`** (AC10). The cache key hashes node ID, input,

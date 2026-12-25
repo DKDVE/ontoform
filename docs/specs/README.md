@@ -45,3 +45,5 @@ settle are in [BACKLOG.md](BACKLOG.md).
 | 06 | `diff` and a GitHub Action | [06-diff-github-action.md](06-diff-github-action.md) | Approved |
 | 07 | Publish 0.1 | [07-publish-0-1.md](07-publish-0-1.md) | Approved |
 | 08 | Schema plus ontology arm | — | Not started |
+| 09 | Reference arm mapped to the SQLite copy | — | Not started |
+| 10 | Output-token limit | — | Not started |
