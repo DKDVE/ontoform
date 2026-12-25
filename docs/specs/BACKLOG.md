@@ -140,3 +140,19 @@ To settle in the spec:
 - What the README states about results, and what it says the numbers do not show.
 - Attribution for the ACME benchmark data in the published crate, and whether any of it ships
   in the crate at all.
+
+## 08 — Schema plus ontology arm
+
+**Goal:** an `eval` arm in which the agent gets the DDL and the generated ontology together, the
+realistic way to use an ontology, reported next to item 03's `schema`, `generated` and
+`reference` arms with the same model, questions, scoring, run count and channel. Added
+2026-12-25 by the person when settling item 03's plan, whose `generated` arm gets the draft
+alone (item 03, D1).
+
+To settle in the spec:
+- How the two are combined in the `context` section (order, labels), and whether the draft's
+  header is stripped as in item 03's `generated` arm.
+- Whether the combined context fits item 03's 65,536-byte limit (03.8) on ACME, measured.
+- Which differences it reports: against `schema` (what the ontology adds to the DDL) and against
+  `generated` (what the DDL adds to the ontology), with item 03's interval rule (03.3).
+- Whether it reuses the committed `bench/generated/acme-ontology.toml` and its pinned SHA-256.

@@ -44,3 +44,4 @@ settle are in [BACKLOG.md](BACKLOG.md).
 | 05 | `export` to RDF/OWL (Turtle) | [05-export-turtle.md](05-export-turtle.md) | Approved |
 | 06 | `diff` and a GitHub Action | [06-diff-github-action.md](06-diff-github-action.md) | Approved |
 | 07 | Publish 0.1 | [07-publish-0-1.md](07-publish-0-1.md) | Approved |
+| 08 | Schema plus ontology arm | — | Not started |

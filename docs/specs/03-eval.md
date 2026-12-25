@@ -99,7 +99,7 @@ Further decisions for this item (2026-12-22, fourth round: code values):
 |---|---|---|
 | Reproducible | + | All three arms replay from committed per-run cache files (X1); the report is byte-identical on replay, because its date is the date recorded with the live run, not the date of the replay. |
 | Lightweight | − (small) | Adds the bootstrap computation and report writers; the reference arm reads `insurance.ttl` and the R2RML mapping as text, so no RDF parser is needed (03.1). Three arms × 44 questions × 5 runs is 660 cache files (03.7), within item 00's 10 MB limit. Contained by putting `eval` behind the same off-by-default Cargo feature, `eval`, as item 00's harness (`Cargo.toml:62-70`). |
-| Honest numbers | + | Puts the generated arm between a floor (DDL only) and a reference, reports every arm and quadrant with confidence intervals and context sizes, and calls a difference real only when intervals do not overlap (03.3). States whether the generated ontology saw sampled data (03.11). Decisions 02.17 to 02.22 were made after the schema arm's LQHS diagnosis, so the generated arm's design saw a diagnosis that summarises the LQHS questions and compares replies with their gold results; `extract` itself never reads the questions or gold SQL (item 02, Decision 02.2); the report says so in AC9's paragraph. Item 02's Decisions 02.23 to 02.25 and 02.27 to 02.29 were added after seeing the first recorded ACME draft, before any `eval` of the generated arm (02.26); AC9's paragraph says so too (added 2026-12-25). |
+| Honest numbers | + | Puts the generated arm between a floor (DDL only) and a reference, reports every arm and quadrant with confidence intervals and context sizes, and calls a difference real only when intervals do not overlap (03.3). States whether the generated ontology saw sampled data (03.11). Decisions 02.17 to 02.22 were made after the schema arm's LQHS diagnosis, so the generated arm's design saw a diagnosis that summarises the LQHS questions and compares replies with their gold results; `extract` itself never reads the questions or gold SQL (item 02, Decision 02.2); the report says so in AC9's paragraph. Item 02's Decisions 02.23 to 02.25 and 02.27 to 02.30 were added after seeing the first recorded ACME draft, before any `eval` of the generated arm (02.26); AC9's paragraph says so too (added 2026-12-25). (Note, 2026-12-25, with the person's authorisation: this read "02.27 to 02.29"; 02.30 was added to match AC9.) |
 
 ## Non-goals
 
@@ -254,23 +254,31 @@ dag-agent 0.1.1 as in the header.
    with the same seed, is made for every arm and every set (overall, each quadrant), so each
    interval depends only on that arm's and set's replies.
 
-### Plan decisions (proposed; the person accepts or changes them with the plan)
+### Plan decisions
 
-None changes an acceptance criterion; each settles how one is met.
+None changes an acceptance criterion; each settles how one is met. Proposed with the plan; the
+person settled D1, D2 and D5 on 2026-12-25 (see "Decisions of the person" below), and D1 is
+written here as settled.
 
 - **D1 — What each arm's `context` holds.** The node spec, preamble and `inputs` are item 00's
   (`src/bench/prompt.rs:23`, `node_spec` at `:51`); only the value of the `context` input differs:
   - `schema`: the DDL text, as today (`src/bench/run.rs:442`).
-  - `generated`: the bytes of `bench/generated/acme-ontology.toml`, header included, and nothing
-    else. The What lists "the ontology that `ontoform extract` generated" as the arm's context.
-    The committed draft maps all 13 DDL tables (13 `table =` lines) and all 65 DDL columns (65
-    `column =` lines), so the model sees every name it can query; it does not see the DDL's column
-    types, `NOT NULL` or key constraints, which only the `schema` arm gets. So the DDL is not
-    added. The draft's five header comment lines (`# ontoform-version:`, `# model:`,
-    `# cache-sha256:`, `# sample-values:` and the title line) are sent as part of the file, since
-    the arm's input is the file byte for byte. (Adding the DDL
-    would make this arm "schema + ontology"; if the person wants that, it is a change to this
-    decision before the build, not a later re-recording.)
+  - `generated`: the draft `bench/generated/acme-ontology.toml` without its header, and nothing
+    else (person, 2026-12-25). The What lists "the ontology that `ontoform extract` generated"
+    as the arm's context. The committed draft maps all 13 DDL tables (13 `table =` lines) and all
+    65 DDL columns (65 `column =` lines), so the model sees every name it can query; it does not
+    see the DDL's column types, `NOT NULL` or key constraints, which only the `schema` arm gets.
+    The DDL is not added; an arm with the DDL and the ontology together is backlog item 08.
+    **Header stripping.** The header describes how the file was made, not the domain, so it is
+    removed before the text goes into the prompt, by one function, `strip_draft_header(&str) ->
+    &str` in `src/bench/arms.rs`: it removes the leading run of lines that start with `#` (the
+    header, item 02's five lines: the title line, `# ontoform-version:`, `# model:`,
+    `# cache-sha256:`, `# sample-values:`), then at most one following empty line (a line that
+    is `\n` or `\r\n`), and returns
+    the rest of the file byte for byte (no trimming, line endings kept). A `#` comment later in
+    the file, such as `# TODO: choose a key` (02.15), is part of the body and is kept. The
+    sampling line is read from the header before it is stripped (AC14). The report's SHA-256
+    (AC6) is still of the whole file, header included.
   - `reference`: `### Reference ontology (Turtle)\n\n` + `bench/acme/ontology/insurance.ttl` +
     `\n\n### R2RML mapping\n\n` + `bench/acme/data/data.world_P&C_Insurance_Ontology_V1.r2rml`, both read as bytes and checked as UTF-8, nothing trimmed. The
     labels name no path, so the prompt does not depend on where `bench/` is.
@@ -288,11 +296,13 @@ None changes an acceptance criterion; each settles how one is met.
   files and the field. Copying `clock` means SQLite's pinned "now" (item 00, build decision B2) is
   the `schema` arm's recording date, `2026-12-22`, for all three arms, so "same scoring" (AC1)
   includes the same "now". The report's dates (AC3) are still each arm's own `ts` dates.
-- **D3 — The arm's input is pinned.** `RunToml` gains an optional `context_sha256` (SHA-256 of
-  the arm's `context` value), written for `generated` and `reference`, omitted for `schema` so
-  its committed `run.toml` is unchanged. On replay or resume, a different hash is refused with
+- **D3 — The arm's input is pinned.** `RunToml` gains an optional `input_sha256`, written for
+  `generated` and `reference`, omitted for `schema` so its committed `run.toml` is unchanged. For
+  `generated` it is the SHA-256 of the whole draft file, header included (the same value the
+  report prints, AC6), so a header-only edit is refused too, although it would not change the
+  stripped context; for `reference` it is the SHA-256 of the built context. On replay or resume, a different hash is refused with
   exit code 2 ("the arm's input changed; re-record it", naming the arm) instead of surfacing as
-  220 cache misses. A `generated` or `reference` `run.toml` without `context_sha256` counts as a
+  220 cache misses. A `generated` or `reference` `run.toml` without `input_sha256` counts as a
   mismatch, so an old or hand-edited file cannot skip the pin. This is how AC6's "the file changes only when a person commits a new draft,
   and the arm is re-recorded in the same commit" is enforced.
 - **D4 — Which draft.** `bench/generated/acme-ontology.toml` is a byte copy of
@@ -346,9 +356,11 @@ pub enum ArmDetail {
 pub enum DraftSampling { No, Yes { threshold: usize, columns: Vec<String> } }
 pub fn arm_input(arm: Arm, bench_dir: &Path, ddl: &str) -> Result<ArmInput, BenchError>;
 pub fn read_draft_sampling(draft: &str) -> Result<DraftSampling, BenchError>;
+pub fn strip_draft_header(draft: &str) -> &str;
 ```
 
-- `Generated` reads `bench/generated/acme-ontology.toml`; a missing file is `DraftMissing` (exit
+- `Generated` reads `bench/generated/acme-ontology.toml` and builds its context with
+  `strip_draft_header` (D1); a missing file is `DraftMissing` (exit
   2). `read_draft_sampling` looks only at the leading `#` comment lines for the one starting
   `# sample-values: ` (item 02's header, `src/extract/toml_out.rs:19`, `:24`): `no`, or `yes;
   threshold <N>; columns <T.C>, <T.C>` or `... columns (none)`. No such line is
@@ -364,6 +376,9 @@ pub fn read_draft_sampling(draft: &str) -> Result<DraftSampling, BenchError>;
   built with both features checks that it reads every form `extract::header` writes.
 - `Reference` reads the two files named in D1 from `bench/acme/` (already covered by
   `SHA256SUMS`, so `verify_checksums` vouches for them).
+- `Schema`'s `sha256` is the SHA-256 of its context, the DDL file's bytes (the value
+  `SHA256SUMS` lists for `DDL/ACME_small.ddl`); it is printed in report section 2 but not written
+  to `run.toml` (D3).
 - `Schema` never opens `bench/generated/` (AC14: `--arm schema` never reads the draft).
 
 **One run over several arms (`src/bench/run.rs`).** A new `run_eval(&EvalConfig, factory) ->
@@ -380,7 +395,7 @@ untouched. Order, with every refusal before the first call of any arm:
 4. Build each selected arm's `ArmInput`, then every question's prompt bytes per arm with the
    existing `context_bytes` (`src/bench/prompt.rs:89`); the first one over the limit is
    `ContextTooLarge` naming the arm (exit 2, AC8), before any arm's call. Then D3: an existing
-   `run.toml` whose `context_sha256` differs from the built input's is `InputChanged` (exit 2);
+   `run.toml` whose `input_sha256` differs from the built input's is `InputChanged` (exit 2);
    a fresh one takes the built hash.
 5. Write the `run.toml` of each arm recorded afresh (temporary file and rename, as today).
 6. For each arm, each question, each run: item 00's loop unchanged (`src/bench/run.rs:469`):
@@ -449,11 +464,12 @@ output is unchanged),
 `copy_bench_with_generated` helper that also copies `bench/generated/`).
 
 Public API additions (feature `eval`, all `///`-documented): `bench::Arm::{Generated, Reference,
-ALL}`, `bench::{ArmInput, ArmInputSummary, ArmDetail, DraftSampling, arm_input, read_draft_sampling}`,
+ALL}`, `bench::{ArmInput, ArmInputSummary, ArmDetail, DraftSampling, arm_input, read_draft_sampling,
+strip_draft_header}`,
 `bench::{EvalConfig, EvalResult, run_eval}`, `bench::intervals_overlap`,
 `bench::{render_eval_markdown, render_eval_json}`, `bench::DRAFT_PATH`
 (`"generated/acme-ontology.toml"`), new fields `ArmResult::{context_bytes, largest_prompt_bytes,
-input}` and `RunToml::context_sha256`, new `BenchError` variants `DraftMissing`,
+input}` and `RunToml::input_sha256`, new `BenchError` variants `DraftMissing`,
 `DraftWithoutSampling`, `DraftHeader`, `DraftFailsCheck`, `ArmsDisagree`, `InputChanged` (all
 exit code 2). Unchanged signatures: `run_arm`, `render_report`, `bootstrap_ci`.
 
@@ -492,10 +508,11 @@ committed new caches.
 | `report_has_required_fields` | AC3: on a mock recording, the Markdown and the parsed JSON each have, per arm and set, the questions count, the four counts, mean accuracy and its 95% interval; per arm, context bytes, the token statement, model, temperature, date, runs, cache directory and the 03.9 statement, each field with its own assertion |
 | `bootstrap_and_real_difference_rule` | AC4: the same replies give the same intervals twice and the report prints seed 20261222; constructed intervals (0.10–0.20 vs 0.30–0.40) are "real", overlapping (0.10–0.30 vs 0.25–0.40) and touching (0.10–0.25 vs 0.25–0.40) are "not real" |
 | `schema_arm_matches_baseline` | AC5: `eval --arm schema --format json` (and the library with `arms = [Schema]`), replayed from the committed schema caches with `ReplayOnly`, gives counts and intervals equal to those of `bench/results/schema/report.md`; `bench/cache/schema/run.toml` is byte-unchanged after an `eval` run |
-| `generated_arm_uses_checked_draft` | AC6: the file's header has its five lines and `bench/generated/README.md` names a source commit; the report's SHA-256 equals the file's; `check::load` + `check::check` + `exit_code` gives 0; the arm replays from a temp bench dir that contains no `tests/` tree; a draft that fails `check` exits 2 with 0 calls; changing one letter inside the draft's top-level `description` string after recording (still passes `check`) exits 2 (`InputChanged`) with 0 calls; so does deleting `context_sha256` from the arm's `run.toml` |
+| `generated_arm_uses_checked_draft` | AC6: the file's header has its five lines and `bench/generated/README.md` names a source commit; the report's SHA-256 equals the file's; `check::load` + `check::check` + `exit_code` gives 0; the arm replays from a temp bench dir that contains no `tests/` tree; a draft that fails `check` exits 2 with 0 calls; changing one letter inside the draft's top-level `description` string after recording (still passes `check`) exits 2 (`InputChanged`) with 0 calls; so does changing only the `# cache-sha256:` header line, while the stripped context stays equal; so does deleting `input_sha256` from the arm's `run.toml` |
+| `generated_context_strips_header` | D1 (person, 2026-12-25): for the committed draft, the `generated` arm's context equals the file's bytes after its first six lines (five `#` lines and the empty line), byte for byte, and every user message the arm builds contains no `# ontoform-version:`, `# model:`, `# cache-sha256:` or `# sample-values:` text; unit cases: a body `# TODO: choose a key` line is kept, a header without a following empty line loses only the `#` lines, a `\r\n`-only line after a CRLF header is removed as the empty line, CRLF line endings are kept in the body; the report still prints the SHA-256 of the whole file |
 | `reference_context_is_complete` | AC7: for every question, the user message dag-agent builds (`dag_agent::nodes::user_message`, `dag-agent:src/nodes/llm.rs:349`) contains `insurance.ttl` and the R2RML file as byte substrings, and the largest of the 44 reference prompts is ≤ 65,536 bytes |
 | `oversized_context_fails` | AC8: `--context-limit` just below the generated arm's largest prompt; library: `ContextTooLarge` naming `generated`, 0 calls (also for the `schema` arm that comes first); binary, on a mock-recorded temp copy (so "nothing recorded" cannot fire): exit 2 and stderr equal to the `ContextTooLarge` message naming `generated` |
-| `report_states_limits` | AC9: the paragraph is present with all its statements, with a sampled draft (columns named), a `columns (none)` draft and a `sample-values: no` draft ("the DDL alone"); a report without the `generated` arm has D5's fixed sentence in the slot and every other sentence unchanged. Each draft variant is mock-recorded from scratch in its own temp copy (a header edit changes `context_sha256`, D3) |
+| `report_states_limits` | AC9: the paragraph is present with all its statements, with a sampled draft (columns named), a `columns (none)` draft and a `sample-values: no` draft ("the DDL alone"); a report without the `generated` arm has D5's fixed sentence in the slot and every other sentence unchanged. Each draft variant is mock-recorded from scratch in its own temp copy (a header edit changes `input_sha256`, D3) |
 | `no_call_bypasses_cache` | AC10: a full replay of a mock recording with `FailingExecutor::always` succeeds; after step 9, also of the committed caches |
 | `spec_results_match_replay` | AC11: ignored until step 9; then each row of this spec's Results table equals the report's Summary row |
 | `refuses_alias_model` | AC12: `--record --model openai:latest` (and `auto`, `x-latest`) through library (0 calls) and binary (exit 2, model on stderr, no `cache/generated/` created) |
@@ -511,9 +528,10 @@ committed new caches.
 1. On `feat/03-eval` from `main`: measure the stripped `--features eval` release binary on `main`
    and record it here; `Cargo.toml` (`serde_json` in `eval`, `[[test]] eval`); copy the draft to
    `bench/generated/` with its README (D4); empty `tests/eval.rs`.
-2. `Arm::{Generated, Reference}` and `arms.rs`: draft header, `check`, reference context. AC7,
-   AC14 (header part), unit tests.
-3. `RunToml::context_sha256`, D2 agreement and copying, D3 refusal, new error variants. AC12
+2. `Arm::{Generated, Reference}` and `arms.rs`: draft header, `strip_draft_header`, `check`,
+   reference context. AC7, AC14 (header part), `generated_context_strips_header` (its
+   report-SHA assertion lands in step 6), unit tests.
+3. `RunToml::input_sha256`, D2 agreement and copying, D3 refusal, new error variants. AC12
    (library part).
 4. `run_eval` (all refusals before any call), `run_arm` as a wrapper. AC1 (mock), AC6 (the
    `check`, `InputChanged` and no-fixture parts), AC8 and AC14 (library parts), AC10 (mock),
@@ -537,24 +555,23 @@ committed new caches.
    `verify.sh` comparing both formats; `/verify`, commit. Until step 9 is done AC2 and AC11 are not met, and AC1 and AC10 are
    met on mock recordings only.
 
+### Decisions of the person (2026-12-25)
+
+- **D1:** the `generated` arm's context is the draft alone, without the DDL, as the What says,
+  with the draft's leading `#` header lines removed before it goes into the prompt (they describe
+  how the file was made, not the domain). How they are removed, and the test, are in D1 and the
+  test plan (`generated_context_strips_header`).
+- **D2:** all arms use the same pinned "now", `2026-12-22`.
+- **D5:** "the report" in AC3, AC9 and AC14 is read as each comparison report, including the
+  "the generated draft was not read" wording. `eval --arm schema` (Markdown) keeps printing item
+  00's report unchanged, as item 00's AC6 requires.
+- The Honest-numbers row now reads "02.27 to 02.30", matching AC9 (authorised).
+- An arm with the DDL and the generated ontology together is backlog item 08, "Schema plus
+  ontology arm", not part of this item.
+
 ### For the person
 
-- D1: the `generated` arm gets the draft alone (all 13 tables and 65 columns named, no types or
-  constraints), not draft + DDL, following the What; its header comments are sent too, and inside
-  dag-agent's `## context` section (`dag-agent:src/nodes/llm.rs:394`) its `# …` lines read like
-  Markdown level-1 headings. Say so now
-  if you want the DDL added or the header stripped; either changes the arm's cache keys.
-- D5 reads "the report" in AC3, AC9 and AC14 as each comparison report. `eval --arm schema`
-  (Markdown) keeps printing item 00's report unchanged, as item 00's AC6 requires; it has neither
-  AC3's context bytes and token statement nor any of AC9's paragraph. Among comparison reports,
-  those without the `generated` arm keep all of AC9's paragraph but put D5's fixed sentence
-  ("the generated draft was not read") in its draft slot and in place of AC14's sampling
-  statement. Accept or change this.
-- D2: the two new arms score with SQLite's "now" pinned to `2026-12-22`, the `schema` arm's date,
-  not their own recording date.
 - Item 00's AC11 caps `bench/cache/` at 10,000,000 bytes; it holds 310,862 bytes (`du -sb bench/cache`, 2026-12-25). The two
   new arms add 440 files of the same kind, so about 0.6 MB more is expected; entries store only
   hashes of the input (`dag-agent:src/replay/mod.rs:81-89`), so the large reference context does
   not make its files larger. `cache_within_size_limit` keeps checking.
-- In the approved text, the Honest-numbers row says "02.27 to 02.29" while AC9 (amended
-  2026-12-25) says "02.27 to 02.30". The plan follows AC9; the row is yours to correct.
