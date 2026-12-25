@@ -111,6 +111,10 @@ pub fn tool_specs() -> Vec<ToolSpec> {
 }
 
 /// An input schema: every field a required string, no other field.
+///
+/// The listing golden (`tests/fixtures/serve/listing/tools.json`) has these keys sorted, as
+/// serde_json writes them while no dependency turns on its `preserve_order` feature; if one
+/// ever does, that golden changes.
 fn schema(fields: &[(&str, &str)]) -> Value {
     let mut properties = Map::new();
     for (name, description) in fields {
@@ -421,6 +425,7 @@ fn explain_metric(index: &Index, name: &str) -> Result<String, String> {
         name: &metric.name.value,
         description: metric.description.as_deref(),
         concept: &metric.concept.value,
+        // Always present after `check`: a metric on an abstract concept is an error.
         table: concept.and_then(|c| c.table.as_ref().map(|t| t.value.as_str())),
         aggregation: &metric.aggregation.value,
         measure: &metric.measure.value,
@@ -491,12 +496,19 @@ fn join_path(index: &Index, from: &str, to: &str) -> Result<String, String> {
         }
         Paths::Found(paths, truncated) => (paths, truncated),
     };
+    // Every step's relationship index comes from the index itself; a missing one is a bug,
+    // reported as an error rather than as a shorter path.
     let paths = paths
         .iter()
-        .map(|steps| PathOut {
-            steps: steps.iter().filter_map(|s| step_out(index, *s)).collect(),
+        .map(|steps| {
+            steps
+                .iter()
+                .map(|s| step_out(index, *s))
+                .collect::<Option<Vec<_>>>()
+                .map(|steps| PathOut { steps })
         })
-        .collect();
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| "internal: a relationship index is out of range".to_string())?;
     to_json(&JoinOut {
         from,
         to,

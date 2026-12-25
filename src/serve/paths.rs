@@ -152,6 +152,8 @@ fn parallel(index: &Index, a: &str, b: &str) -> Vec<Step> {
         .edges(a)
         .iter()
         .filter(|e: &&Edge| e.neighbour == b)
+        // Edge indices come from enumerating the same relationships, so the lookup never
+        // fails; `join_path` reports an error if a step's relationship were ever missing.
         .filter_map(|e| {
             let r = index.relationship(e.relationship)?;
             Some((

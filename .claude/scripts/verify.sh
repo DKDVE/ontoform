@@ -37,8 +37,8 @@ step "cargo test (eval)" cargo test $flags --features eval --quiet
 # MCP server or HTTP stack, and the `check` tests pass in it.
 no_llm_in_default_build() {
   local tree
-  # shellcheck disable=SC2086
-  tree=$(cargo tree $flags -e normal --no-default-features --prefix none) || return 1
+  # No $flags: `cargo tree` rejects the documented --ignore-rust-version.
+  tree=$(cargo tree -e normal --no-default-features --prefix none) || return 1
   local found=0 name
   for name in dag-agent rmcp reqwest hyper; do
     if printf '%s\n' "$tree" | grep -q "^$name v"; then
@@ -56,8 +56,8 @@ step "cargo test check (no default features)" cargo test $flags --no-default-fea
 # database, and the serve tests pass in that build.
 no_llm_in_mcp_build() {
   local tree
-  # shellcheck disable=SC2086
-  tree=$(cargo tree $flags -e normal --no-default-features --features mcp --prefix none) || return 1
+  # No $flags: `cargo tree` rejects the documented --ignore-rust-version.
+  tree=$(cargo tree -e normal --no-default-features --features mcp --prefix none) || return 1
   local found=0 name
   for name in dag-agent rusqlite reqwest hyper; do
     if printf '%s\n' "$tree" | grep -q "^$name v"; then
