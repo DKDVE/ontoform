@@ -1,6 +1,6 @@
 # 04 — `serve` over MCP
 
-**Status:** Approved
+**Status:** Plan in review
 **Backlog item:** 04 · **Depends on:** 01
 
 Sources cited below. Facts about rmcp come from its crates.io record for version 3.16.0 (published
@@ -409,8 +409,7 @@ The tests are synchronous `#[test]`s; nothing in them is async.
 | `lists_tools_and_resource` | AC1: `initialize` succeeds with `tools` and `resources` capabilities and `serverInfo.name` `ontoform`; `tools/list` and `resources/list` equal `listing/*.json` byte for byte; every stdout line parses as a JSON-RPC message. |
 | `golden_responses` | AC2: every `golden/<case>.request.json` gets exactly `<case>.response.json`, all cases in one session. Cases: two searches (one by name, one through a value), `get_concept` on `claim`, `explain_metric` on `open_claims_by_status`, `join_path` `claim` → `policy_coverage_detail` (through a third), `party` → `agreement_party_role` (two paths), and `resources/read`. |
 | `refuses_invalid_ontology` | AC3: an error-level fixture exits 1, a missing file and a Turtle file exit 2, stdout is empty in all three; a warnings-only fixture (an abstract concept) starts and prints its warning on stderr only. |
-| `unknown_name_is_an_error` | AC4: unknown concept, unknown metric, a `join_path` between unlinked concepts and a missing argument each return `isError: true` with a text naming the item; an unknown tool returns JSON-RPC `-32602` and an unknown resource URI `-32002` (the code for
-`2025-11-25`); a valid request after them still succeeds. |
+| `unknown_name_is_an_error` | AC4: unknown concept, unknown metric, a `join_path` between unlinked concepts and a missing argument each return `isError: true` with a text naming the item; an unknown tool returns JSON-RPC `-32602` and an unknown resource URI `-32002` (the code for `2025-11-25`); a valid request after them still succeeds. |
 | `responses_are_deterministic` | AC7: 100 server sessions, each sending every AC2 request once with its fixed id; every response equals the first session's byte for byte (ids are never reused within a session, as MCP requires). |
 | `no_reload` | AC9: serve a copy in a temp directory, change the file on disk, and the same `get_concept` and `resources/read` answers are unchanged. |
 | `values_in_concepts_and_search` | AC10: on `values.toml`, `get_concept "Party Role"` and `search_concepts "agent"` equal their golden responses; an attribute without `values` has no `values` key. |
