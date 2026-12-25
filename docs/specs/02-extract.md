@@ -17,12 +17,15 @@ A person points `ontoform extract` at a DDL and, optionally, Markdown or text do
 fresh draft `ontology.toml` in the format of item 01 in which every concept, attribute,
 relationship and metric has a description, no code value's meaning merely repeats the code or is
 blank, and, with sampling on, every sampled code of a column the draft has as an attribute has a
-meaning (02.23, 02.24, 02.27 to 02.29), and which passes `ontoform check` except for an
+meaning (02.23, 02.24, 02.27 to 02.30), and which passes `ontoform check` except for an
 `error[missing-key]` on each concept whose table has no primary key (02.15); a draft the model
 cannot bring there in 3 repairs is refused rather than written. The draft is made by a five-node
 dag-agent pipeline, and every model response is recorded in a cache file. Running `extract` again
 with the same inputs and the same cache file gives the same draft byte for byte, without an API key
 or network, so a reviewer can reproduce exactly the draft that was proposed in a pull request.
+
+Note (2026-12-25, with the person's authorisation): the rule list in the paragraph above read
+"(02.23, 02.24, 02.27 to 02.29)"; 02.30 was added to it.
 
 ## Why
 
@@ -200,7 +203,9 @@ gives every code itself as its meaning (`Year = "Year"`, `AG = "AG"`, `PH = "PH"
 
 These decisions stop thin descriptions and echoed meanings; on their own they would not make the
 reviewer give a meaning for every sampled code, since correcting an attribute may leave its
-`values` out and removing an attribute is allowed (02.16, P4). The eighth round closes that.
+`values` out and removing an attribute is allowed (02.16, P4). The eighth round closes that,
+with 02.30 of the ninth round. (Note, 2026-12-25, with the person's authorisation: this sentence
+read "The eighth round closes that."; 02.30 was added to it.)
 
 Further decisions for this item (2026-12-25, eighth round: Open questions 16 and 17, decided by
 the person; also added after seeing the first ACME draft, so 02.26 covers them):
@@ -277,7 +282,9 @@ error.
 
 - No hand-editing UI or interactive review: the output is a file for a pull request.
 - No guarantee that the draft is correct; only that it passes `check` (apart from the `missing-key`
-  errors of 02.15), meets 02.23, 02.24 and 02.27 to 02.29, and replays.
+  errors of 02.15), meets 02.23, 02.24 and 02.27 to 02.30, and replays. (Note, 2026-12-25, with
+  the person's authorisation: this read "meets 02.23, 02.24 and 02.27 to 02.29"; 02.30 was
+  added.)
 - No check that a sampled column's attribute sits on the concept a reviewer would expect: 02.30
   only requires some concept with the column's table to have an attribute on that column
   (bullet amended 2026-12-25 with the person's authorisation; it read "No guarantee that every
@@ -544,11 +551,12 @@ error.
   stays as decided; a run that fails this way is reported as it is: AC1 and AC2 are then not met,
   the failed run is recorded in The recording, and the person decides the next step; the rule is
   not relaxed to get a draft.
-- **Stricter drafts can fail.** 02.23 to 02.25 and 02.27 to 02.29 turn a thin draft from exit 0
+- **Stricter drafts can fail.** 02.23 to 02.25 and 02.27 to 02.30 turn a thin draft from exit 0
   into a repair and, if the model keeps it thin, into exit 1 with no file. Descriptions also
   lengthen the reviewer's answer, which a repair sends back as `previous_answer`, so a long schema
   reaches `MAX_TOKENS` or the context limit (02.13) sooner. Either outcome is reported as it is;
-  the rules are not relaxed to make a recording pass.
+  the rules are not relaxed to make a recording pass. (Note, 2026-12-25, with the person's
+  authorisation: this read "02.23 to 02.25 and 02.27 to 02.29"; 02.30 was added.)
 - **dag-agent's library API is unstable in 0.x** (`dag-agent:src/lib.rs:10`). A 0.2 release may
   break ontoform; the dependency is pinned to `0.1`.
 
