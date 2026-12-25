@@ -1,6 +1,6 @@
 # 02 — `extract` via dag-agent
 
-**Status:** Plan approved
+**Status:** In progress
 **Backlog item:** 02 · **Depends on:** 01
 
 Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
@@ -1491,23 +1491,29 @@ step 8 (`e65d870`). The amendment's steps follow; each still starts with its fai
 Filled in by the person after step 9; read by `spec_record_matches_cache`.
 
 <!-- recording:start -->
+Waiting for the new recording (step 15).
+<!-- recording:end -->
+
+#### First recording (evidence, commit `e65d870`)
+
+Kept unreplayed under `tests/fixtures/extract/acme-first/` (answer 8):
+
 - model: openai:gpt-oss-120b
 - temperature: not set (provider default; dag-agent 0.1.1 sends none)
 - date: 2026-12-25
 - live runs: 1
 - model calls: 7
-- cache: tests/fixtures/extract/acme/cache.jsonl
+- cache: tests/fixtures/extract/acme-first/cache.jsonl (recorded as
+  tests/fixtures/extract/acme/cache.jsonl, moved unchanged in step 9)
 - wall-clock: 70 s
 - sample-values: bench/acme/data, threshold 50
-<!-- recording:end -->
 
 Filled in 2026-12-25 from the committed cache (7 lines, every `components.model`
 `openai:gpt-oss-120b`, every `ts` 2026-12-25) and the run's stderr summary (`extract: 7 model
 calls, 7 live, 70 s`), at the person's request. The 7 calls are one per earlier node and three
 for the reviewer, whose draft passed `check` at its second repair. This is the first recorded
 draft, kept as evidence for Decisions 02.23 to 02.29; it was made before those decisions, so a
-new recording replaces it as AC1's fixture. When the new recording fills the block above, these
-values are kept below it as "First recording (evidence, commit `e65d870`)".
+new recording replaces it as AC1's fixture.
 
 ### User-visible choices
 
