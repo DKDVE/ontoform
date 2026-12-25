@@ -234,9 +234,7 @@ mod extract {
         }
         for attribute in &extraction.dropped_values {
             if config.sample_values.is_some() {
-                eprintln!(
-                    "note: dropped values of {attribute}: they hold codes that were not sampled"
-                );
+                eprintln!("note: dropped values of {attribute} whose codes were not sampled");
             } else {
                 eprintln!("note: dropped values of {attribute}: --sample-values was not given");
             }

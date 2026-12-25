@@ -1168,8 +1168,13 @@ async fn unsampled_values_are_repaired_or_dropped() {
         .expect("dropped");
     assert_eq!(problems_seen(&scripted).len(), 3);
     assert_eq!(extraction.dropped_values, ["ticket.status"]);
-    assert!(!extraction.draft.contains("zqst-"));
+    assert!(extraction.draft.contains(
+        "values = { zqst-done = \"Done\", zqst-hold = \"On hold\", zqst-open = \"Open\" }"
+    ));
+    assert!(!extraction.draft.contains("zqst-ghost"));
     assert!(extraction.draft.contains("zqa-1 = \"First\""));
+    let (code, diagnostics) = check_exit(&config.output, &config.ddl);
+    assert_eq!(code, 0, "{diagnostics:?}");
     let cli = replay_cli(&config);
     assert_eq!(cli.code, 0, "{}", cli.stderr);
     assert!(
@@ -1200,6 +1205,29 @@ async fn unsampled_values_are_repaired_or_dropped() {
     ));
     assert!(problems[0].contains("attribute `wide` of concept `ticket` has the value `zqw01`, but its column was not sampled"));
     assert_eq!(extraction.dropped_values, ["ticket.wide", "ticket.level"]);
+    assert!(!extraction.draft.contains("\"Low\""));
+
+    // An empty `values` is `check`'s error, repaired and, kept, refused.
+    let empty = mini_reviewer().replace(
+        level_text,
+        "{\"name\": \"level\", \"column\": \"Level_Num\", \"values\": {}, \"description\": \"How urgent the ticket is.\"}",
+    );
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], true);
+    let scripted = reviewer_script(&[empty]);
+    let error = run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect_err("refused");
+    let problems = problems_seen(&scripted);
+    assert_eq!(problems.len(), 3);
+    assert!(
+        problems[0].contains("error[invalid-values]"),
+        "{}",
+        problems[0]
+    );
+    assert!(matches!(error, ExtractError::Refused { .. }), "{error:?}");
+    assert_eq!(error.exit_code(), 1);
+    assert!(!config.output.exists());
 
     // Sampling off: dropped, no repair, noted.
     let temp = tempfile::tempdir().expect("temp dir");
@@ -1368,7 +1396,11 @@ async fn output_threshold_and_missing_csv_refusals() {
 fn edited(reviewer: &str, edits: &[(&str, &str)]) -> String {
     let mut text = reviewer.to_owned();
     for (from, to) in edits {
-        assert_eq!(text.matches(from).count(), 1, "fixture text changed: {from}");
+        assert_eq!(
+            text.matches(from).count(),
+            1,
+            "fixture text changed: {from}"
+        );
         text = text.replace(from, to);
     }
     text
@@ -1387,10 +1419,7 @@ fn thin_reviewer() -> String {
                 "\"description\": \"Where the ticket stands.\"",
                 "\"description\": \"   \"",
             ),
-            (
-                ", \"description\": \"The agent who made the visit.\"",
-                "",
-            ),
+            (", \"description\": \"The agent who made the visit.\"", ""),
             (
                 "\"description\": \"How many tickets were logged.\"",
                 "\"description\": \"\\t\"",
@@ -1456,4 +1485,267 @@ async fn missing_descriptions_are_repaired_then_refused() {
         assert!(cli.stderr.contains(line), "{}", cli.stderr);
     }
     assert!(!cli.output_exists);
+}
+
+/// The `values` of `ticket.status` in `mini_reviewer()`.
+const STATUS_VALUES: &str =
+    "\"zqst-open\": \"Open\", \"zqst-hold\": \"On hold\", \"zqst-done\": \"Done\"";
+
+/// `mini_reviewer()` with `ticket.status`'s values replaced by `values`.
+fn status_reviewer(values: &str) -> String {
+    edited(&mini_reviewer(), &[(STATUS_VALUES, values)])
+}
+
+/// The line of 02.22 for a key of `ticket.status` that was not sampled.
+fn unsampled_status(code: &str) -> String {
+    format!(
+        "attribute `status` of concept `ticket` has the value `{code}`, which is not among the \
+         sampled values of its column"
+    )
+}
+
+/// Runs the mini scenario with sampling as given and `reviewer` answering per attempt.
+async fn run_reviewer(
+    sample: bool,
+    reviewer: &[String],
+) -> (
+    tempfile::TempDir,
+    ontoform::extract::ExtractConfig,
+    Scripted,
+    Result<ontoform::extract::Extraction, ExtractError>,
+) {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], sample);
+    let scripted = reviewer_script(reviewer);
+    let result = run_extract(&config, Box::new(scripted.clone())).await;
+    (temp, config, scripted, result)
+}
+
+/// Asserts that `result` is a refusal with exit 1 holding every line of `lines`, that no file
+/// was written, and that the binary replaying the cache does the same.
+fn assert_refused(
+    result: &Result<ontoform::extract::Extraction, ExtractError>,
+    config: &ontoform::extract::ExtractConfig,
+    lines: &[&str],
+) {
+    let Err(error @ ExtractError::Refused { problems }) = result else {
+        panic!("expected Refused, got {result:?}");
+    };
+    assert_eq!(error.exit_code(), 1);
+    for line in lines {
+        assert!(
+            problems.iter().any(|p| p == line),
+            "{line} not in {problems:?}"
+        );
+    }
+    assert!(!config.output.exists());
+    let cli = replay_cli(config);
+    assert_eq!(cli.code, 1, "{}", cli.stderr);
+    for line in lines {
+        assert!(cli.stderr.contains(line), "{}", cli.stderr);
+    }
+    assert!(!cli.output_exists);
+}
+
+/// Splits `text` into identifiers, case kept.
+fn identifiers_kept(text: &str) -> Vec<&str> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+/// Every fixed text ontoform supplies: the preambles, the input templates and the quality
+/// templates.
+fn fixed_texts() -> Vec<String> {
+    let mut texts: Vec<String> = (0..5).map(preamble).collect();
+    texts.push(NO_DOCS.to_owned());
+    texts.push(NO_SAMPLED_COLUMNS.to_owned());
+    texts.extend(
+        ontoform::extract::quality::TEMPLATES
+            .iter()
+            .map(|t| (*t).to_owned()),
+    );
+    texts
+}
+
+/// AC22: a meaning that repeats its sampled code, with case and surrounding spaces ignored, is
+/// repaired and, kept, refused; an unsampled key that echoes itself gets only 02.22's problem.
+#[tokio::test]
+async fn echoed_meanings_are_repaired_then_refused() {
+    let echo = "attribute `status` of concept `ticket`: meaning for code `zqst-open` repeats the code; say what it means";
+    let echoed = status_reviewer(
+        "\"zqst-open\": \" ZQST-OPEN \", \"zqst-hold\": \"On hold\", \"zqst-done\": \"Done\"",
+    );
+    let (_temp, config, scripted, result) =
+        run_reviewer(true, &[echoed.clone(), mini_reviewer()]).await;
+    result.expect("repaired");
+    assert_eq!(problems_seen(&scripted), [echo]);
+    assert!(config.output.exists());
+
+    let site = edited(
+        &mini_reviewer(),
+        &[("\"zqs-1\": \"North\"", "\"zqs-1\": \"Zqs-1\"")],
+    );
+    let (_temp, _config, scripted, result) = run_reviewer(true, &[site, mini_reviewer()]).await;
+    result.expect("repaired");
+    assert_eq!(
+        problems_seen(&scripted),
+        ["attribute `site` of concept `visit`: meaning for code `zqs-1` repeats the code; say what it means"]
+    );
+
+    // Kept with a key that was not sampled: refused, not dropped.
+    let kept = status_reviewer(
+        "\"zqst-open\": \" ZQST-OPEN \", \"zqst-hold\": \"On hold\", \"zqst-done\": \"Done\", \"zqst-x\": \"Other\"",
+    );
+    let (_temp, config, _scripted, result) = run_reviewer(true, &[kept]).await;
+    assert_refused(&result, &config, &[echo, &unsampled_status("zqst-x")]);
+
+    // An unsampled key echoing itself on a column that was not sampled: 02.22 only, dropped.
+    let level = edited(
+        &mini_reviewer(),
+        &[(
+            "\"column\": \"Level_Num\", \"description\"",
+            "\"column\": \"Level_Num\", \"values\": {\"Zz\": \"zz\"}, \"description\"",
+        )],
+    );
+    let (_temp, config, scripted, result) = run_reviewer(true, &[level]).await;
+    let extraction = result.expect("dropped");
+    for problems in problems_seen(&scripted) {
+        assert_eq!(
+            problems,
+            "attribute `level` of concept `ticket` has the value `Zz`, but its column was not sampled"
+        );
+    }
+    assert_eq!(extraction.dropped_values, ["ticket.level"]);
+    assert!(config.output.exists());
+
+    // Sampling off: no repair.
+    let (_temp, _config, scripted, result) = run_reviewer(false, &[echoed]).await;
+    result.expect("accepted");
+    assert!(problems_seen(&scripted).is_empty());
+
+    // No fixed text holds ACME's sampled codes as a whole identifier, case kept.
+    for text in fixed_texts() {
+        for word in identifiers_kept(&text) {
+            assert!(!["AG", "PH", "Year"].contains(&word), "`{word}` in {text}");
+        }
+    }
+}
+
+/// AC24: a blank meaning of a sampled code is an echo (02.29), never a missing one; a blank
+/// meaning of a key that was not sampled gets only 02.22's problem.
+#[tokio::test]
+async fn blank_meanings_are_echoes() {
+    let blank = "attribute `status` of concept `ticket`: meaning for code `zqst-hold` is blank; say what it means";
+    let hold = |meaning: &str| {
+        status_reviewer(&format!(
+            "\"zqst-open\": \"Open\", \"zqst-hold\": \"{meaning}\", \"zqst-done\": \"Done\""
+        ))
+    };
+    for meaning in [" ", "\\t"] {
+        let (_temp, _config, scripted, result) =
+            run_reviewer(true, &[hold(meaning), mini_reviewer()]).await;
+        result.expect("repaired");
+        assert_eq!(problems_seen(&scripted), [blank], "{meaning:?}");
+    }
+    let (_temp, _config, scripted, result) = run_reviewer(true, &[hold(""), mini_reviewer()]).await;
+    result.expect("repaired");
+    let problems = problems_seen(&scripted);
+    let lines: Vec<&str> = problems[0].lines().collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[0], blank);
+    assert!(lines[1].starts_with("error[invalid-values]"), "{lines:?}");
+
+    let (_temp, config, _scripted, result) = run_reviewer(true, &[hold(" ")]).await;
+    assert_refused(&result, &config, &[blank]);
+
+    // Keys that were not sampled: only 02.22's problem.
+    for extra in [" ", "ZQST-X"] {
+        let reply = status_reviewer(&format!("{STATUS_VALUES}, \"zqst-x\": \"{extra}\""));
+        let (_temp, _config, scripted, result) =
+            run_reviewer(true, &[reply, mini_reviewer()]).await;
+        result.expect("repaired");
+        assert_eq!(problems_seen(&scripted), [unsampled_status("zqst-x")]);
+    }
+    let empty = status_reviewer(&format!("{STATUS_VALUES}, \"zqst-x\": \"\""));
+    let (_temp, config, scripted, result) = run_reviewer(true, &[empty]).await;
+    let extraction = result.expect("dropped");
+    for problems in problems_seen(&scripted) {
+        assert_eq!(problems, unsampled_status("zqst-x"));
+    }
+    assert_eq!(extraction.dropped_values, ["ticket.status"]);
+    assert!(extraction.draft.contains(
+        "values = { zqst-done = \"Done\", zqst-hold = \"On hold\", zqst-open = \"Open\" }"
+    ));
+    assert!(config.output.exists());
+
+    // Sampling off: no repair.
+    let (_temp, _config, scripted, result) = run_reviewer(false, &[hold(" ")]).await;
+    result.expect("accepted");
+    assert!(problems_seen(&scripted).is_empty());
+}
+
+/// AC23: every sampled code of a sampled column's attribute needs a meaning (02.27), and the
+/// reviewer may not remove or move such an attribute (02.28).
+#[tokio::test]
+async fn sampled_codes_need_meanings() {
+    let missing = |code: &str| {
+        format!("attribute `status` of concept `ticket` has no meaning for code `{code}`")
+    };
+    let only_open = status_reviewer("\"zqst-open\": \"Open\"");
+    let (_temp, _config, scripted, result) =
+        run_reviewer(true, &[only_open.clone(), mini_reviewer()]).await;
+    result.expect("repaired");
+    assert_eq!(
+        problems_seen(&scripted),
+        [format!(
+            "{}\n{}",
+            missing("zqst-done"),
+            missing("zqst-hold")
+        )]
+    );
+
+    let no_site_values = edited(
+        &mini_reviewer(),
+        &[(
+            "\"values\": {\"zqs-1\": \"North\", \"zqs-2\": \"South\"}, ",
+            "",
+        )],
+    );
+    let (_temp, _config, scripted, result) =
+        run_reviewer(true, &[no_site_values.clone(), mini_reviewer()]).await;
+    result.expect("repaired");
+    assert_eq!(
+        problems_seen(&scripted),
+        [
+            "attribute `site` of concept `visit` has no meaning for code `zqs-1`\n\
+          attribute `site` of concept `visit` has no meaning for code `zqs-2`"
+        ]
+    );
+
+    // Refused after the third repair: the missing code kept, and an unsampled key in place of
+    // a sampled code, which is not dropped to let the draft through.
+    let (_temp, config, _scripted, result) =
+        run_reviewer(true, std::slice::from_ref(&only_open)).await;
+    assert_refused(
+        &result,
+        &config,
+        &[&missing("zqst-done"), &missing("zqst-hold")],
+    );
+    let upper = status_reviewer(
+        "\"zqst-OPEN\": \"Open\", \"zqst-hold\": \"On hold\", \"zqst-done\": \"Done\"",
+    );
+    let (_temp, config, _scripted, result) = run_reviewer(true, &[upper]).await;
+    assert_refused(
+        &result,
+        &config,
+        &[&unsampled_status("zqst-OPEN"), &missing("zqst-open")],
+    );
+
+    // Sampling off: none of these is a problem.
+    for reply in [only_open, no_site_values] {
+        let (_temp, _config, scripted, result) = run_reviewer(false, &[reply]).await;
+        result.expect("accepted");
+        assert!(problems_seen(&scripted).is_empty());
+    }
 }

@@ -18,7 +18,7 @@ use super::error::ExtractError;
 use super::prompt::{
     message_within, node_spec, preamble, render_docs, render_sampled, run_context,
 };
-use super::quality::description_problems;
+use super::quality::{description_problems, meaning_problems};
 use super::toml_out::{header, to_toml};
 use super::{Prepared, MAX_REPAIRS, NODE_IDS};
 use crate::check::{check, Code, Severity};
@@ -141,6 +141,7 @@ enum Problem {
     Unsampled {
         concept: usize,
         attribute: usize,
+        code: String,
         text: String,
     },
     /// Any other problem.
@@ -297,7 +298,7 @@ pub async fn extract(
             break;
         }
         if attempt == MAX_REPAIRS {
-            accepted = Some(accept_last(prepared, review)?);
+            accepted = Some(accept_last(prepared, &earlier, review)?);
             break;
         }
         let problems: Vec<&str> = review.problems.iter().map(Problem::text).collect();
@@ -354,10 +355,12 @@ pub async fn extract(
     })
 }
 
-/// After the last repair: drops the `values` that were not sampled if they are the only
-/// problems (02.22), else refuses (AC5).
+/// After the last repair (02.22, 02.25, 02.27): if every problem is a key that was not sampled,
+/// drops those keys alone, and a `values` they leave empty, then checks what remains once more;
+/// otherwise, or if that check finds anything, refuses (AC5).
 fn accept_last(
     prepared: &Prepared,
+    earlier: &[EarlierNames],
     review: Review,
 ) -> Result<(ReviewerAnswer, Vec<String>), ExtractError> {
     let refused = |problems: &[Problem]| ExtractError::Refused {
@@ -367,36 +370,65 @@ fn accept_last(
         .problems
         .iter()
         .all(|p| matches!(p, Problem::Unsampled { .. }));
-    let Some(mut answer) = review.answer.filter(|_| only_unsampled) else {
+    let Some(answer) = review.answer.as_ref().filter(|_| only_unsampled) else {
         return Err(refused(&review.problems));
     };
+    let answer = without_unsampled(answer, &review.problems);
     let mut dropped = review.dropped;
     for problem in &review.problems {
         if let Problem::Unsampled {
             concept, attribute, ..
         } = problem
         {
-            if let Some(entry) = answer.concepts.get_mut(*concept) {
-                if let Some(slot) = entry.attributes.get_mut(*attribute) {
-                    if slot.values.take().is_some() {
-                        dropped.push(format!("{}.{}", entry.name, slot.name));
-                    }
-                }
+            let name = review.answer.as_ref().and_then(|a| {
+                let entry = a.concepts.get(*concept)?;
+                let slot = entry.attributes.get(*attribute)?;
+                Some(format!("{}.{}", entry.name, slot.name))
+            });
+            if let Some(name) = name.filter(|n| !dropped.contains(n)) {
+                dropped.push(name);
             }
         }
     }
-    let remaining: Vec<Problem> = description_problems(&answer)
-        .into_iter()
-        .chain(check_problems(&answer, &prepared.schema))
-        .map(Problem::Other)
-        .collect();
+    let remaining = answer_problems(prepared, earlier, &answer);
     if !remaining.is_empty() {
         return Err(refused(&remaining));
     }
     Ok((answer, dropped))
 }
 
-/// Reads and checks one reviewer answer (How, "One reviewer attempt").
+/// A copy of `answer` without the keys of its [`Problem::Unsampled`] problems, and without a
+/// `values` that their removal left empty; a `values` that was already empty is kept.
+fn without_unsampled(answer: &ReviewerAnswer, problems: &[Problem]) -> ReviewerAnswer {
+    let mut copy = answer.clone();
+    for problem in problems {
+        let Problem::Unsampled {
+            concept,
+            attribute,
+            code,
+            ..
+        } = problem
+        else {
+            continue;
+        };
+        let Some(slot) = copy
+            .concepts
+            .get_mut(*concept)
+            .and_then(|c| c.attributes.get_mut(*attribute))
+        else {
+            continue;
+        };
+        if let Some(values) = &mut slot.values {
+            if values.remove(code).is_some() && values.is_empty() {
+                slot.values = None;
+            }
+        }
+    }
+    copy
+}
+
+/// Reads and checks one reviewer answer (How, "One reviewer attempt"). With sampling off,
+/// every `values` is removed first and noted (02.22).
 fn review(prepared: &Prepared, earlier: &[EarlierNames], reply: &str) -> Review {
     let mut answer = match read_reviewer(reply) {
         Ok(answer) => answer,
@@ -408,63 +440,84 @@ fn review(prepared: &Prepared, earlier: &[EarlierNames], reply: &str) -> Review 
             }
         }
     };
-    let mut problems = scope_problems(&answer, earlier);
     let mut dropped = Vec::new();
-    match &prepared.sampling {
-        None => {
-            for concept in &mut answer.concepts {
-                for attribute in &mut concept.attributes {
-                    if attribute.values.take().is_some() {
-                        dropped.push(format!("{}.{}", concept.name, attribute.name));
-                    }
-                }
-            }
-        }
-        Some(sampling) => {
-            for (ci, concept) in answer.concepts.iter().enumerate() {
-                for (ai, attribute) in concept.attributes.iter().enumerate() {
-                    let Some(values) = &attribute.values else {
-                        continue;
-                    };
-                    let sampled = concept
-                        .table
-                        .as_deref()
-                        .and_then(|t| sampling.column(t, &attribute.column));
-                    for code in values.keys() {
-                        let text = match sampled {
-                            Some(column) if column.values.contains(code) => continue,
-                            Some(_) => format!(
-                                "attribute `{}` of concept `{}` has the value `{code}`, which is \
-                                 not among the sampled values of its column",
-                                attribute.name, concept.name
-                            ),
-                            None => format!(
-                                "attribute `{}` of concept `{}` has the value `{code}`, but its \
-                                 column was not sampled",
-                                attribute.name, concept.name
-                            ),
-                        };
-                        problems.push(Problem::Unsampled {
-                            concept: ci,
-                            attribute: ai,
-                            text,
-                        });
-                    }
+    if prepared.sampling.is_none() {
+        for concept in &mut answer.concepts {
+            for attribute in &mut concept.attributes {
+                if attribute.values.take().is_some() {
+                    dropped.push(format!("{}.{}", concept.name, attribute.name));
                 }
             }
         }
     }
-    problems.extend(description_problems(&answer).into_iter().map(Problem::Other));
-    problems.extend(
-        check_problems(&answer, &prepared.schema)
-            .into_iter()
-            .map(Problem::Other),
-    );
+    let problems = answer_problems(prepared, earlier, &answer);
     Review {
         answer: Some(answer),
         problems,
         dropped,
     }
+}
+
+/// Steps 2 to 6 of a reviewer attempt, in order: the reviewer's scope (02.16, P4), the values
+/// (02.22, 02.24, 02.27, 02.29), the descriptions (02.23) and `check`, run on a copy without
+/// the keys that were not sampled.
+fn answer_problems(
+    prepared: &Prepared,
+    earlier: &[EarlierNames],
+    answer: &ReviewerAnswer,
+) -> Vec<Problem> {
+    let mut problems = scope_problems(answer, earlier);
+    if let Some(sampling) = &prepared.sampling {
+        for (ci, concept) in answer.concepts.iter().enumerate() {
+            for (ai, attribute) in concept.attributes.iter().enumerate() {
+                let sampled = concept
+                    .table
+                    .as_deref()
+                    .and_then(|t| sampling.column(t, &attribute.column));
+                for code in attribute.values.iter().flat_map(|v| v.keys()) {
+                    let text = match sampled {
+                        Some(column) if column.values.contains(code) => continue,
+                        Some(_) => format!(
+                            "attribute `{}` of concept `{}` has the value `{code}`, which is \
+                             not among the sampled values of its column",
+                            attribute.name, concept.name
+                        ),
+                        None => format!(
+                            "attribute `{}` of concept `{}` has the value `{code}`, but its \
+                             column was not sampled",
+                            attribute.name, concept.name
+                        ),
+                    };
+                    problems.push(Problem::Unsampled {
+                        concept: ci,
+                        attribute: ai,
+                        code: code.clone(),
+                        text,
+                    });
+                }
+                if let Some(column) = sampled {
+                    problems.extend(
+                        meaning_problems(
+                            &concept.name,
+                            &attribute.name,
+                            attribute.values.as_ref(),
+                            column,
+                        )
+                        .into_iter()
+                        .map(Problem::Other),
+                    );
+                }
+            }
+        }
+    }
+    problems.extend(description_problems(answer).into_iter().map(Problem::Other));
+    let checked = without_unsampled(answer, &problems);
+    problems.extend(
+        check_problems(&checked, &prepared.schema)
+            .into_iter()
+            .map(Problem::Other),
+    );
+    problems
 }
 
 /// Entries the reviewer added (02.16, P4): names of each kind absent from the earlier answer of

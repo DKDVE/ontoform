@@ -6,7 +6,10 @@
 //! one pass over the template by [`fill`], so a name the model chose that itself contains a
 //! placeholder is never filled again.
 
+use std::collections::BTreeMap;
+
 use super::answer::ReviewerAnswer;
+use super::sample::SampledColumn;
 
 /// 02.23: a concept without a description.
 pub const NO_CONCEPT_DESCRIPTION: &str = "concept `<c>` has no description";
@@ -105,6 +108,39 @@ pub fn description_problems(answer: &ReviewerAnswer) -> Vec<String> {
     problems
 }
 
+/// Whether `meaning` echoes `code` (02.24): equal after trimming Unicode whitespace and Unicode
+/// lower-casing (answer 9).
+fn echoes(meaning: &str, code: &str) -> bool {
+    meaning.trim().to_lowercase() == code.trim().to_lowercase()
+}
+
+/// 02.24, 02.27 and 02.29 for one attribute whose column was sampled as `column`: for each
+/// sampled code in bytewise order, a missing meaning, else a blank one, else an echo. Keys that
+/// are not sampled codes are never judged here.
+pub fn meaning_problems(
+    concept: &str,
+    attribute: &str,
+    values: Option<&BTreeMap<String, String>>,
+    column: &SampledColumn,
+) -> Vec<String> {
+    let mut codes: Vec<&String> = column.values.iter().collect();
+    codes.sort();
+    let mut problems = Vec::new();
+    for code in codes {
+        let template = match values.and_then(|v| v.get(code)) {
+            None => MISSING_MEANING,
+            Some(meaning) if meaning.trim().is_empty() => BLANK_MEANING,
+            Some(meaning) if echoes(meaning, code) => ECHOED_MEANING,
+            Some(_) => continue,
+        };
+        problems.push(fill(
+            template,
+            &[("<a>", attribute), ("<c>", concept), ("<code>", code)],
+        ));
+    }
+    problems
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,6 +157,60 @@ mod tests {
             "attribute `a` of concept `c`: meaning for code `<code>` repeats the code; say what it means"
         );
         assert_eq!(fill("é<e>ü", &[("<e>", "ß")]), "éßü");
+    }
+
+    fn column(values: &[&str]) -> SampledColumn {
+        SampledColumn {
+            table: "T".into(),
+            column: "C".into(),
+            values: values.iter().map(|v| (*v).to_owned()).collect(),
+        }
+    }
+
+    fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn echoes_fold_unicode_case_and_whitespace() {
+        assert!(echoes(" \u{c9}T\u{c9} ", "\u{e9}t\u{e9}"));
+        assert!(echoes("\u{a0}ab\u{3000}", "AB"));
+        assert!(!echoes("Open", "zq-open"));
+        let problems = meaning_problems(
+            "c",
+            "a",
+            Some(&values(&[("x", "\u{a0}\u{3000}"), ("y", " Y ")])),
+            &column(&["y", "x"]),
+        );
+        assert_eq!(
+            problems,
+            [
+                "attribute `a` of concept `c`: meaning for code `x` is blank; say what it means",
+                "attribute `a` of concept `c`: meaning for code `y` repeats the code; say what it means",
+            ]
+        );
+    }
+
+    #[test]
+    fn meaning_problems_come_in_code_order() {
+        let problems = meaning_problems(
+            "c",
+            "a",
+            Some(&values(&[("b", " "), ("c", "C"), ("other", "other")])),
+            &column(&["a", "b", "c"]),
+        );
+        assert_eq!(
+            problems,
+            [
+                "attribute `a` of concept `c` has no meaning for code `a`",
+                "attribute `a` of concept `c`: meaning for code `b` is blank; say what it means",
+                "attribute `a` of concept `c`: meaning for code `c` repeats the code; say what it means",
+            ]
+        );
+        assert_eq!(meaning_problems("c", "a", None, &column(&["z"])).len(), 1);
     }
 
     #[test]
