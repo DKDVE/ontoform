@@ -274,3 +274,72 @@ pub fn cache_lines(path: &Path) -> usize {
         .filter(|l| !l.is_empty())
         .count()
 }
+
+/// Every string literal that follows `predicate` in the Turtle `text`, `"..."` or
+/// `"""..."""`, with the escapes `\n`, `\t`, `\"` and `\\` undone.
+pub fn turtle_literals(text: &str, predicate: &str) -> Vec<String> {
+    let mut literals = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(predicate) {
+        rest = rest[at + predicate.len()..].trim_start();
+        let (quote, body) = if let Some(body) = rest.strip_prefix("\"\"\"") {
+            ("\"\"\"", body)
+        } else if let Some(body) = rest.strip_prefix('"') {
+            ("\"", body)
+        } else {
+            continue;
+        };
+        let mut value = String::new();
+        let mut chars = body.char_indices();
+        let mut end = body.len();
+        while let Some((i, c)) = chars.next() {
+            if c == '\\' {
+                match chars.next().map(|(_, e)| e) {
+                    Some('n') => value.push('\n'),
+                    Some('t') => value.push('\t'),
+                    Some('r') => value.push('\r'),
+                    Some(other) => value.push(other),
+                    None => {}
+                }
+            } else if body[i..].starts_with(quote) {
+                end = i + quote.len();
+                break;
+            } else {
+                value.push(c);
+            }
+        }
+        literals.push(value);
+        rest = &body[end.min(body.len())..];
+    }
+    literals
+}
+
+/// AC7's forbidden strings, read from `bench/acme/`: the question texts and gold queries, the
+/// reference ontology's comments, its labels that do not occur (ASCII case ignored) in the
+/// ACME DDL or in `allowed`, and the R2RML mapping's templates and table names.
+pub fn acme_forbidden(allowed: &str) -> Vec<String> {
+    let read = |path: &str| std::fs::read_to_string(root().join(path)).expect("read bench file");
+    let questions = read("bench/acme/investigation/acme-benchmark.ttl");
+    let ontology = read("bench/acme/ontology/insurance.ttl");
+    let mapping = read("bench/acme/data/data.world_P&C_Insurance_Ontology_V1.r2rml");
+    let known = format!(
+        "{}\n{allowed}",
+        std::fs::read_to_string(acme_ddl()).expect("read DDL")
+    )
+    .to_ascii_lowercase();
+    let mut forbidden = Vec::new();
+    forbidden.extend(turtle_literals(&questions, "QandA:prompt"));
+    forbidden.extend(turtle_literals(&questions, "QandA:queryText"));
+    forbidden.extend(turtle_literals(&ontology, "rdfs:comment"));
+    forbidden.extend(
+        turtle_literals(&ontology, "rdfs:label")
+            .into_iter()
+            .filter(|l| !known.contains(&l.to_ascii_lowercase())),
+    );
+    forbidden.extend(turtle_literals(&mapping, "rr:template"));
+    forbidden.extend(turtle_literals(&mapping, "rr:tableName"));
+    forbidden.retain(|s| !s.trim().is_empty());
+    forbidden.sort();
+    forbidden.dedup();
+    forbidden
+}

@@ -6,12 +6,12 @@ mod common_extract;
 use std::path::Path;
 
 use common_extract::{
-    acme_ddl, cache_lines, cli_args, code_and_stderr, fixture, fixture_schema, mini_config,
-    ontoform, replay_cli, root, run_extract, run_in, sampled_names, Failing, Scripted,
+    acme_ddl, acme_forbidden, cache_lines, cli_args, code_and_stderr, fixture, fixture_schema,
+    mini_config, ontoform, replay_cli, root, run_extract, run_in, sampled_names, Failing, Scripted,
 };
 use ontoform::extract::{
     preamble, prepare, sample, ExtractError, Origin, BUSINESS_NAMES, NODE_IDS, NO_DOCS,
-    NO_SAMPLED_COLUMNS,
+    NO_SAMPLED_COLUMNS, QUALITY_RULES,
 };
 
 /// The `concepts` answer of the mini scenario.
@@ -246,6 +246,16 @@ fn leak_check() {
         assert_eq!(code, 2, "{file}: {stderr}");
         assert!(stderr.contains(of), "{file}: {stderr}");
         assert!(!cache.exists());
+    }
+
+    // The fixed wordings ontoform supplies: preambles, input templates and the problem
+    // templates of `quality`.
+    let forbidden = acme_forbidden("");
+    assert!(forbidden.len() > 100, "{}", forbidden.len());
+    for text in fixed_texts() {
+        for string in &forbidden {
+            assert!(!text.contains(string.as_str()), "`{string}` in {text}");
+        }
     }
 }
 
@@ -797,13 +807,17 @@ fn prompt_asks_for_business_names() {
     let names = acme_multiword_names();
     assert!(names.contains(&"company_claim_number".to_owned()));
     assert!(names.contains(&"agreement_party_role".to_owned()));
-    let mut templates: Vec<String> = (0..5).map(preamble).collect();
-    for text in &templates {
+    for text in (0..5).map(preamble) {
         assert!(text.contains(BUSINESS_NAMES));
+        assert!(text.contains(QUALITY_RULES));
     }
-    templates.push(NO_DOCS.to_owned());
-    templates.push(NO_SAMPLED_COLUMNS.to_owned());
-    for text in &templates {
+    assert!(preamble(0).contains(
+        "When a column is listed in `sampled_values`, give it an attribute on the concept of its table."
+    ));
+    assert!(preamble(4).contains(
+        "An attribute whose column is listed in `sampled_values` must stay, on the same concept, under the same name, with the same column, and its concept keeps its table."
+    ));
+    for text in &fixed_texts() {
         for word in identifiers(text) {
             assert!(!names.contains(&word), "template names `{word}`");
         }

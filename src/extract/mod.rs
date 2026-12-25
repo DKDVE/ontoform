@@ -22,7 +22,7 @@ use dag_agent::engine::NodeExecutor;
 pub use error::ExtractError;
 pub use leak::{QUESTION_FILE_SHA256, R2RML_MAPPING_SHA256, REFERENCE_ONTOLOGY_SHA256};
 pub use pipeline::{attempt_of, extract, CallRecord, Extraction, Origin, ReplayOnly, Section};
-pub use prompt::{preamble, BUSINESS_NAMES, NO_DOCS, NO_SAMPLED_COLUMNS};
+pub use prompt::{preamble, BUSINESS_NAMES, NO_DOCS, NO_SAMPLED_COLUMNS, QUALITY_RULES};
 pub use sample::{sample, SampledColumn, Sampling};
 pub use toml_out::{header, to_toml, SAMPLE_VALUES_PREFIX, TODO_KEY};
 

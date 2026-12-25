@@ -24,7 +24,18 @@ pub const BUSINESS_NAMES: &str = "Choose business-meaningful attribute names rat
 copies of column names: for example, a column `Ord_Ship_Dt` of a table `Sales_Order` becomes \
 the attribute `ship_date`, not `ord_ship_dt`.";
 
-/// The part every preamble shares.
+/// The quality rules (02.23, 02.24, 02.27, 02.29; answer 10), in every preamble. The example
+/// uses an invented column, no ACME name (AC19) and none of ACME's sampled codes (AC22).
+pub const QUALITY_RULES: &str = "Give every concept, attribute, relationship and metric a \
+`description`: one sentence that says, in business terms, what it is. Give an attribute \
+`values`, an object mapping each code to its meaning, only when its column is listed in \
+`sampled_values`, and only with codes listed there; then give a meaning for every code listed \
+for that column. A meaning says in words what the code stands for; it never repeats the code \
+and is never blank, even when the code is already a word. For example, for a column \
+`Ord_State` listed with the codes `[\"NEW\", \"SHP\"]`, write `{\"NEW\": \"Received, not yet \
+shipped\", \"SHP\": \"Shipped to the customer\"}`, not `{\"NEW\": \"NEW\", \"SHP\": \"shp\"}`.";
+
+/// The part every preamble shares, before [`QUALITY_RULES`].
 const SHARED: &str = "You help draft a business ontology for a relational database. The \
 ontology names the business concepts the tables hold, with their attributes; the \
 relationships between concepts; metrics computed over concepts; and business rules.
@@ -37,11 +48,7 @@ step holds that step's answer.
 Answer with exactly one JSON object and nothing else. Use table and column names exactly as \
 the DDL spells them. Names of concepts, attributes, relationships, metrics and rules are \
 lower-case snake_case and unique. Never write a `key` for a concept: it is taken from the \
-DDL's primary key. Give an attribute `values`, an object mapping each code to its meaning, \
-only when its column is listed in `sampled_values`, and only with codes listed there; \
-otherwise leave `values` out.
-
-";
+DDL's primary key. ";
 
 /// The JSON shapes every preamble states.
 const SHAPES: &str = "
@@ -62,7 +69,8 @@ answer, given in `previous_answer`, was not valid; answer again in full.";
 /// The task of each node, in the order of [`super::NODE_IDS`].
 const TASKS: [&str; 5] = [
     "Your task: list the concepts the database holds. Answer {\"concepts\": [concept]}. Give \
-each concept the table that stores it and its attributes.",
+each concept the table that stores it and its attributes. When a column is listed in \
+`sampled_values`, give it an attribute on the concept of its table.",
     "Your task: list the relationships between the concepts of the `concepts` section. Answer \
 {\"relationships\": [relationship]}, with a `join` for each relationship between two concepts \
 that have tables.",
@@ -75,7 +83,9 @@ that have tables.",
 [relationship], \"metrics\": [metric], \"rules\": [rule]}. You may correct or remove entries, \
 but never add one: every concept, relationship, metric and rule must come from the earlier \
 answers under the same name, and every attribute must be one the `concepts` section gave the \
-same concept, under the same name. A `problems` section, when present, lists, one per line, \
+same concept, under the same name. An attribute whose column is listed in `sampled_values` \
+must stay, on the same concept, under the same name, with the same column, and its concept \
+keeps its table. A `problems` section, when present, lists, one per line, \
 what is wrong with your previous answer, given in `previous_answer`; fix every problem and \
 answer again in full.",
 ];
@@ -89,7 +99,7 @@ pub fn preamble(index: usize) -> String {
     } else {
         String::new()
     };
-    format!("{SHARED}{BUSINESS_NAMES}{SHAPES}{task}{repair}")
+    format!("{SHARED}{QUALITY_RULES}\n\n{BUSINESS_NAMES}{SHAPES}{task}{repair}")
 }
 
 /// The node spec of `node` with the inputs `inputs`, in order: no tools, no providers.
