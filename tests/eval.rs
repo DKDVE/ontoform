@@ -480,3 +480,47 @@ async fn draft_without_sampling_line_is_refused() {
     .unwrap();
     assert_eq!(counting.calls(), 44);
 }
+
+/// AC4: the bootstrap is deterministic, and a difference is "real" only when the intervals are
+/// strictly apart (D7).
+#[tokio::test]
+async fn bootstrap_and_real_difference_rule() {
+    use ontoform::bench::{
+        bootstrap_ci, intervals_overlap, Interval, BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED,
+    };
+    assert_eq!(BOOTSTRAP_SEED, 20_261_222);
+    let temp = mock_recording(&Arm::ALL).await;
+    let intervals = |result: &EvalResult| -> Vec<Interval> {
+        result
+            .arms
+            .iter()
+            .map(|arm| {
+                let correct: Vec<Vec<bool>> = arm
+                    .questions
+                    .iter()
+                    .map(|q| {
+                        q.outcomes
+                            .iter()
+                            .map(|o| *o == ontoform::bench::Outcome::Correct)
+                            .collect()
+                    })
+                    .collect();
+                bootstrap_ci(&correct, BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED)
+            })
+            .collect()
+    };
+    let first = replay(temp.path(), &Arm::ALL).await.0.unwrap();
+    let second = replay(temp.path(), &Arm::ALL).await.0.unwrap();
+    assert_eq!(intervals(&first), intervals(&second));
+
+    let ci = |lower: f64, upper: f64| Interval {
+        mean: (lower + upper) / 2.0,
+        lower,
+        upper,
+    };
+    // Apart: real.
+    assert!(!intervals_overlap(ci(0.10, 0.20), ci(0.30, 0.40)));
+    // Overlapping and touching: not real.
+    assert!(intervals_overlap(ci(0.10, 0.30), ci(0.25, 0.40)));
+    assert!(intervals_overlap(ci(0.10, 0.25), ci(0.25, 0.40)));
+}

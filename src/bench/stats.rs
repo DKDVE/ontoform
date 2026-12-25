@@ -90,6 +90,13 @@ pub fn bootstrap_ci(correct: &[Vec<bool>], resamples: usize, seed: u64) -> Inter
     }
 }
 
+/// Whether two intervals overlap (spec 03, plan decision D7): `a.lower ≤ b.upper` and
+/// `b.lower ≤ a.upper`. Touching endpoints count as overlap, so a difference is called real
+/// only when the intervals are strictly apart (03.3).
+pub fn intervals_overlap(a: Interval, b: Interval) -> bool {
+    a.lower <= b.upper && b.lower <= a.upper
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,6 +128,16 @@ mod tests {
             let b = bootstrap_ci(&correct, 400, seed);
             prop_assert_eq!(a, b);
             prop_assert!(0.0 <= a.lower && a.lower <= a.upper && a.upper <= 1.0);
+        }
+
+        #[test]
+        fn overlap_is_symmetric(
+            a in 0.0f64..1.0, b in 0.0f64..1.0, c in 0.0f64..1.0, d in 0.0f64..1.0,
+        ) {
+            let x = Interval { mean: a.min(b), lower: a.min(b), upper: a.max(b) };
+            let y = Interval { mean: c.min(d), lower: c.min(d), upper: c.max(d) };
+            prop_assert_eq!(intervals_overlap(x, y), intervals_overlap(y, x));
+            prop_assert!(intervals_overlap(x, x));
         }
     }
 }

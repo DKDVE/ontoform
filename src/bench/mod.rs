@@ -48,4 +48,6 @@ pub use run::{
     RIG_LENGTH_NO_ANSWER, RUN_TOML, TEMPERATURE,
 };
 pub use score::{is_ordered, results_equal, score, values_equal, RELATIVE_TOLERANCE};
-pub use stats::{bootstrap_ci, Interval, SplitMix64, BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED};
+pub use stats::{
+    bootstrap_ci, intervals_overlap, Interval, SplitMix64, BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED,
+};
