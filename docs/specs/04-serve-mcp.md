@@ -221,7 +221,7 @@ criterion.
   `explain_metric`) that matches if case is ignored (both sides lowercased with
   `str::to_lowercase`, as in Search), sorted by byte order (person, 2026-12-25). With none, it points the agent to `search_concepts`. For `join_path`, each of
   `from` and `to` that has no exact match gets one sentence of the forms below, `from` before
-  `to`, each followed by its case-insensitive matches when there are any (Answer 2), the
+  `to`, each followed by its case-insensitive matches when there are any (Answer 2),
   each sentence ended by a full stop and the sentences joined by a space (proposed, see "For the person"; accepted by the person, 2026-12-25).
 - **D2 — Direction, columns and foreign key.** `join_path` walks relationships in both
   directions. Each step names the relationship, both concepts and their tables, the join columns
@@ -329,7 +329,9 @@ there are any, else ``no metric named `X`; search_concepts finds concepts by nam
 meaning of a coded value, and get_concept lists each concept's metrics``; ``no path between
 `X` and `Y`: no chain of relationships links them``, ``the query `X` has no words``, and for
 arguments ``search_concepts needs a string field `query` `` or ``get_concept has no field `X` ``.
-All are `isError: true` results.
+All are `isError: true` results. For `join_path`, each missing name's text above ends with a
+full stop and the texts are joined by a space, `from` first (D1); the other tools' texts have no
+full stop.
 
 **Search.** A word is a maximal run of characters for which `char::is_alphanumeric` holds,
 lowercased with `str::to_lowercase`; `_`, `-`, spaces and punctuation separate words, so
