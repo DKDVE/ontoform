@@ -1357,6 +1357,18 @@ long. That is the cost to "lightweight" this spec names under Effect on the thre
 rule and the DDL's primary keys and type names. Its build time does not change beyond the
 run-to-run spread.
 
+After the quality rules (step 14): the branch at `28b41bf`, measured 2026-12-25, same profile,
+toolchain and machine; no dependency was added, so build times were not measured again.
+
+| Build | Stripped binary, step 7 (`d008db3`) | Stripped binary, step 14 (`28b41bf`) |
+|---|---|---|
+| default features | 9,748,728 bytes | 9,773,536 bytes |
+| `--no-default-features` | 3,255,592 bytes | 3,255,592 bytes |
+
+The default binary grows by 24,808 bytes: the quality checks, their wordings and the longer
+preambles. The `--no-default-features` build does not change, since all of it is behind the
+`extract` feature.
+
 ### Risks of this plan
 
 - **Cut-off replies are not cached** (accepted, P2). `CachedExecutor` caches no error
