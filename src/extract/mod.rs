@@ -11,6 +11,7 @@ mod inputs;
 mod leak;
 mod pipeline;
 mod prompt;
+pub mod quality;
 mod sample;
 mod toml_out;
 

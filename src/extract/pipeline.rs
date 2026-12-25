@@ -18,6 +18,7 @@ use super::error::ExtractError;
 use super::prompt::{
     message_within, node_spec, preamble, render_docs, render_sampled, run_context,
 };
+use super::quality::description_problems;
 use super::toml_out::{header, to_toml};
 use super::{Prepared, MAX_REPAIRS, NODE_IDS};
 use crate::check::{check, Code, Severity};
@@ -384,8 +385,9 @@ fn accept_last(
             }
         }
     }
-    let remaining: Vec<Problem> = check_problems(&answer, &prepared.schema)
+    let remaining: Vec<Problem> = description_problems(&answer)
         .into_iter()
+        .chain(check_problems(&answer, &prepared.schema))
         .map(Problem::Other)
         .collect();
     if !remaining.is_empty() {
@@ -452,6 +454,7 @@ fn review(prepared: &Prepared, earlier: &[EarlierNames], reply: &str) -> Review 
             }
         }
     }
+    problems.extend(description_problems(&answer).into_iter().map(Problem::Other));
     problems.extend(
         check_problems(&answer, &prepared.schema)
             .into_iter()

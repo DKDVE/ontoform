@@ -64,33 +64,34 @@ fn wide_values() -> String {
         .join(", ")
 }
 
-/// The reviewer's answer of the mini scenario, with `values` on the four sampled columns.
+/// The reviewer's answer of the mini scenario, with `values` on the four sampled columns and a
+/// description on every concept, attribute, relationship and metric (02.23).
 fn mini_reviewer() -> String {
     format!(
         r#"{{"name": "mini", "description": "Tickets, agents and visits.",
 "concepts": [
   {{"name": "ticket", "table": "Ticket_Log", "description": "A logged ticket.", "attributes": [
     {{"name": "status", "column": "Status_Code",
-      "values": {{"zqst-open": "Open", "zqst-hold": "On hold", "zqst-done": "Done"}}}},
-    {{"name": "wide", "column": "Wide_Code", "values": {{{}}}}},
-    {{"name": "level", "column": "Level_Num"}}]}},
-  {{"name": "agent", "table": "Agent"}},
-  {{"name": "visit", "table": "Visit", "attributes": [
-    {{"name": "site", "column": "Visit_Site", "values": {{"zqs-1": "North", "zqs-2": "South"}}}},
-    {{"name": "agent_ref", "column": "Agent_Ref", "values": {{"zqa-1": "First", "zqa-2": "Second"}}}}]}},
-  {{"name": "order", "table": "Sales_Order", "attributes": [
-    {{"name": "ship_date", "column": "Ord_Ship_Dt"}},
-    {{"name": "status", "column": "Ord_Status"}}]}},
-  {{"name": "order_line", "table": "Sales_Line", "attributes": [
-    {{"name": "quantity", "column": "Line_Qty"}}]}}
+      "values": {{"zqst-open": "Open", "zqst-hold": "On hold", "zqst-done": "Done"}}, "description": "Where the ticket stands."}},
+    {{"name": "wide", "column": "Wide_Code", "values": {{{}}}, "description": "A broad grouping."}},
+    {{"name": "level", "column": "Level_Num", "description": "How urgent the ticket is."}}]}},
+  {{"name": "agent", "table": "Agent", "description": "A person who makes visits."}},
+  {{"name": "visit", "table": "Visit", "description": "A visit to a site.", "attributes": [
+    {{"name": "site", "column": "Visit_Site", "values": {{"zqs-1": "North", "zqs-2": "South"}}, "description": "Where the visit took place."}},
+    {{"name": "agent_ref", "column": "Agent_Ref", "values": {{"zqa-1": "First", "zqa-2": "Second"}}, "description": "Who made the visit."}}]}},
+  {{"name": "order", "table": "Sales_Order", "description": "A sales order.", "attributes": [
+    {{"name": "ship_date", "column": "Ord_Ship_Dt", "description": "When the order shipped."}},
+    {{"name": "status", "column": "Ord_Status", "description": "Where the order stands."}}]}},
+  {{"name": "order_line", "table": "Sales_Line", "description": "One line of an order.", "attributes": [
+    {{"name": "quantity", "column": "Line_Qty", "description": "How many units."}}]}}
 ],
 "relationships": [
   {{"name": "visit_agent", "from": "visit", "to": "agent", "cardinality": "many-to-one",
-   "join": [{{"from": "Agent_Ref", "to": "Agent_Ref"}}]}},
+   "join": [{{"from": "Agent_Ref", "to": "Agent_Ref"}}], "description": "The agent who made the visit."}},
   {{"name": "line_order", "from": "order_line", "to": "order", "cardinality": "many-to-one",
-   "join": [{{"from": "Ord_Id", "to": "Ord_Id"}}]}}
+   "join": [{{"from": "Ord_Id", "to": "Ord_Id"}}], "description": "The order a line belongs to."}}
 ],
-"metrics": [{{"name": "ticket_count", "concept": "ticket", "aggregation": "count", "measure": "Log_Id"}}],
+"metrics": [{{"name": "ticket_count", "concept": "ticket", "aggregation": "count", "measure": "Log_Id", "description": "How many tickets were logged."}}],
 "rules": [{{"name": "level_positive", "statement": "Levels start at 1.", "predicate": "Level_Num >= 1"}}]}}"#,
         wide_values()
     )
@@ -1010,9 +1011,11 @@ async fn intermediate_answer_is_repaired_then_refused() {
 /// that only corrects or removes entries is accepted.
 #[tokio::test]
 async fn reviewer_cannot_add() {
+    let agent = "{\"name\": \"agent\", \"table\": \"Agent\", \"description\": \"A person who makes visits.\"}";
+    assert!(mini_reviewer().contains(agent), "fixture text changed");
     let added_concept = mini_reviewer().replace(
-        "{\"name\": \"agent\", \"table\": \"Agent\"}",
-        "{\"name\": \"agent\", \"table\": \"Agent\"}, {\"name\": \"ghost\", \"table\": \"Agent\"}",
+        agent,
+        &format!("{agent}, {{\"name\": \"ghost\", \"table\": \"Agent\"}}"),
     );
     let added_others = mini_reviewer()
         .replace(
@@ -1052,11 +1055,10 @@ async fn reviewer_cannot_add() {
     }
 
     // Dropping a metric and fixing a description is accepted without a repair.
+    let metrics = "\"metrics\": [{\"name\": \"ticket_count\", \"concept\": \"ticket\", \"aggregation\": \"count\", \"measure\": \"Log_Id\", \"description\": \"How many tickets were logged.\"}]";
+    assert!(mini_reviewer().contains(metrics), "fixture text changed");
     let corrected = mini_reviewer()
-        .replace(
-            "\"metrics\": [{\"name\": \"ticket_count\", \"concept\": \"ticket\", \"aggregation\": \"count\", \"measure\": \"Log_Id\"}]",
-            "\"metrics\": []",
-        )
+        .replace(metrics, "\"metrics\": []")
         .replace("A logged ticket.", "A support ticket.");
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &[], true);
@@ -1073,23 +1075,22 @@ async fn reviewer_cannot_add() {
 /// addition and goes to the repair loop.
 #[tokio::test]
 async fn reviewer_cannot_add_attributes() {
-    let order = "{{\"name\": \"order\", \"table\": \"Sales_Order\", \"attributes\": [\n    {{\"name\": \"ship_date\", \"column\": \"Ord_Ship_Dt\"}},\n    {{\"name\": \"status\", \"column\": \"Ord_Status\"}}]}}";
-    let order = order.replace("{{", "{").replace("}}", "}");
-    let line = "{\"name\": \"order_line\", \"table\": \"Sales_Line\", \"attributes\": [\n    {\"name\": \"quantity\", \"column\": \"Line_Qty\"}]}";
-    assert!(mini_reviewer().contains(&order), "fixture text changed");
+    let order = "{\"name\": \"order\", \"table\": \"Sales_Order\", \"description\": \"A sales order.\", \"attributes\": [\n    {\"name\": \"ship_date\", \"column\": \"Ord_Ship_Dt\", \"description\": \"When the order shipped.\"},\n    {\"name\": \"status\", \"column\": \"Ord_Status\", \"description\": \"Where the order stands.\"}]}";
+    let line = "{\"name\": \"order_line\", \"table\": \"Sales_Line\", \"description\": \"One line of an order.\", \"attributes\": [\n    {\"name\": \"quantity\", \"column\": \"Line_Qty\", \"description\": \"How many units.\"}]}";
+    assert!(mini_reviewer().contains(order), "fixture text changed");
     assert!(mini_reviewer().contains(line), "fixture text changed");
     let with_total = mini_reviewer().replace(
-        &order,
-        "{\"name\": \"order\", \"table\": \"Sales_Order\", \"attributes\": [{\"name\": \"ship_date\", \"column\": \"Ord_Ship_Dt\"}, {\"name\": \"status\", \"column\": \"Ord_Status\"}, {\"name\": \"total\", \"column\": \"Ord_Id\"}]}",
+        order,
+        "{\"name\": \"order\", \"table\": \"Sales_Order\", \"description\": \"A sales order.\", \"attributes\": [{\"name\": \"ship_date\", \"column\": \"Ord_Ship_Dt\", \"description\": \"When the order shipped.\"}, {\"name\": \"status\", \"column\": \"Ord_Status\", \"description\": \"Where the order stands.\"}, {\"name\": \"total\", \"column\": \"Ord_Id\", \"description\": \"The order's number.\"}]}",
     );
     let moved = mini_reviewer()
         .replace(
-            &order,
-            "{\"name\": \"order\", \"table\": \"Sales_Order\", \"attributes\": [{\"name\": \"ship_date\", \"column\": \"Ord_Ship_Dt\"}]}",
+            order,
+            "{\"name\": \"order\", \"table\": \"Sales_Order\", \"description\": \"A sales order.\", \"attributes\": [{\"name\": \"ship_date\", \"column\": \"Ord_Ship_Dt\", \"description\": \"When the order shipped.\"}]}",
         )
         .replace(
             line,
-            "{\"name\": \"order_line\", \"table\": \"Sales_Line\", \"attributes\": [{\"name\": \"quantity\", \"column\": \"Line_Qty\"}, {\"name\": \"status\", \"column\": \"Ord_Id\"}]}",
+            "{\"name\": \"order_line\", \"table\": \"Sales_Line\", \"description\": \"One line of an order.\", \"attributes\": [{\"name\": \"quantity\", \"column\": \"Line_Qty\", \"description\": \"How many units.\"}, {\"name\": \"status\", \"column\": \"Ord_Id\", \"description\": \"Where the order stands.\"}]}",
         );
     for (bad, expected) in [
         (
@@ -1113,8 +1114,8 @@ async fn reviewer_cannot_add_attributes() {
     }
 
     let dropped = mini_reviewer().replace(
-        &order,
-        "{\"name\": \"order\", \"table\": \"Sales_Order\", \"attributes\": [{\"name\": \"ship_date\", \"column\": \"Ord_Ship_Dt\", \"description\": \"When it shipped.\"}]}",
+        order,
+        "{\"name\": \"order\", \"table\": \"Sales_Order\", \"description\": \"A sales order.\", \"attributes\": [{\"name\": \"ship_date\", \"column\": \"Ord_Ship_Dt\", \"description\": \"When it shipped.\"}]}",
     );
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &[], true);
@@ -1180,9 +1181,11 @@ async fn unsampled_values_are_repaired_or_dropped() {
 
     // Values on an integer column, and on a text column at the threshold (49 values, threshold
     // 49): every key counts as not sampled.
+    let level_text = "{\"name\": \"level\", \"column\": \"Level_Num\", \"description\": \"How urgent the ticket is.\"}";
+    assert!(mini_reviewer().contains(level_text), "fixture text changed");
     let level = mini_reviewer().replace(
-        "{\"name\": \"level\", \"column\": \"Level_Num\"}",
-        "{\"name\": \"level\", \"column\": \"Level_Num\", \"values\": {\"1\": \"Low\"}}",
+        level_text,
+        "{\"name\": \"level\", \"column\": \"Level_Num\", \"values\": {\"1\": \"Low\"}, \"description\": \"How urgent the ticket is.\"}",
     );
     let temp = tempfile::tempdir().expect("temp dir");
     let mut config = mini_config(temp.path(), &[], true);
@@ -1237,9 +1240,11 @@ fn note_answers(reviewer: String) -> Vec<(&'static str, Option<u32>, String)> {
 /// it, is named on stderr, makes no repair, and exits 0; `check` then reports `missing-key`.
 #[tokio::test]
 async fn table_without_primary_key() {
+    let agent = "{\"name\": \"agent\", \"table\": \"Agent\", \"description\": \"A person who makes visits.\"}";
+    assert!(mini_reviewer().contains(agent), "fixture text changed");
     let reviewer = mini_reviewer().replace(
-        "{\"name\": \"agent\", \"table\": \"Agent\"}",
-        "{\"name\": \"agent\", \"table\": \"Agent\"}, {\"name\": \"note\", \"table\": \"Note_Item\"}",
+        agent,
+        &format!("{agent}, {{\"name\": \"note\", \"table\": \"Note_Item\", \"description\": \"A free-text note.\"}}"),
     );
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &[], true);
@@ -1248,7 +1253,7 @@ async fn table_without_primary_key() {
         .await
         .expect("run");
     assert!(extraction.draft.contains(
-        "\n\n# TODO: choose a key\n[[concepts]]\nname = \"note\"\ntable = \"Note_Item\"\n\n"
+        "\n\n# TODO: choose a key\n[[concepts]]\nname = \"note\"\ntable = \"Note_Item\"\ndescription = \"A free-text note.\"\n\n"
     ));
     assert_eq!(extraction.tables_without_key, ["Note_Item"]);
     assert_eq!(
@@ -1357,4 +1362,98 @@ async fn output_threshold_and_missing_csv_refusals() {
         stderr.contains("--sample-threshold must be at least 1"),
         "{stderr}"
     );
+}
+
+/// `mini_reviewer()` with `from` replaced by `to`; `from` must occur exactly once.
+fn edited(reviewer: &str, edits: &[(&str, &str)]) -> String {
+    let mut text = reviewer.to_owned();
+    for (from, to) in edits {
+        assert_eq!(text.matches(from).count(), 1, "fixture text changed: {from}");
+        text = text.replace(from, to);
+    }
+    text
+}
+
+/// The four description edits of AC21.
+fn thin_reviewer() -> String {
+    edited(
+        &mini_reviewer(),
+        &[
+            (
+                "\"table\": \"Ticket_Log\", \"description\": \"A logged ticket.\",",
+                "\"table\": \"Ticket_Log\",",
+            ),
+            (
+                "\"description\": \"Where the ticket stands.\"",
+                "\"description\": \"   \"",
+            ),
+            (
+                ", \"description\": \"The agent who made the visit.\"",
+                "",
+            ),
+            (
+                "\"description\": \"How many tickets were logged.\"",
+                "\"description\": \"\\t\"",
+            ),
+        ],
+    )
+}
+
+/// The four problems of [`thin_reviewer`], in order.
+const THIN_PROBLEMS: [&str; 4] = [
+    "concept `ticket` has no description",
+    "attribute `status` of concept `ticket` has no description",
+    "relationship `visit_agent` has no description",
+    "metric `ticket_count` has no description",
+];
+
+/// AC21: missing or blank descriptions of concepts, attributes, relationships and metrics are
+/// repaired, one problem per entry; rules and the top-level description are not checked.
+#[tokio::test]
+async fn missing_descriptions_are_repaired_then_refused() {
+    for sample in [true, false] {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let config = mini_config(temp.path(), &[], sample);
+        let scripted = reviewer_script(&[thin_reviewer(), thin_reviewer(), mini_reviewer()]);
+        let extraction = run_extract(&config, Box::new(scripted.clone()))
+            .await
+            .expect("repaired");
+        let problems = problems_seen(&scripted);
+        assert_eq!(problems.len(), 2);
+        assert_eq!(problems[0], THIN_PROBLEMS.join("\n"), "sample {sample}");
+        assert_eq!(extraction.calls.last().map(|c| c.attempt), Some(2));
+        assert!(config.output.exists());
+    }
+
+    // No top-level description, and a rule without one: no problem.
+    let bare = edited(
+        &mini_reviewer(),
+        &[(" \"description\": \"Tickets, agents and visits.\",", "")],
+    );
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], true);
+    let scripted = reviewer_script(&[bare]);
+    run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect("accepted");
+    assert!(problems_seen(&scripted).is_empty());
+
+    // Never fixed: refused, exit 1, no file; the same through the binary.
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], true);
+    let error = run_extract(&config, Box::new(reviewer_script(&[thin_reviewer()])))
+        .await
+        .expect_err("refused");
+    let ExtractError::Refused { problems } = &error else {
+        panic!("expected Refused, got {error:?}");
+    };
+    assert_eq!(problems, &THIN_PROBLEMS);
+    assert_eq!(error.exit_code(), 1);
+    assert!(!config.output.exists());
+    let cli = replay_cli(&config);
+    assert_eq!(cli.code, 1, "{}", cli.stderr);
+    for line in THIN_PROBLEMS {
+        assert!(cli.stderr.contains(line), "{}", cli.stderr);
+    }
+    assert!(!cli.output_exists);
 }
