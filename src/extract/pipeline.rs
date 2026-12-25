@@ -406,14 +406,48 @@ fn review(prepared: &Prepared, earlier: &[EarlierNames], reply: &str) -> Review 
             }
         }
     };
-    let _ = earlier;
-    let mut problems = Vec::new();
+    let mut problems = scope_problems(&answer, earlier);
     let mut dropped = Vec::new();
-    if prepared.sampling.is_none() {
-        for concept in &mut answer.concepts {
-            for attribute in &mut concept.attributes {
-                if attribute.values.take().is_some() {
-                    dropped.push(format!("{}.{}", concept.name, attribute.name));
+    match &prepared.sampling {
+        None => {
+            for concept in &mut answer.concepts {
+                for attribute in &mut concept.attributes {
+                    if attribute.values.take().is_some() {
+                        dropped.push(format!("{}.{}", concept.name, attribute.name));
+                    }
+                }
+            }
+        }
+        Some(sampling) => {
+            for (ci, concept) in answer.concepts.iter().enumerate() {
+                for (ai, attribute) in concept.attributes.iter().enumerate() {
+                    let Some(values) = &attribute.values else {
+                        continue;
+                    };
+                    let sampled = concept
+                        .table
+                        .as_deref()
+                        .and_then(|t| sampling.column(t, &attribute.column));
+                    for code in values.keys() {
+                        let text = match sampled {
+                            Some(column) if column.values.contains(code) => continue,
+                            Some(_) => format!(
+                                "attribute `{}` of concept `{}` has the value `{code}`, which is \
+                                 not among the sampled values of its column",
+                                attribute.name, concept.name
+                            ),
+                            None => format!(
+                                "attribute `{}` of concept `{}` has the value `{code}`, but its \
+                                 column was not sampled",
+                                attribute.name, concept.name
+                            ),
+                        };
+                        problems.push(Problem::Unsampled {
+                            concept: ci,
+                            attribute: ai,
+                            text,
+                        });
+                    }
                 }
             }
         }
@@ -428,6 +462,60 @@ fn review(prepared: &Prepared, earlier: &[EarlierNames], reply: &str) -> Review 
         problems,
         dropped,
     }
+}
+
+/// Entries the reviewer added (02.16, P4): names of each kind absent from the earlier answer of
+/// that kind, and attributes absent from the `concepts` answer's attributes of that concept.
+fn scope_problems(answer: &ReviewerAnswer, earlier: &[EarlierNames]) -> Vec<Problem> {
+    let known = |index: usize, name: &str| {
+        earlier
+            .get(index)
+            .is_some_and(|e| e.names.iter().any(|n| n == name))
+    };
+    let mut problems = Vec::new();
+    let mut added = |kind: &str, name: &str| {
+        problems.push(Problem::Other(format!(
+            "reviewer added {kind} `{name}`, which no earlier node proposed"
+        )));
+    };
+    for concept in &answer.concepts {
+        if !known(0, &concept.name) {
+            added("concept", &concept.name);
+        }
+    }
+    for relationship in &answer.relationships {
+        if !known(1, &relationship.name) {
+            added("relationship", &relationship.name);
+        }
+    }
+    for metric in &answer.metrics {
+        if !known(2, &metric.name) {
+            added("metric", &metric.name);
+        }
+    }
+    for rule in &answer.rules {
+        if !known(3, &rule.name) {
+            added("rule", &rule.name);
+        }
+    }
+    let attributes = earlier
+        .first()
+        .map(|e| e.attributes.as_slice())
+        .unwrap_or_default();
+    for concept in &answer.concepts {
+        for attribute in &concept.attributes {
+            let given = attributes
+                .iter()
+                .any(|(c, a)| *c == concept.name && *a == attribute.name);
+            if !given {
+                problems.push(Problem::Other(format!(
+                    "reviewer added attribute `{}` to concept `{}`, which no earlier node proposed",
+                    attribute.name, concept.name
+                )));
+            }
+        }
+    }
+    problems
 }
 
 /// `check`'s errors on the draft of `answer`, as `error[<code>]: <message>`, without the

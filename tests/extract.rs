@@ -827,3 +827,428 @@ fn sha256_of(path: &Path) -> String {
         .map(|b| format!("{b:02x}"))
         .collect()
 }
+
+/// The mini answers, with the reviewer answering `reviewer[n]` at attempt `n` and the last of
+/// them at every later attempt.
+fn reviewer_script(reviewer: &[String]) -> Scripted {
+    let mut answers = mini_answers(reviewer.last().cloned().unwrap_or_default());
+    for (attempt, answer) in reviewer.iter().enumerate() {
+        answers.push(("reviewer", Some(attempt as u32), answer.clone()));
+    }
+    Scripted::new(answers)
+}
+
+/// The `problems` section of each reviewer repair `scripted` saw.
+fn problems_seen(scripted: &Scripted) -> Vec<String> {
+    scripted
+        .seen()
+        .into_iter()
+        .filter(|s| s.node == "reviewer" && s.attempt > 0)
+        .map(|s| s.texts.get("problems").cloned().unwrap_or_default())
+        .collect()
+}
+
+/// The mini reviewer answer with `table: "Agent"` misspelt, which `check` reports.
+fn unknown_table_reviewer() -> String {
+    mini_reviewer().replace("\"table\": \"Agent\"", "\"table\": \"Agents\"")
+}
+
+/// AC5: a draft that fails `check` is sent back at most 3 times; then exit 1, the diagnostics
+/// on stderr and no file.
+#[test]
+fn invalid_draft_is_repaired_then_refused() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], true);
+    let scripted = reviewer_script(&[unknown_table_reviewer()]);
+    let error = run_extract(&config, Box::new(scripted.clone())).expect_err("refused");
+    let reviewer_calls: Vec<u32> = scripted
+        .nodes_seen()
+        .into_iter()
+        .filter(|(n, _)| n == "reviewer")
+        .map(|(_, a)| a)
+        .collect();
+    assert_eq!(reviewer_calls, [0, 1, 2, 3]);
+    for problems in problems_seen(&scripted) {
+        assert!(problems.contains("error[unknown-table]"), "{problems}");
+    }
+    assert_eq!(cache_lines(&config.cache), 8);
+    let ExtractError::Refused { problems } = &error else {
+        panic!("expected Refused, got {error:?}");
+    };
+    assert!(problems
+        .iter()
+        .any(|p| p.starts_with("error[unknown-table]")));
+    assert_eq!(error.exit_code(), 1);
+    assert!(error.to_string().contains("error[unknown-table]"));
+    assert!(!config.output.exists());
+    assert!(!temp.path().join("ontology.toml.tmp").exists());
+
+    let cli = replay_cli(&config);
+    assert_eq!(cli.code, 1, "{}", cli.stderr);
+    for problem in problems {
+        assert!(cli.stderr.contains(problem.as_str()), "{}", cli.stderr);
+    }
+    assert!(!cli.output_exists);
+
+    // Repaired at attempt 2: the draft is written.
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], true);
+    let bad = unknown_table_reviewer();
+    let scripted = reviewer_script(&[bad.clone(), bad, mini_reviewer()]);
+    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("repaired");
+    assert_eq!(extraction.calls.last().map(|c| c.attempt), Some(2));
+    assert!(config.output.exists());
+}
+
+/// P1: an earlier node's answer that is not JSON of its shape is repaired up to 3 times, each a
+/// fresh call; the repair line never quotes the model's text.
+#[test]
+fn intermediate_answer_is_repaired_then_refused() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], false);
+    let mut answers = mini_answers(mini_reviewer());
+    answers.push(("metrics", Some(0), "zq-leak-probe {".to_owned()));
+    answers.push((
+        "metrics",
+        Some(1),
+        r#"{"metrics": [{"label": "zq-leak-probe"}]}"#.to_owned(),
+    ));
+    let scripted = Scripted::new(answers);
+    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("repaired");
+    let metrics: Vec<_> = scripted
+        .seen()
+        .into_iter()
+        .filter(|s| s.node == "metrics")
+        .collect();
+    assert_eq!(metrics.len(), 3);
+    let repair = |n: usize| metrics[n].texts.get("repair").cloned().unwrap_or_default();
+    assert!(repair(1)
+        .starts_with("Repair attempt 1 of 3. Your previous answer is not valid: expected value"));
+    assert_eq!(
+        repair(2),
+        "Repair attempt 2 of 3. Your previous answer is not valid: item 1 of \"metrics\" has no string \"name\"."
+    );
+    for seen in &metrics[1..] {
+        assert!(seen.texts["previous_answer"].contains("zq-leak-probe"));
+        assert!(!seen.texts["repair"].contains("zq-leak-probe"));
+    }
+    assert_eq!(cache_lines(&config.cache), 7);
+    for later in scripted
+        .seen()
+        .into_iter()
+        .filter(|s| s.node == "rules" || s.node == "reviewer")
+    {
+        assert_eq!(later.texts["metrics"], mini_metrics());
+        assert!(!later.texts.values().any(|t| t.contains("zq-leak-probe")));
+    }
+    let mut replay = config.clone();
+    replay.record = false;
+    replay.force = true;
+    let failing = Failing::default();
+    let replayed = run_extract(&replay, Box::new(failing.clone())).expect("replay");
+    assert_eq!(failing.calls(), 0);
+    assert_eq!(replayed.draft, extraction.draft);
+
+    // Never valid: 4 calls, then NotJson, exit 1, no later node and no file.
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], false);
+    let mut answers = mini_answers(mini_reviewer());
+    answers[2] = ("metrics", None, "{\"metrics\": 1}".to_owned());
+    let scripted = Scripted::new(answers);
+    let error = run_extract(&config, Box::new(scripted.clone())).expect_err("refused");
+    match &error {
+        ExtractError::NotJson { node, attempt, .. } => {
+            assert_eq!(node, "metrics");
+            assert_eq!(*attempt, 3);
+        }
+        other => panic!("expected NotJson, got {other:?}"),
+    }
+    assert_eq!(error.exit_code(), 1);
+    let nodes: Vec<String> = scripted.nodes_seen().into_iter().map(|(n, _)| n).collect();
+    assert_eq!(nodes.iter().filter(|n| *n == "metrics").count(), 4);
+    assert!(!nodes.iter().any(|n| n == "rules" || n == "reviewer"));
+    let cli = replay_cli(&config);
+    assert_eq!(cli.code, 1, "{}", cli.stderr);
+    assert!(
+        cli.stderr.contains("node `metrics`, attempt 3"),
+        "{}",
+        cli.stderr
+    );
+    assert!(!cli.output_exists);
+}
+
+/// AC16: a reviewer answer that adds a concept, relationship, metric or rule is repaired; one
+/// that only corrects or removes entries is accepted.
+#[test]
+fn reviewer_cannot_add() {
+    let added_concept = mini_reviewer().replace(
+        "{\"name\": \"agent\", \"table\": \"Agent\"}",
+        "{\"name\": \"agent\", \"table\": \"Agent\"}, {\"name\": \"ghost\", \"table\": \"Agent\"}",
+    );
+    let added_others = mini_reviewer()
+        .replace(
+            "\"relationships\": [",
+            "\"relationships\": [{\"name\": \"ghost_rel\", \"from\": \"visit\", \"to\": \"agent\", \"cardinality\": \"many-to-one\", \"join\": [{\"from\": \"Agent_Ref\", \"to\": \"Agent_Ref\"}]}, ",
+        )
+        .replace(
+            "\"metrics\": [",
+            "\"metrics\": [{\"name\": \"ghost_metric\", \"concept\": \"ticket\", \"aggregation\": \"count\", \"measure\": \"Log_Id\"}, ",
+        )
+        .replace(
+            "\"rules\": [",
+            "\"rules\": [{\"name\": \"ghost_rule\", \"statement\": \"s\"}, ",
+        );
+    for (bad, expected) in [
+        (added_concept, vec!["reviewer added concept `ghost`"]),
+        (
+            added_others,
+            vec![
+                "reviewer added relationship `ghost_rel`",
+                "reviewer added metric `ghost_metric`",
+                "reviewer added rule `ghost_rule`",
+            ],
+        ),
+    ] {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let config = mini_config(temp.path(), &[], true);
+        let scripted = reviewer_script(&[bad, mini_reviewer()]);
+        run_extract(&config, Box::new(scripted.clone())).expect("repaired");
+        let problems = problems_seen(&scripted);
+        assert_eq!(problems.len(), 1);
+        for text in expected {
+            assert!(problems[0].contains(text), "{}", problems[0]);
+        }
+    }
+
+    // Dropping a metric and fixing a description is accepted without a repair.
+    let corrected = mini_reviewer()
+        .replace(
+            "\"metrics\": [{\"name\": \"ticket_count\", \"concept\": \"ticket\", \"aggregation\": \"count\", \"measure\": \"Log_Id\"}]",
+            "\"metrics\": []",
+        )
+        .replace("A logged ticket.", "A support ticket.");
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], true);
+    let scripted = reviewer_script(&[corrected]);
+    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("accepted");
+    assert!(problems_seen(&scripted).is_empty());
+    assert!(extraction.draft.contains("A support ticket."));
+    assert!(!extraction.draft.contains("[[metrics]]"));
+}
+
+/// P4: an attribute absent from the reviewer's input, as the pair (concept, attribute), is an
+/// addition and goes to the repair loop.
+#[test]
+fn reviewer_cannot_add_attributes() {
+    let order = "{{\"name\": \"order\", \"table\": \"Sales_Order\", \"attributes\": [\n    {{\"name\": \"ship_date\", \"column\": \"Ord_Ship_Dt\"}},\n    {{\"name\": \"status\", \"column\": \"Ord_Status\"}}]}}";
+    let order = order.replace("{{", "{").replace("}}", "}");
+    let line = "{\"name\": \"order_line\", \"table\": \"Sales_Line\", \"attributes\": [\n    {\"name\": \"quantity\", \"column\": \"Line_Qty\"}]}";
+    assert!(mini_reviewer().contains(&order), "fixture text changed");
+    assert!(mini_reviewer().contains(line), "fixture text changed");
+    let with_total = mini_reviewer().replace(
+        &order,
+        "{\"name\": \"order\", \"table\": \"Sales_Order\", \"attributes\": [{\"name\": \"ship_date\", \"column\": \"Ord_Ship_Dt\"}, {\"name\": \"status\", \"column\": \"Ord_Status\"}, {\"name\": \"total\", \"column\": \"Ord_Id\"}]}",
+    );
+    let moved = mini_reviewer()
+        .replace(
+            &order,
+            "{\"name\": \"order\", \"table\": \"Sales_Order\", \"attributes\": [{\"name\": \"ship_date\", \"column\": \"Ord_Ship_Dt\"}]}",
+        )
+        .replace(
+            line,
+            "{\"name\": \"order_line\", \"table\": \"Sales_Line\", \"attributes\": [{\"name\": \"quantity\", \"column\": \"Line_Qty\"}, {\"name\": \"status\", \"column\": \"Ord_Id\"}]}",
+        );
+    for (bad, expected) in [
+        (
+            with_total.clone(),
+            "reviewer added attribute `total` to concept `order`",
+        ),
+        (
+            moved,
+            "reviewer added attribute `status` to concept `order_line`",
+        ),
+    ] {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let config = mini_config(temp.path(), &[], true);
+        let scripted = reviewer_script(&[bad, mini_reviewer()]);
+        run_extract(&config, Box::new(scripted.clone())).expect("repaired");
+        let problems = problems_seen(&scripted);
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].contains(expected), "{}", problems[0]);
+    }
+
+    let dropped = mini_reviewer().replace(
+        &order,
+        "{\"name\": \"order\", \"table\": \"Sales_Order\", \"attributes\": [{\"name\": \"ship_date\", \"column\": \"Ord_Ship_Dt\", \"description\": \"When it shipped.\"}]}",
+    );
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], true);
+    let scripted = reviewer_script(&[dropped]);
+    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("accepted");
+    assert!(problems_seen(&scripted).is_empty());
+    assert!(extraction.draft.contains("When it shipped."));
+
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], true);
+    let error =
+        run_extract(&config, Box::new(reviewer_script(&[with_total]))).expect_err("refused");
+    assert!(matches!(error, ExtractError::Refused { .. }), "{error:?}");
+    assert_eq!(error.exit_code(), 1);
+}
+
+/// AC20: with sampling on, a `values` key that was not sampled is repaired, and dropped after
+/// the third repair; with sampling off, `values` are dropped without a repair.
+#[test]
+fn unsampled_values_are_repaired_or_dropped() {
+    let status = "\"zqst-open\": \"Open\", \"zqst-hold\": \"On hold\", \"zqst-done\": \"Done\"";
+    assert!(mini_reviewer().contains(status), "fixture text changed");
+    let ghost = mini_reviewer().replace(status, &format!("{status}, \"zqst-ghost\": \"Ghost\""));
+
+    // Repaired at attempt 1.
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], true);
+    let scripted = reviewer_script(&[ghost.clone(), mini_reviewer()]);
+    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("repaired");
+    let problems = problems_seen(&scripted);
+    assert_eq!(problems.len(), 1);
+    assert!(
+        problems[0].contains("attribute `status` of concept `ticket` has the value `zqst-ghost`"),
+        "{}",
+        problems[0]
+    );
+    assert!(extraction.dropped_values.is_empty());
+
+    // Still there after the third repair: dropped, listed, exit 0.
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], true);
+    let scripted = reviewer_script(&[ghost]);
+    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("dropped");
+    assert_eq!(problems_seen(&scripted).len(), 3);
+    assert_eq!(extraction.dropped_values, ["ticket.status"]);
+    assert!(!extraction.draft.contains("zqst-"));
+    assert!(extraction.draft.contains("zqa-1 = \"First\""));
+    let cli = replay_cli(&config);
+    assert_eq!(cli.code, 0, "{}", cli.stderr);
+    assert!(
+        cli.stderr.contains("dropped values of ticket.status"),
+        "{}",
+        cli.stderr
+    );
+    assert!(cli.output_exists);
+
+    // Values on an integer column, and on a text column at the threshold (49 values, threshold
+    // 49): every key counts as not sampled.
+    let level = mini_reviewer().replace(
+        "{\"name\": \"level\", \"column\": \"Level_Num\"}",
+        "{\"name\": \"level\", \"column\": \"Level_Num\", \"values\": {\"1\": \"Low\"}}",
+    );
+    let temp = tempfile::tempdir().expect("temp dir");
+    let mut config = mini_config(temp.path(), &[], true);
+    config.sample_threshold = 49;
+    let scripted = reviewer_script(&[level]);
+    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("dropped");
+    let problems = problems_seen(&scripted);
+    assert!(problems[0].contains(
+        "attribute `level` of concept `ticket` has the value `1`, but its column was not sampled"
+    ));
+    assert!(problems[0].contains("attribute `wide` of concept `ticket` has the value `zqw01`, but its column was not sampled"));
+    assert_eq!(extraction.dropped_values, ["ticket.wide", "ticket.level"]);
+
+    // Sampling off: dropped, no repair, noted.
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], false);
+    let scripted = reviewer_script(&[mini_reviewer()]);
+    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("run");
+    assert!(problems_seen(&scripted).is_empty());
+    assert!(!extraction.draft.contains("values ="));
+    assert_eq!(
+        extraction.dropped_values,
+        [
+            "ticket.status",
+            "ticket.wide",
+            "visit.site",
+            "visit.agent_ref"
+        ]
+    );
+    let cli = replay_cli(&config);
+    assert_eq!(cli.code, 0, "{}", cli.stderr);
+    assert!(cli
+        .stderr
+        .contains("note: dropped values of visit.site: --sample-values was not given"));
+}
+
+/// The mini answers with a concept on `Note_Item`, the table without a primary key.
+fn note_answers(reviewer: String) -> Vec<(&'static str, Option<u32>, String)> {
+    let mut answers = mini_answers(reviewer);
+    answers[0].2 = mini_concepts().replace(
+        "{\"name\": \"agent\", \"table\": \"Agent\"}",
+        "{\"name\": \"agent\", \"table\": \"Agent\"}, {\"name\": \"note\", \"table\": \"Note_Item\"}",
+    );
+    answers
+}
+
+/// AC15: a table without a primary key gives a concept with no `key` and a TODO comment above
+/// it, is named on stderr, makes no repair, and exits 0; `check` then reports `missing-key`.
+#[test]
+fn table_without_primary_key() {
+    let reviewer = mini_reviewer().replace(
+        "{\"name\": \"agent\", \"table\": \"Agent\"}",
+        "{\"name\": \"agent\", \"table\": \"Agent\"}, {\"name\": \"note\", \"table\": \"Note_Item\"}",
+    );
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], true);
+    let scripted = Scripted::new(note_answers(reviewer));
+    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("run");
+    assert!(extraction.draft.contains(
+        "\n\n# TODO: choose a key\n[[concepts]]\nname = \"note\"\ntable = \"Note_Item\"\n\n"
+    ));
+    assert_eq!(extraction.tables_without_key, ["Note_Item"]);
+    assert_eq!(
+        scripted
+            .nodes_seen()
+            .iter()
+            .filter(|(n, _)| n == "reviewer")
+            .count(),
+        1
+    );
+    let (code, diagnostics) = check_exit(&config.output, &config.ddl);
+    assert_eq!(code, 1);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert!(diagnostics[0].starts_with("missing-key: concept `note`"));
+    let cli = replay_cli(&config);
+    assert_eq!(cli.code, 0, "{}", cli.stderr);
+    assert!(cli.stderr.contains("Note_Item"), "{}", cli.stderr);
+}
+
+/// AC14: every concept with a table gets its table's primary key, in DDL order, whatever key
+/// the model sent; the composite key is checked.
+#[test]
+fn draft_writes_ddl_keys() {
+    let reviewer = mini_reviewer().replace(
+        "{{\"name\": \"visit\", \"table\": \"Visit\","
+            .replace("{{", "{")
+            .as_str(),
+        "{\"name\": \"visit\", \"table\": \"Visit\", \"key\": [\"Agent_Ref\"],",
+    );
+    assert!(
+        reviewer.contains("\"key\": [\"Agent_Ref\"]"),
+        "fixture text changed"
+    );
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], true);
+    let extraction = run_extract(&config, Box::new(reviewer_script(&[reviewer]))).expect("run");
+    let schema = fixture_schema("mini");
+    let ontoform::ontology::Parsed::Supported(ontology) =
+        ontoform::ontology::parse(&extraction.draft).expect("parse")
+    else {
+        panic!("unsupported");
+    };
+    for concept in &ontology.concepts {
+        let table = concept.table.as_ref().expect("table");
+        let expected = &schema.table(&table.value).expect("ddl table").primary_key;
+        assert_eq!(concept.key.as_ref().map(|k| &k.value), Some(expected));
+    }
+    assert!(extraction
+        .draft
+        .contains("name = \"visit\"\ntable = \"Visit\"\nkey = [\"Visit_Site\", \"Visit_No\"]\n"));
+}
