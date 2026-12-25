@@ -12,6 +12,7 @@ use dag_agent::replay::{CacheEntry, CachedExecutor, ResponseCache};
 use dag_agent::state::RunContext;
 use serde::{Deserialize, Serialize};
 
+use super::arms::{arm_input, ArmInput, ArmInputSummary};
 use super::clock::PinnedClock;
 use super::data::verify_checksums;
 use super::db::{Database, QueryError, QueryLimits};
@@ -151,6 +152,10 @@ pub struct RunToml {
     pub temperature: String,
     /// The ontoform version that recorded; recorded only, never refused.
     pub ontoform_version: String,
+    /// The SHA-256 of the arm's input (spec 03, plan decision D3): of the whole draft for
+    /// `generated`, of the context for `reference`; absent for `schema`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_sha256: Option<String>,
 }
 
 /// How to run an arm.
@@ -202,6 +207,85 @@ impl RunConfig {
     }
 }
 
+/// How to run several arms in one go (spec 03): [`RunConfig`] with a list of arms.
+#[derive(Debug, Clone)]
+pub struct EvalConfig {
+    /// The arms; run in [`Arm::ALL`] order whatever the order here.
+    pub arms: Vec<Arm>,
+    /// The `bench/` directory.
+    pub bench_dir: PathBuf,
+    /// Allow live calls on a cache miss (`--record`).
+    pub record: bool,
+    /// `--model`, if given.
+    pub model: Option<String>,
+    /// `--runs`, if given.
+    pub runs: Option<u32>,
+    /// `--query-instruction-limit`, if given.
+    pub query_instruction_limit: Option<u64>,
+    /// The context limit in bytes (03.8).
+    pub context_limit: usize,
+    /// The wall-clock safety net (P1); 30 s except in tests.
+    pub wall_clock_net: Duration,
+}
+
+impl EvalConfig {
+    /// A replay of `arms` from `bench_dir` with the defaults.
+    pub fn new(arms: Vec<Arm>, bench_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            arms,
+            bench_dir: bench_dir.into(),
+            record: false,
+            model: None,
+            runs: None,
+            query_instruction_limit: None,
+            context_limit: DEFAULT_CONTEXT_LIMIT,
+            wall_clock_net: QueryLimits::WALL_CLOCK_NET,
+        }
+    }
+
+    /// `arm`'s cache directory, `bench/cache/<arm>`.
+    pub fn cache_dir(&self, arm: Arm) -> PathBuf {
+        self.bench_dir.join("cache").join(arm.as_str())
+    }
+
+    /// The cache file of one run, `bench/cache/<arm>/<question>/run-NN.jsonl`.
+    pub fn cache_file(&self, arm: Arm, question: &str, run: u32) -> PathBuf {
+        self.cache_dir(arm)
+            .join(question)
+            .join(format!("run-{run:02}.jsonl"))
+    }
+
+    /// The selected arms in [`Arm::ALL`] order, each once.
+    fn selected(&self) -> Vec<Arm> {
+        Arm::ALL
+            .into_iter()
+            .filter(|a| self.arms.contains(a))
+            .collect()
+    }
+}
+
+impl From<&RunConfig> for EvalConfig {
+    fn from(config: &RunConfig) -> Self {
+        Self {
+            arms: vec![config.arm],
+            bench_dir: config.bench_dir.clone(),
+            record: config.record,
+            model: config.model.clone(),
+            runs: config.runs,
+            query_instruction_limit: config.query_instruction_limit,
+            context_limit: config.context_limit,
+            wall_clock_net: config.wall_clock_net,
+        }
+    }
+}
+
+/// The results of every arm of one `eval` run, in [`Arm::ALL`] order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EvalResult {
+    /// One result per selected arm.
+    pub arms: Vec<ArmResult>,
+}
+
 /// One question's replies.
 #[derive(Debug, Clone, PartialEq)]
 pub struct QuestionResult {
@@ -236,6 +320,13 @@ pub struct ArmResult {
     pub overrides: Vec<(String, String)>,
     /// Questions whose prompt the file writes as several literals; the first is used.
     pub duplicated_prompts: Vec<String>,
+    /// Bytes of the arm's `context` value (spec 03, 03.5).
+    pub context_bytes: usize,
+    /// The largest preamble plus user message over the questions: what the context limit is
+    /// checked against (X3).
+    pub largest_prompt_bytes: usize,
+    /// The arm's input, without its context text.
+    pub input: ArmInputSummary,
 }
 
 impl ArmResult {
@@ -305,44 +396,12 @@ fn run_clock(run: &RunToml) -> Result<PinnedClock, BenchError> {
     PinnedClock::from_date(date)
 }
 
-/// The configuration the run uses: from `run.toml` when it exists, checked against the flags
-/// and the build; otherwise from the flags (record only).
-fn resolve_run(config: &RunConfig, existing: Option<RunToml>) -> Result<RunToml, BenchError> {
-    let preamble_hash = sha256_hex(PREAMBLE.as_bytes());
-    let sqlite_version = rusqlite::version().to_owned();
-    let Some(run) = existing else {
-        if !config.record {
-            return Err(BenchError::Config(format!(
-                "nothing recorded: `{}` has no {RUN_TOML}; record with --record",
-                config.cache_dir().display()
-            )));
-        }
-        let model = config.model.clone().ok_or_else(|| {
-            BenchError::Config("--record needs --model openai:<exact-version>".into())
-        })?;
-        check_model(&model)?;
-        return Ok(RunToml {
-            model,
-            runs: config.runs.unwrap_or(DEFAULT_RUNS),
-            node_id: NODE_ID.to_owned(),
-            preamble_hash,
-            max_tokens: MAX_TOKENS,
-            query_instruction_limit: config
-                .query_instruction_limit
-                .unwrap_or(QueryLimits::DEFAULT_INSTRUCTIONS),
-            sqlite_version,
-            clock: Some(PinnedClock::today().to_string()),
-            temperature: TEMPERATURE.to_owned(),
-            ontoform_version: env!("CARGO_PKG_VERSION").to_owned(),
-        });
-    };
-    check_model(&run.model)?;
-    if let Some(model) = &config.model {
-        check_model(model)?;
-    }
+/// The flags `run.toml`'s values must match: `--model`, `--runs` and
+/// `--query-instruction-limit`. `source` names where the recorded values come from.
+fn check_flags(config: &EvalConfig, run: &RunToml, source: &str) -> Result<(), BenchError> {
     let differs = |field: &str, given: String, recorded: String| {
         BenchError::Config(format!(
-            "{field} {given} differs from {recorded} in {RUN_TOML}"
+            "{field} {given} differs from {recorded} in {source}"
         ))
     };
     if let Some(model) = config.model.as_ref().filter(|m| **m != run.model) {
@@ -361,6 +420,84 @@ fn resolve_run(config: &RunConfig, existing: Option<RunToml>) -> Result<RunToml,
             run.query_instruction_limit.to_string(),
         ));
     }
+    Ok(())
+}
+
+/// Another arm's configuration a fresh arm copies (spec 03, plan decision D2).
+struct Template<'a> {
+    run: &'a RunToml,
+    /// Where it comes from, for error messages.
+    source: String,
+}
+
+/// The configuration an arm uses: from its `run.toml` when it exists, checked against the
+/// flags and the build. Otherwise (record only) a fresh one: copied from `template`, another
+/// arm's, when there is one (D2), else from the flags.
+fn resolve_run(
+    config: &EvalConfig,
+    cache_dir: &Path,
+    existing: Option<RunToml>,
+    template: Option<&Template<'_>>,
+) -> Result<RunToml, BenchError> {
+    let preamble_hash = sha256_hex(PREAMBLE.as_bytes());
+    let sqlite_version = rusqlite::version().to_owned();
+    let Some(run) = existing else {
+        if !config.record {
+            return Err(BenchError::Config(format!(
+                "nothing recorded: `{}` has no {RUN_TOML}; record with --record",
+                cache_dir.display()
+            )));
+        }
+        if let Some(template) = template {
+            if let Some(model) = &config.model {
+                check_model(model)?;
+            }
+            check_model(&template.run.model)?;
+            check_flags(config, template.run, &template.source)?;
+            return Ok(RunToml {
+                model: template.run.model.clone(),
+                runs: template.run.runs,
+                node_id: NODE_ID.to_owned(),
+                preamble_hash,
+                max_tokens: MAX_TOKENS,
+                query_instruction_limit: template.run.query_instruction_limit,
+                sqlite_version,
+                clock: template.run.clock.clone(),
+                temperature: TEMPERATURE.to_owned(),
+                ontoform_version: env!("CARGO_PKG_VERSION").to_owned(),
+                input_sha256: None,
+            });
+        }
+        let model = config.model.clone().ok_or_else(|| {
+            BenchError::Config("--record needs --model openai:<exact-version>".into())
+        })?;
+        check_model(&model)?;
+        return Ok(RunToml {
+            model,
+            runs: config.runs.unwrap_or(DEFAULT_RUNS),
+            node_id: NODE_ID.to_owned(),
+            preamble_hash,
+            max_tokens: MAX_TOKENS,
+            query_instruction_limit: config
+                .query_instruction_limit
+                .unwrap_or(QueryLimits::DEFAULT_INSTRUCTIONS),
+            sqlite_version,
+            clock: Some(PinnedClock::today().to_string()),
+            temperature: TEMPERATURE.to_owned(),
+            ontoform_version: env!("CARGO_PKG_VERSION").to_owned(),
+            input_sha256: None,
+        });
+    };
+    check_model(&run.model)?;
+    if let Some(model) = &config.model {
+        check_model(model)?;
+    }
+    check_flags(config, &run, RUN_TOML)?;
+    let differs = |field: &str, given: String, recorded: String| {
+        BenchError::Config(format!(
+            "{field} {given} differs from {recorded} in {RUN_TOML}"
+        ))
+    };
     if run.node_id != NODE_ID {
         return Err(differs("node ID", NODE_ID.into(), run.node_id.clone()));
     }
@@ -388,6 +525,55 @@ fn resolve_run(config: &RunConfig, existing: Option<RunToml>) -> Result<RunToml,
     Ok(run)
 }
 
+/// The first field of D2 on which `a` and `b` disagree, if any.
+fn disagreement(a: &RunToml, b: &RunToml) -> Option<&'static str> {
+    let fields: [(&'static str, bool); 9] = [
+        ("model", a.model == b.model),
+        ("runs", a.runs == b.runs),
+        ("node_id", a.node_id == b.node_id),
+        ("preamble_hash", a.preamble_hash == b.preamble_hash),
+        ("max_tokens", a.max_tokens == b.max_tokens),
+        (
+            "query_instruction_limit",
+            a.query_instruction_limit == b.query_instruction_limit,
+        ),
+        ("sqlite_version", a.sqlite_version == b.sqlite_version),
+        ("clock", a.clock == b.clock),
+        ("temperature", a.temperature == b.temperature),
+    ];
+    fields.into_iter().find(|(_, same)| !same).map(|(f, _)| f)
+}
+
+/// An arm's existing `run.toml`, if any, with its path.
+struct Recorded {
+    arm: Arm,
+    path: PathBuf,
+    run: Option<RunToml>,
+}
+
+/// D2: every pair of existing `run.toml` files of which at least one arm is selected must
+/// agree on every shared field.
+fn check_agreement(recorded: &[Recorded], selected: &[Arm]) -> Result<(), BenchError> {
+    for (i, a) in recorded.iter().enumerate() {
+        for b in &recorded[i + 1..] {
+            if !selected.contains(&a.arm) && !selected.contains(&b.arm) {
+                continue;
+            }
+            let (Some(run_a), Some(run_b)) = (&a.run, &b.run) else {
+                continue;
+            };
+            if let Some(field) = disagreement(run_a, run_b) {
+                return Err(BenchError::ArmsDisagree {
+                    first: a.path.display().to_string(),
+                    second: b.path.display().to_string(),
+                    field: field.to_owned(),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The `YYYY-MM-DD` dates of the entries of one cache file.
 fn entry_dates(path: &Path) -> Result<Vec<String>, BenchError> {
     let bytes = std::fs::read(path).map_err(|e| BenchError::io(path, e))?;
@@ -400,13 +586,8 @@ fn entry_dates(path: &Path) -> Result<Vec<String>, BenchError> {
     Ok(dates)
 }
 
-/// Runs `config.arm` over every question and run, and returns what the report needs.
-///
-/// Checks run in this order, all before any call: vendored checksums, `run.toml` against the
-/// flags and the build (or the model's alias check when recording afresh), gold queries, and
-/// every question's context size. A recording writes `run.toml` before its first call. Calls
-/// are sequential, one fresh `CachedExecutor` per cache file; the executor behind it comes from
-/// `executor_factory`, wrapped in [`RecordCutOff`].
+/// Runs `config.arm` over every question and run, and returns what the report needs: a
+/// [`run_eval`] over one arm.
 ///
 /// # Errors
 ///
@@ -415,67 +596,231 @@ pub async fn run_arm(
     config: &RunConfig,
     executor_factory: ExecutorFactory<'_>,
 ) -> Result<ArmResult, BenchError> {
+    let mut result = run_eval(&EvalConfig::from(config), executor_factory).await?;
+    result
+        .arms
+        .pop()
+        .ok_or_else(|| BenchError::Config("no arm ran".into()))
+}
+
+/// One arm ready to be asked: its configuration, input and per-question node inputs.
+struct Prepared {
+    arm: Arm,
+    run: RunToml,
+    fresh: bool,
+    input: ArmInput,
+    inputs: Vec<HashMap<String, String>>,
+    largest_prompt_bytes: usize,
+}
+
+/// Runs the selected arms over every question and run, and returns what the reports need.
+///
+/// Every refusal comes before the first call of any arm, in this order: vendored checksums;
+/// cache files without `run.toml`, and disagreeing `run.toml` files (D2); each arm's
+/// configuration against the flags and the build (or the model's alias check when recording
+/// afresh); gold queries; each arm's input (the draft's header and `check`); every prompt's size
+/// against the context limit (X3); each arm's input against the one it was recorded with (D3).
+/// A recording writes each fresh arm's `run.toml` before the first call. Calls are sequential,
+/// arm by arm in [`Arm::ALL`] order, one fresh `CachedExecutor` per cache file; the executor
+/// behind it comes from `executor_factory`, wrapped in [`RecordCutOff`]. The first failed call
+/// stops the run (03.10).
+///
+/// # Errors
+///
+/// A [`BenchError`]; [`BenchError::exit_code`] is 2 for a refusal before any call.
+pub async fn run_eval(
+    config: &EvalConfig,
+    executor_factory: ExecutorFactory<'_>,
+) -> Result<EvalResult, BenchError> {
+    let arms = config.selected();
+    if arms.is_empty() {
+        return Err(BenchError::Config("no arm selected".into()));
+    }
     let acme = config.bench_dir.join("acme");
     verify_checksums(&acme)?;
 
-    let cache_dir = config.cache_dir();
-    let run_toml_path = cache_dir.join(RUN_TOML);
-    let existing = read_run_toml(&run_toml_path)?;
-    if existing.is_none() && has_cache_files(&cache_dir)? {
-        return Err(BenchError::CacheWithoutRunToml { dir: cache_dir });
+    // 1. Existing configurations.
+    let mut recorded = Vec::with_capacity(Arm::ALL.len());
+    for arm in Arm::ALL {
+        let path = config.cache_dir(arm).join(RUN_TOML);
+        let run = read_run_toml(&path)?;
+        if run.is_none() && arms.contains(&arm) && has_cache_files(&config.cache_dir(arm))? {
+            return Err(BenchError::CacheWithoutRunToml {
+                dir: config.cache_dir(arm),
+            });
+        }
+        recorded.push(Recorded { arm, path, run });
     }
-    let fresh = existing.is_none();
-    let run = resolve_run(config, existing)?;
-    let clock = run_clock(&run)?;
+    check_agreement(&recorded, &arms)?;
+
+    // 2. Each selected arm's configuration (D2).
+    let first_existing = recorded.iter().find_map(|r| {
+        r.run.as_ref().map(|run| Template {
+            run,
+            source: r.path.display().to_string(),
+        })
+    });
+    let any_fresh = arms
+        .iter()
+        .any(|arm| recorded.iter().any(|r| r.arm == *arm && r.run.is_none()));
+    let shared_fresh = match (&first_existing, any_fresh) {
+        (None, true) => Some(resolve_run(config, &config.cache_dir(arms[0]), None, None)?),
+        _ => None,
+    };
+    let template = first_existing.or(shared_fresh.as_ref().map(|run| Template {
+        run,
+        source: "this run".to_owned(),
+    }));
+    let mut runs = Vec::with_capacity(arms.len());
+    for arm in &arms {
+        let existing = recorded
+            .iter()
+            .find(|r| r.arm == *arm)
+            .and_then(|r| r.run.clone());
+        let fresh = existing.is_none();
+        let run = resolve_run(config, &config.cache_dir(*arm), existing, template.as_ref())?;
+        let clock = run_clock(&run)?;
+        runs.push((*arm, run, fresh, clock));
+    }
+    let (_, first_run, _, clock) = &runs[0];
     let limits = QueryLimits {
-        instructions: run.query_instruction_limit,
+        instructions: first_run.query_instruction_limit,
         wall_clock: config.wall_clock_net,
     };
 
+    // 3. Questions, database and gold results, once.
     let questions = load_questions(&acme)?;
     let overrides = load_overrides(&acme, &questions)?;
-    let db = Database::load(&acme, clock)?;
+    let db = Database::load(&acme, *clock)?;
     let gold = gold_results(&db, &questions, &overrides, &limits)?;
 
-    let spec = node_spec(&run.model);
-    let context = match config.arm {
-        Arm::Schema => db.ddl(),
-    };
-    let inputs: Vec<HashMap<String, String>> = questions
-        .iter()
-        .map(|q| node_inputs(context, &q.prompt))
-        .collect();
-    for (question, inputs) in questions.iter().zip(&inputs) {
-        let bytes = context_bytes(&spec, inputs)?;
-        if bytes > config.context_limit {
-            return Err(BenchError::ContextTooLarge {
-                arm: config.arm.to_string(),
-                question: question.id.clone(),
-                bytes,
-                limit: config.context_limit,
+    // 4. Inputs, sizes (X3), then pins (D3); all before any call.
+    let mut built = Vec::with_capacity(runs.len());
+    for (arm, run, fresh, _) in runs {
+        let input = arm_input(arm, &config.bench_dir, db.ddl())?;
+        built.push((arm, run, fresh, input));
+    }
+    let mut prepared = Vec::with_capacity(built.len());
+    for (arm, run, fresh, input) in built {
+        let spec = node_spec(&run.model);
+        let inputs: Vec<HashMap<String, String>> = questions
+            .iter()
+            .map(|q| node_inputs(&input.context, &q.prompt))
+            .collect();
+        let mut largest = 0;
+        for (question, inputs) in questions.iter().zip(&inputs) {
+            let bytes = context_bytes(&spec, inputs)?;
+            if bytes > config.context_limit {
+                return Err(BenchError::ContextTooLarge {
+                    arm: arm.to_string(),
+                    question: question.id.clone(),
+                    bytes,
+                    limit: config.context_limit,
+                });
+            }
+            largest = largest.max(bytes);
+        }
+        prepared.push(Prepared {
+            arm,
+            run,
+            fresh,
+            input,
+            inputs,
+            largest_prompt_bytes: largest,
+        });
+    }
+    for arm in &mut prepared {
+        if arm.arm == Arm::Schema {
+            continue;
+        }
+        if arm.fresh {
+            arm.run.input_sha256 = Some(arm.input.sha256.clone());
+        } else if arm.run.input_sha256.as_deref() != Some(arm.input.sha256.as_str()) {
+            return Err(BenchError::InputChanged {
+                arm: arm.arm.to_string(),
             });
         }
     }
 
-    if fresh {
-        write_run_toml(&run_toml_path, &run)?;
+    // 5. Fresh arms' run.toml, before the first call.
+    for arm in prepared.iter().filter(|a| a.fresh) {
+        write_run_toml(&config.cache_dir(arm.arm).join(RUN_TOML), &arm.run)?;
     }
 
+    // 6. The calls.
+    let mut results = Vec::with_capacity(prepared.len());
+    for arm in prepared {
+        let (answers, recorded) = ask_arm(
+            config,
+            &arm,
+            &questions,
+            &gold,
+            &db,
+            &limits,
+            executor_factory,
+        )
+        .await?;
+        results.push(ArmResult {
+            arm: arm.arm,
+            cache_dir: format!("bench/cache/{}", arm.arm),
+            recorded,
+            questions: answers
+                .into_iter()
+                .zip(&questions)
+                .map(|(outcomes, question)| QuestionResult {
+                    id: question.id.clone(),
+                    quadrant: question.quadrant,
+                    outcomes,
+                    overridden: overrides.iter().any(|o| o.question == question.id),
+                })
+                .collect(),
+            unloaded_csv_files: db.unloaded_csv_files().to_vec(),
+            empty_text_columns: db.empty_text_columns().to_vec(),
+            duplicated_prompts: questions
+                .iter()
+                .filter(|q| q.duplicated_prompt)
+                .map(|q| q.id.clone())
+                .collect(),
+            overrides: overrides
+                .iter()
+                .map(|o| (o.question.clone(), o.reason.clone()))
+                .collect(),
+            context_bytes: arm.input.context.len(),
+            largest_prompt_bytes: arm.largest_prompt_bytes,
+            input: arm.input.summary(),
+            run: arm.run,
+        });
+    }
+    Ok(EvalResult { arms: results })
+}
+
+/// Asks one arm every question and run (item 00's loop): the outcomes per question, in run
+/// order, and the first and last recording date.
+async fn ask_arm(
+    config: &EvalConfig,
+    arm: &Prepared,
+    questions: &[super::questions::Question],
+    gold: &[Vec<super::overrides::GoldResult>],
+    db: &Database,
+    limits: &QueryLimits,
+    executor_factory: ExecutorFactory<'_>,
+) -> Result<(Vec<Vec<Outcome>>, (String, String)), BenchError> {
+    let spec = node_spec(&arm.run.model);
     let ctx = run_context();
-    let mut results = Vec::with_capacity(questions.len());
+    let mut answers = Vec::with_capacity(questions.len());
     let mut dates: Vec<String> = Vec::new();
-    for ((question, inputs), gold) in questions.iter().zip(&inputs).zip(&gold) {
+    for ((question, inputs), gold) in questions.iter().zip(&arm.inputs).zip(gold) {
         let mut outcomes = Vec::new();
-        for run_number in 1..=run.runs {
+        for run_number in 1..=arm.run.runs {
             let slot = Slot {
-                arm: config.arm,
+                arm: arm.arm,
                 question: question.id.clone(),
                 run: run_number,
             };
-            let path = config.cache_file(&question.id, run_number);
+            let path = config.cache_file(arm.arm, &question.id, run_number);
             if !config.record && !path.is_file() {
                 return Err(BenchError::ReplayMiss {
-                    arm: config.arm.to_string(),
+                    arm: arm.arm.to_string(),
                     question: question.id.clone(),
                     run: run_number,
                 });
@@ -488,16 +833,16 @@ pub async fn run_arm(
                 .execute(&spec, inputs, &ctx)
                 .await
                 .map_err(|source| BenchError::CallFailed {
-                    arm: config.arm.to_string(),
+                    arm: arm.arm.to_string(),
                     question: question.id.clone(),
                     run: run_number,
                     source,
                 })?;
-            let outcome = judge_reply(&reply.output, &db, gold, &limits).map_err(|e| match e {
+            let outcome = judge_reply(&reply.output, db, gold, limits).map_err(|e| match e {
                 QueryError::NetFired => BenchError::WallClock {
                     what: format!(
                         "arm `{}`, question `{}`, run {run_number:02}",
-                        config.arm, question.id
+                        arm.arm, question.id
                     ),
                     seconds: limits.wall_clock.as_secs(),
                 },
@@ -506,41 +851,76 @@ pub async fn run_arm(
             outcomes.push(outcome);
             dates.extend(entry_dates(&path)?);
         }
-        results.push(QuestionResult {
-            id: question.id.clone(),
-            quadrant: question.quadrant,
-            outcomes,
-            overridden: overrides.iter().any(|o| o.question == question.id),
-        });
+        answers.push(outcomes);
     }
     dates.sort();
     let recorded = (
         dates.first().cloned().unwrap_or_default(),
         dates.last().cloned().unwrap_or_default(),
     );
-    Ok(ArmResult {
-        arm: config.arm,
-        run,
-        cache_dir: format!("bench/cache/{}", config.arm),
-        recorded,
-        questions: results,
-        unloaded_csv_files: db.unloaded_csv_files().to_vec(),
-        empty_text_columns: db.empty_text_columns().to_vec(),
-        duplicated_prompts: questions
-            .iter()
-            .filter(|q| q.duplicated_prompt)
-            .map(|q| q.id.clone())
-            .collect(),
-        overrides: overrides
-            .iter()
-            .map(|o| (o.question.clone(), o.reason.clone()))
-            .collect(),
-    })
+    Ok((answers, recorded))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn run_toml() -> RunToml {
+        RunToml {
+            model: "openai:m-1".into(),
+            runs: 5,
+            node_id: NODE_ID.into(),
+            preamble_hash: "p".into(),
+            max_tokens: MAX_TOKENS,
+            query_instruction_limit: 1,
+            sqlite_version: "3".into(),
+            clock: Some("2026-12-22".into()),
+            temperature: TEMPERATURE.into(),
+            ontoform_version: "0.0.0".into(),
+            input_sha256: None,
+        }
+    }
+
+    /// D2: disagreeing run.toml files name both files and the field; the ontoform version and
+    /// the input hash are not compared; a pair with no selected arm is not checked.
+    #[test]
+    fn disagreeing_run_toml_files_are_named() {
+        let recorded = |arm: Arm, run: RunToml| Recorded {
+            arm,
+            path: PathBuf::from(format!("cache/{arm}/run.toml")),
+            run: Some(run),
+        };
+        let mut other = run_toml();
+        other.ontoform_version = "9.9.9".into();
+        other.input_sha256 = Some("x".into());
+        let same = [
+            recorded(Arm::Schema, run_toml()),
+            recorded(Arm::Generated, other),
+        ];
+        assert!(check_agreement(&same, &Arm::ALL).is_ok());
+
+        let mut other = run_toml();
+        other.clock = Some("2026-12-25".into());
+        let differ = [
+            recorded(Arm::Schema, run_toml()),
+            recorded(Arm::Reference, other),
+        ];
+        let error = check_agreement(&differ, &[Arm::Reference]).unwrap_err();
+        match &error {
+            BenchError::ArmsDisagree {
+                first,
+                second,
+                field,
+            } => {
+                assert_eq!(first, "cache/schema/run.toml");
+                assert_eq!(second, "cache/reference/run.toml");
+                assert_eq!(field, "clock");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(error.exit_code(), 2);
+        assert!(check_agreement(&differ, &[Arm::Generated]).is_ok());
+    }
 
     #[test]
     fn rig_length_message_is_pinned() {

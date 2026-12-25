@@ -1,7 +1,9 @@
 //! The ACME Insurance benchmark harness (spec 00): loads the vendored data into SQLite, asks
 //! a model every benchmark question through dag-agent's response cache, scores its SQL and
-//! renders the report.
+//! renders the report. `eval` (spec 03) runs three arms, `schema`, `generated` and
+//! `reference`, that differ only in their context, and compares them.
 
+mod arms;
 mod clock;
 mod data;
 mod db;
@@ -15,6 +17,11 @@ mod run;
 mod score;
 mod stats;
 
+pub use arms::{
+    arm_input, read_draft_sampling, strip_draft_header, ArmDetail, ArmInput, ArmInputSummary,
+    DraftSampling, InputFile, DRAFT_PATH, REFERENCE_MAPPING_LABEL, REFERENCE_MAPPING_PATH,
+    REFERENCE_ONTOLOGY_LABEL, REFERENCE_ONTOLOGY_PATH,
+};
 pub use clock::PinnedClock;
 pub use data::{verify_checksums, CHECKSUM_FILE};
 pub use db::{
@@ -36,9 +43,9 @@ pub use prompt::{
 pub use questions::{load_questions, GoldQuery, Quadrant, Question, QUESTIONS_PATH};
 pub use report::render_report;
 pub use run::{
-    run_arm, ArmResult, ExecutorFactory, QuestionResult, RecordCutOff, ReplayOnly, RunConfig,
-    RunToml, Slot, DAG_AGENT_CUT_OFF_PREFIX, DEFAULT_RUNS, RIG_LENGTH_NO_ANSWER, RUN_TOML,
-    TEMPERATURE,
+    run_arm, run_eval, ArmResult, EvalConfig, EvalResult, ExecutorFactory, QuestionResult,
+    RecordCutOff, ReplayOnly, RunConfig, RunToml, Slot, DAG_AGENT_CUT_OFF_PREFIX, DEFAULT_RUNS,
+    RIG_LENGTH_NO_ANSWER, RUN_TOML, TEMPERATURE,
 };
 pub use score::{is_ordered, results_equal, score, values_equal, RELATIVE_TOLERANCE};
 pub use stats::{bootstrap_ci, Interval, SplitMix64, BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED};

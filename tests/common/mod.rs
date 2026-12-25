@@ -22,6 +22,16 @@ pub fn copy_bench() -> TempDir {
     temp
 }
 
+/// Copies `bench/acme/` and `bench/generated/` into a fresh temporary `bench/` directory.
+pub fn copy_bench_with_generated() -> TempDir {
+    let temp = copy_bench();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("bench")
+        .join("generated");
+    copy_dir(&source, &temp.path().join("generated"));
+    temp
+}
+
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("create dir");
     for entry in std::fs::read_dir(from).expect("read dir") {

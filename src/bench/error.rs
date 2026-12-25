@@ -151,6 +151,62 @@ pub enum BenchError {
     /// SQLite failed outside a scored query.
     #[error("sqlite: {0}")]
     Sqlite(String),
+
+    /// The `generated` arm's draft does not exist (spec 03, AC6).
+    #[error("arm `generated`: the draft `{path}` does not exist")]
+    DraftMissing {
+        /// The draft's path, as the report names it.
+        path: String,
+    },
+
+    /// The draft's header has no `# sample-values:` line (spec 03, AC14): a draft from before
+    /// item 02's Decision 02.18.
+    #[error(
+        "arm `generated`: the header of `{path}` has no `# sample-values:` line; \
+         re-draft it with an ontoform that records sampling (item 02, Decision 02.18)"
+    )]
+    DraftWithoutSampling {
+        /// The draft's path.
+        path: String,
+    },
+
+    /// The draft's `# sample-values:` line has text the harness cannot read (spec 03, 03.11).
+    #[error("arm `generated`: `{path}` has an unreadable header line `{line}`")]
+    DraftHeader {
+        /// The draft's path.
+        path: String,
+        /// The line, without its line ending.
+        line: String,
+    },
+
+    /// The draft does not pass `ontoform check` against the vendored DDL (spec 03, AC6).
+    #[error("arm `generated`: `{path}` does not pass `ontoform check`: {message}")]
+    DraftFailsCheck {
+        /// The draft's path.
+        path: String,
+        /// The first diagnostics, or the reason the draft or the DDL could not be read.
+        message: String,
+    },
+
+    /// Two arms' `run.toml` files disagree on a field every arm must share (spec 03, plan
+    /// decision D2).
+    #[error("`{first}` and `{second}` disagree on `{field}`; every arm must share it")]
+    ArmsDisagree {
+        /// The first `run.toml`.
+        first: String,
+        /// The second `run.toml`.
+        second: String,
+        /// The field.
+        field: String,
+    },
+
+    /// An arm's input differs from the one its cache was recorded with (spec 03, plan
+    /// decision D3).
+    #[error("arm `{arm}`: the arm's input changed since it was recorded; re-record it")]
+    InputChanged {
+        /// The arm.
+        arm: String,
+    },
 }
 
 impl BenchError {
@@ -164,7 +220,13 @@ impl BenchError {
             | Self::AliasModel { .. }
             | Self::ContextTooLarge { .. }
             | Self::Config(_)
-            | Self::CacheWithoutRunToml { .. } => 2,
+            | Self::CacheWithoutRunToml { .. }
+            | Self::DraftMissing { .. }
+            | Self::DraftWithoutSampling { .. }
+            | Self::DraftHeader { .. }
+            | Self::DraftFailsCheck { .. }
+            | Self::ArmsDisagree { .. }
+            | Self::InputChanged { .. } => 2,
             Self::Io { .. }
             | Self::Format { .. }
             | Self::Schema(_)
