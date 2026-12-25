@@ -95,4 +95,27 @@ replay_baseline() {
 }
 step "offline replay (schema)" replay_baseline
 
+# Offline replay of all three arms (spec 03, AC2, plan step 10): Markdown and JSON must equal
+# the committed reports byte for byte, with no API key and no provider call.
+replay_eval() {
+  local out format expected
+  for format in markdown json; do
+    if [ "$format" = markdown ]; then expected=bench/results/eval/report.md; else expected=bench/results/eval/report.json; fi
+    out=$(mktemp) || return 1
+    # shellcheck disable=SC2086
+    if ! env -u OPENAI_API_KEY -u DAG_AGENT_BASE_URL cargo run $flags --quiet --features eval -- eval --format "$format" >"$out"; then
+      rm -f "$out"
+      return 1
+    fi
+    if ! cmp -s "$out" "$expected"; then
+      printf 'replay differs from %s:\n' "$expected"
+      diff "$out" "$expected" | head -20
+      rm -f "$out"
+      return 1
+    fi
+    rm -f "$out"
+  done
+}
+step "offline replay (eval)" replay_eval
+
 printf '\nverify: all checks passed (fmt, clippy, tests, check build, codes, replay)\n'

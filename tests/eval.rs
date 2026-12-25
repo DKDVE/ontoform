@@ -89,28 +89,82 @@ fn message(context: &str, question: &str) -> String {
     .unwrap()
 }
 
+/// AC1's checks on the three `run.toml` files of `bench`: every shared field agrees, and only
+/// `generated` and `reference` pin their input. Returns them in [`Arm::ALL`] order.
+fn assert_runs_agree(bench: &Path) -> Vec<RunToml> {
+    let runs: Vec<RunToml> = Arm::ALL.iter().map(|a| read_run_toml(bench, *a)).collect();
+    let at = bench.display();
+    for (arm, run) in Arm::ALL.iter().zip(&runs).skip(1) {
+        let m = format!("{at}: arm `{arm}` differs from `schema`");
+        assert_eq!(run.model, runs[0].model, "{m}");
+        assert_eq!(run.runs, runs[0].runs, "{m}");
+        assert_eq!(run.node_id, runs[0].node_id, "{m}");
+        assert_eq!(run.preamble_hash, runs[0].preamble_hash, "{m}");
+        assert_eq!(run.max_tokens, runs[0].max_tokens, "{m}");
+        assert_eq!(
+            run.query_instruction_limit, runs[0].query_instruction_limit,
+            "{m}"
+        );
+        assert_eq!(run.sqlite_version, runs[0].sqlite_version, "{m}");
+        assert_eq!(run.clock, runs[0].clock, "{m}");
+        assert_eq!(run.temperature, runs[0].temperature, "{m}");
+    }
+    assert_eq!(runs[0].input_sha256, None, "{at}: schema pins no input");
+    assert!(
+        runs[1].input_sha256.is_some() && runs[2].input_sha256.is_some(),
+        "{at}: generated and reference pin their input"
+    );
+    runs
+}
+
 /// AC1: the three arms share model, template, scoring, run count and channel; only the context
 /// differs. A fresh arm with other flags than an existing arm's is refused.
 #[tokio::test]
 async fn arms_differ_only_in_context() {
     let temp = mock_recording(&Arm::ALL).await;
-    let runs: Vec<RunToml> = Arm::ALL
-        .iter()
-        .map(|a| read_run_toml(temp.path(), *a))
-        .collect();
-    for run in &runs[1..] {
-        assert_eq!(run.model, runs[0].model);
-        assert_eq!(run.runs, runs[0].runs);
-        assert_eq!(run.node_id, runs[0].node_id);
-        assert_eq!(run.preamble_hash, runs[0].preamble_hash);
-        assert_eq!(run.max_tokens, runs[0].max_tokens);
-        assert_eq!(run.query_instruction_limit, runs[0].query_instruction_limit);
-        assert_eq!(run.sqlite_version, runs[0].sqlite_version);
-        assert_eq!(run.clock, runs[0].clock);
-        assert_eq!(run.temperature, runs[0].temperature);
+    let runs = assert_runs_agree(temp.path());
+
+    // The committed recording (plan step 9): the same agreement, input pins equal to the
+    // inputs built today, and every cache entry keyed with the same model, preamble and
+    // max_tokens and no document.
+    let committed = assert_runs_agree(&bench_dir());
+    for (arm, run) in Arm::ALL.iter().zip(&committed).skip(1) {
+        let input = arm_input(*arm, &bench_dir(), &ddl()).unwrap();
+        assert_eq!(
+            run.input_sha256.as_deref(),
+            Some(input.sha256.as_str()),
+            "{arm}"
+        );
     }
-    assert_eq!(runs[0].input_sha256, None);
-    assert!(runs[1].input_sha256.is_some() && runs[2].input_sha256.is_some());
+    let questions = load_questions(&acme_dir()).unwrap();
+    for arm in Arm::ALL {
+        for q in &questions {
+            for r in 1..=committed[0].runs {
+                let path = bench_dir()
+                    .join("cache")
+                    .join(arm.as_str())
+                    .join(&q.id)
+                    .join(format!("run-{r:02}.jsonl"));
+                let bytes = std::fs::read(&path).unwrap();
+                let lines: Vec<&[u8]> = bytes
+                    .split(|b| *b == b'\n')
+                    .filter(|l| !l.is_empty())
+                    .collect();
+                assert_eq!(lines.len(), 1, "{} holds one entry", path.display());
+                let entry = dag_agent::replay::CacheEntry::from_json_line(lines[0]).unwrap();
+                let c = entry.components.unwrap();
+                assert_eq!(c.model, committed[0].model, "{}", path.display());
+                assert_eq!(c.max_tokens, committed[0].max_tokens, "{}", path.display());
+                assert_eq!(
+                    c.preamble_hash,
+                    committed[0].preamble_hash,
+                    "{}",
+                    path.display()
+                );
+                assert_eq!(c.document_hash, None, "{}", path.display());
+            }
+        }
+    }
 
     // Same node spec, same message once the context section is removed, no document.
     assert_eq!(node_spec(&runs[0].model), node_spec(&runs[2].model));
@@ -399,6 +453,17 @@ async fn no_call_bypasses_cache() {
     for (arm, expected) in result.arms.iter().zip(Arm::ALL) {
         assert_eq!(arm.arm, expected);
         assert_eq!(arm.questions.len(), 44);
+    }
+
+    // The committed caches of all three arms (plan step 9).
+    let committed = replay_committed().await;
+    assert_eq!(committed.arms.len(), 3);
+    for (arm, expected) in committed.arms.iter().zip(Arm::ALL) {
+        assert_eq!(arm.arm, expected);
+        assert_eq!(arm.questions.len(), 44);
+        let runs = arm.run.runs as usize;
+        assert_eq!(runs, read_run_toml(&bench_dir(), expected).runs as usize);
+        assert!(arm.questions.iter().all(|q| q.outcomes.len() == runs));
     }
 }
 
@@ -764,7 +829,6 @@ async fn replay_committed() -> EvalResult {
 
 /// AC2: the committed caches replay offline to the committed reports, byte for byte.
 #[tokio::test]
-#[ignore = "until the person records the generated and reference arms (plan step 9)"]
 async fn reports_replay_offline() {
     let result = replay_committed().await;
     let results = bench_dir().join("results/eval");
@@ -776,11 +840,26 @@ async fn reports_replay_offline() {
         ontoform::bench::render_eval_json(&result),
         std::fs::read_to_string(results.join("report.json")).unwrap()
     );
+    // Through the binary, with no API key: the printed reports, byte for byte.
+    let bench = bench_dir();
+    let bench = bench.to_str().unwrap();
+    for (args, expected) in [
+        (vec!["eval", "--bench-dir", bench], "report.md"),
+        (
+            vec!["eval", "--format", "json", "--bench-dir", bench],
+            "report.json",
+        ),
+    ] {
+        assert_eq!(
+            stdout(&ontoform(&args)),
+            std::fs::read_to_string(results.join(expected)).unwrap(),
+            "{expected}"
+        );
+    }
 }
 
 /// AC11: every Summary row of the replayed report is in spec 03's Results table.
 #[tokio::test]
-#[ignore = "until the person records the generated and reference arms (plan step 9)"]
 async fn spec_results_match_replay() {
     let markdown = ontoform::bench::render_eval_markdown(&replay_committed().await);
     let summary = &markdown[markdown.find("## Summary").unwrap()..];
