@@ -1,0 +1,11 @@
+model = "openai:gpt-oss-120b"
+runs = 5
+node_id = "answer"
+preamble_hash = "00cdd9171e49ca17779ac82c3910dcbe6d3bc2685c121f0e5de80e7e91527098"
+max_tokens = 2048
+query_instruction_limit = 100000000
+sqlite_version = "3.55.0"
+clock = "2026-12-22"
+temperature = "not set (provider default; dag-agent 0.1.1 sends none)"
+ontoform_version = "0.0.0"
+input_sha256 = "c82a9895c0a03398bc094af50ec53741904cc5b6d1b7d1086d0267fe970d5b98"
