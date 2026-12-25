@@ -1,6 +1,6 @@
 # 03 — `eval`: baseline, generated and reference ontologies
 
-**Status:** In progress
+**Status:** Ready to merge
 **Backlog item:** 03 · **Depends on:** 00, 01, 02
 
 Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
@@ -197,6 +197,8 @@ Further decisions for this item (2026-12-22, fourth round: code values):
 
 Next to the `generated` row, the person records whether its draft was built with
 `--sample-values` and which columns it sampled, as the report states them (03.11).
+
+generated: built with --sample-values (threshold 50; columns Policy_Amount.Amount_Type_Code, Agreement_Party_Role.Party_Role_Code), as the report states (03.11).
 
 **Reading the results (2026-12-25).** Added with the person's authorisation, after the
 diagnosis in [`bench/results/eval/diagnosis.md`](../../bench/results/eval/diagnosis.md).
