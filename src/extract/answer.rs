@@ -172,25 +172,36 @@ pub fn read_reviewer(reply: &str) -> Result<ReviewerAnswer, String> {
         .map_err(|e| format!("the answer is not JSON of the reviewer's shape: {e}"))
 }
 
+/// One item of the `concepts` answer, as P8 compares it.
+struct Item<'a> {
+    name: &'a str,
+    table: Option<&'a str>,
+    attributes: Vec<&'a str>,
+}
+
 /// Reads an earlier node's answer for its names: a JSON object holding the array named after
 /// the node, each item an object with a string `name`; in `concepts`, an item's `attributes`,
 /// if present, an array of objects each with a string `name`.
 ///
+/// A `concepts` answer that reads is then checked for repeats (P8): the errors come second in
+/// the result, in the order of the walk, and are empty for the other nodes.
+///
 /// # Errors
 ///
-/// A message that names only the keys ontoform expects and item numbers, never the model's
-/// text (P1).
-pub fn read_names(node: &str, reply: &str) -> Result<EarlierNames, String> {
+/// A shape error. Every message names only the keys ontoform expects and item numbers, never
+/// the model's text (P1).
+pub fn read_names(node: &str, reply: &str) -> Result<(EarlierNames, Vec<String>), String> {
     let value: Value = serde_json::from_str(unwrap_fence(reply)).map_err(|e| e.to_string())?;
     let object = value
         .as_object()
         .ok_or_else(|| "the answer is not a JSON object".to_owned())?;
-    let items = object
+    let entries = object
         .get(node)
         .and_then(Value::as_array)
         .ok_or_else(|| format!("the answer has no array \"{node}\""))?;
     let mut names = EarlierNames::default();
-    for (index, item) in items.iter().enumerate() {
+    let mut items: Vec<Item> = Vec::new();
+    for (index, item) in entries.iter().enumerate() {
         let n = index + 1;
         let item = item
             .as_object()
@@ -203,30 +214,84 @@ pub fn read_names(node: &str, reply: &str) -> Result<EarlierNames, String> {
         if node != "concepts" {
             continue;
         }
-        let Some(attributes) = item.get("attributes") else {
-            continue;
+        let mut read = Item {
+            name,
+            table: item.get("table").and_then(Value::as_str),
+            attributes: Vec::new(),
         };
-        let attributes = attributes.as_array().ok_or_else(|| {
-            format!("item {n} of \"{node}\" has \"attributes\" that is not an array")
-        })?;
-        for (a, attribute) in attributes.iter().enumerate() {
-            let a = a + 1;
-            let attribute = attribute.as_object().ok_or_else(|| {
-                format!("item {n} of \"{node}\" has attribute {a} that is not an object")
+        if let Some(attributes) = item.get("attributes") {
+            let attributes = attributes.as_array().ok_or_else(|| {
+                format!("item {n} of \"{node}\" has \"attributes\" that is not an array")
             })?;
-            let attribute_name =
-                attribute
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| {
-                        format!("item {n} of \"{node}\" has attribute {a} with no string \"name\"")
-                    })?;
-            names
-                .attributes
-                .push((name.to_owned(), attribute_name.to_owned()));
+            for (a, attribute) in attributes.iter().enumerate() {
+                let a = a + 1;
+                let attribute = attribute.as_object().ok_or_else(|| {
+                    format!("item {n} of \"{node}\" has attribute {a} that is not an object")
+                })?;
+                let attribute_name =
+                    attribute
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| {
+                            format!(
+                                "item {n} of \"{node}\" has attribute {a} with no string \"name\""
+                            )
+                        })?;
+                names
+                    .attributes
+                    .push((name.to_owned(), attribute_name.to_owned()));
+                read.attributes.push(attribute_name);
+            }
+        }
+        items.push(read);
+    }
+    let repeats = repeats(&items);
+    Ok((names, repeats))
+}
+
+/// P8 over the items of a `concepts` answer, walking the items in order and, for each, first
+/// its name and then its attributes in order: (b) an item named like an earlier one but with
+/// another table (ASCII case ignored; two items without a string `table` have the same
+/// table), and (a) an attribute named like an earlier attribute of an item with the same name.
+fn repeats(items: &[Item]) -> Vec<String> {
+    let same_table = |x: Option<&str>, y: Option<&str>| match (x, y) {
+        (Some(x), Some(y)) => x.eq_ignore_ascii_case(y),
+        (None, None) => true,
+        _ => false,
+    };
+    let mut errors = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        let n = index + 1;
+        if let Some(m) = items[..index].iter().position(|e| e.name == item.name) {
+            if !same_table(items[m].table, item.table) {
+                errors.push(format!(
+                    "item {n} of \"concepts\" has the same name as item {} but another table",
+                    m + 1
+                ));
+            }
+        }
+        for (a, attribute) in item.attributes.iter().enumerate() {
+            let first = items[..=index]
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| e.name == item.name)
+                .find_map(|(m, e)| {
+                    let before = if m == index { a } else { e.attributes.len() };
+                    e.attributes[..before]
+                        .iter()
+                        .position(|x| x == attribute)
+                        .map(|j| (m + 1, j + 1))
+                });
+            if let Some((m, j)) = first {
+                errors.push(format!(
+                    "item {n} of \"concepts\" has attribute {} with the same name as attribute \
+                     {j} of item {m}",
+                    a + 1
+                ));
+            }
         }
     }
-    Ok(names)
+    errors
 }
 
 #[cfg(test)]
@@ -245,11 +310,12 @@ mod tests {
 
     #[test]
     fn names_and_shape_errors() {
-        let names = read_names(
+        let (names, repeats) = read_names(
             "concepts",
             r#"{"concepts": [{"name": "a", "attributes": [{"name": "x"}]}, {"name": "b"}]}"#,
         )
         .unwrap();
+        assert!(repeats.is_empty());
         assert_eq!(names.names, ["a", "b"]);
         assert_eq!(names.attributes, [("a".to_owned(), "x".to_owned())]);
         let error = |node: &str, text: &str| read_names(node, text).unwrap_err();
@@ -271,6 +337,34 @@ mod tests {
         );
         let syntax = error("rules", "zq-probe {");
         assert!(!syntax.contains("zq"), "{syntax}");
+    }
+
+    #[test]
+    fn repeats_are_found_in_walk_order() {
+        let repeats = |text: &str| read_names("concepts", text).unwrap().1;
+        assert_eq!(
+            repeats(
+                r#"{"concepts": [
+                {"name": "a", "table": "T", "attributes": [{"name": "x"}, {"name": "x"}]},
+                {"name": "a", "table": "U", "attributes": [{"name": "y"}, {"name": "x"}]},
+                {"name": "a", "table": "t"}]}"#
+            ),
+            [
+                "item 1 of \"concepts\" has attribute 2 with the same name as attribute 1 of item 1",
+                "item 2 of \"concepts\" has the same name as item 1 but another table",
+                "item 2 of \"concepts\" has attribute 2 with the same name as attribute 1 of item 1",
+            ]
+        );
+        assert!(
+            repeats(r#"{"concepts": [{"name": "a"}, {"name": "a", "table": null}]}"#).is_empty()
+        );
+        assert_eq!(
+            read_names("metrics", r#"{"metrics": [{"name": "m"}, {"name": "m"}]}"#)
+                .unwrap()
+                .1
+                .len(),
+            0
+        );
     }
 
     #[test]

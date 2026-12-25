@@ -1749,3 +1749,161 @@ async fn sampled_codes_need_meanings() {
         assert!(problems_seen(&scripted).is_empty());
     }
 }
+
+/// The mini answers with the `concepts` node answering `concepts[n]` at attempt `n` and the
+/// last of them at every later attempt.
+fn concepts_script(concepts: &[String]) -> Scripted {
+    let mut answers = mini_answers(mini_reviewer());
+    answers[0].2 = concepts.last().cloned().unwrap_or_default();
+    for (attempt, answer) in concepts.iter().enumerate() {
+        answers.push(("concepts", Some(attempt as u32), answer.clone()));
+    }
+    Scripted::new(answers)
+}
+
+/// `mini_concepts()` with `items` appended to its array.
+fn concepts_with(items: &str) -> String {
+    let text = mini_concepts();
+    let body = text.strip_suffix("\n]}").expect("fixture text changed");
+    format!("{body},\n  {items}\n]}}")
+}
+
+/// The `repair` section of each `concepts` repair `scripted` saw.
+fn concepts_repairs(scripted: &Scripted) -> Vec<String> {
+    scripted
+        .seen()
+        .into_iter()
+        .filter(|s| s.node == "concepts" && s.attempt > 0)
+        .map(|s| s.texts.get("repair").cloned().unwrap_or_default())
+        .collect()
+}
+
+/// Runs the mini scenario with sampling as given and `concepts` answering per attempt.
+async fn run_concepts(
+    sample: bool,
+    concepts: &[String],
+) -> (
+    tempfile::TempDir,
+    ontoform::extract::ExtractConfig,
+    Scripted,
+    Result<ontoform::extract::Extraction, ExtractError>,
+) {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], sample);
+    let scripted = concepts_script(concepts);
+    let result = run_extract(&config, Box::new(scripted.clone())).await;
+    (temp, config, scripted, result)
+}
+
+/// The `repair` line of attempt 1 for `error`.
+fn repair_line(error: &str) -> String {
+    format!("Repair attempt 1 of 3. Your previous answer is not valid: {error}.")
+}
+
+/// P8: in the `concepts` answer, an attribute name repeated on one concept and a concept name
+/// under two tables are repaired at that node; the errors name no text of the answer.
+#[tokio::test]
+async fn concepts_repeats_are_repaired() {
+    let site = "{\"name\": \"site\", \"column\": \"Visit_Site\"}";
+    let repeated_attribute = edited(
+        &mini_concepts(),
+        &[(
+            site,
+            &format!("{{\"name\": \"site\", \"column\": \"Visit_No\"}},\n    {site}"),
+        )],
+    );
+    let copy_with_site = concepts_with(&format!(
+        "{{\"name\": \"visit\", \"table\": \"Visit\", \"attributes\": [{site}]}}"
+    ));
+    let other_table = concepts_with("{\"name\": \"visit\", \"table\": \"Ticket_Log\"}");
+    let no_table = concepts_with("{\"name\": \"visit\"}");
+    let number_table = concepts_with("{\"name\": \"visit\", \"table\": 5}");
+    let other_table_site = concepts_with(&format!(
+        "{{\"name\": \"visit\", \"table\": \"Ticket_Log\", \"attributes\": [{site}]}}"
+    ));
+    let another = "item 6 of \"concepts\" has the same name as item 3 but another table";
+    let cases = [
+        (true, repeated_attribute.clone(), "item 3 of \"concepts\" has attribute 2 with the same name as attribute 1 of item 3".to_owned()),
+        (true, copy_with_site, "item 6 of \"concepts\" has attribute 1 with the same name as attribute 1 of item 3".to_owned()),
+        (true, other_table.clone(), another.to_owned()),
+        (true, no_table, another.to_owned()),
+        (true, number_table, another.to_owned()),
+        (true, other_table_site, format!("{another}; item 6 of \"concepts\" has attribute 1 with the same name as attribute 1 of item 3")),
+        (false, repeated_attribute.clone(), "item 3 of \"concepts\" has attribute 2 with the same name as attribute 1 of item 3".to_owned()),
+        (false, other_table, another.to_owned()),
+    ];
+    for (sample, bad, error) in cases {
+        let (_temp, config, scripted, result) = run_concepts(sample, &[bad, mini_concepts()]).await;
+        result.expect("repaired");
+        assert_eq!(
+            concepts_repairs(&scripted),
+            [repair_line(&error)],
+            "sample {sample}"
+        );
+        assert!(config.output.exists());
+    }
+
+    // A copy under the same table, ASCII case ignored, with another attribute: accepted.
+    let same_table = concepts_with("{\"name\": \"visit\", \"table\": \"VISIT\", \"attributes\": [{\"name\": \"extra\", \"column\": \"Visit_No\"}]}");
+    let (_temp, _config, scripted, result) = run_concepts(true, &[same_table]).await;
+    result.expect("accepted");
+    assert!(concepts_repairs(&scripted).is_empty());
+
+    // Sampling off: two copies without a table have the same table.
+    let visit = "{\"name\": \"visit\", \"table\": \"Visit\", \"attributes\": [\n    {\"name\": \"site\", \"column\": \"Visit_Site\"},\n    {\"name\": \"agent_ref\", \"column\": \"Agent_Ref\"}]}";
+    let untabled = edited(
+        &mini_concepts(),
+        &[(
+            visit,
+            "{\"name\": \"visit\", \"attributes\": [{\"name\": \"site\", \"column\": \"Visit_Site\"}]},\n  {\"name\": \"visit\", \"attributes\": [{\"name\": \"agent_ref\", \"column\": \"Agent_Ref\"}]}",
+        )],
+    );
+    let (_temp, _config, scripted, result) = run_concepts(false, &[untabled]).await;
+    result.expect("accepted");
+    assert!(concepts_repairs(&scripted).is_empty());
+
+    // The model's text never reaches the `repair` line.
+    let probe = concepts_with("{\"name\": \"zq-leak-probe\", \"table\": \"Agent\"},\n  {\"name\": \"zq-leak-probe\", \"table\": \"Visit\"}");
+    let (_temp, _config, scripted, result) = run_concepts(true, &[probe, mini_concepts()]).await;
+    result.expect("repaired");
+    let seen: Vec<_> = scripted
+        .seen()
+        .into_iter()
+        .filter(|s| s.node == "concepts" && s.attempt == 1)
+        .collect();
+    assert!(seen[0].texts["previous_answer"].contains("zq-leak-probe"));
+    assert_eq!(
+        seen[0].texts["repair"],
+        repair_line("item 7 of \"concepts\" has the same name as item 6 but another table")
+    );
+
+    // Never fixed: 4 calls, no later node, NotJson, exit 1, no file; the same through the binary.
+    let (_temp, config, scripted, result) = run_concepts(true, &[repeated_attribute]).await;
+    match &result {
+        Err(error @ ExtractError::NotJson { node, attempt, .. }) => {
+            assert_eq!(node, "concepts");
+            assert_eq!(*attempt, 3);
+            assert_eq!(error.exit_code(), 1);
+        }
+        other => panic!("expected NotJson, got {other:?}"),
+    }
+    assert_eq!(
+        scripted
+            .nodes_seen()
+            .iter()
+            .filter(|(n, _)| n == "concepts")
+            .count(),
+        4
+    );
+    assert!(scripted.nodes_seen().iter().all(|(n, _)| n == "concepts"));
+    assert!(!config.output.exists());
+    let cli = replay_cli(&config);
+    assert_eq!(cli.code, 1, "{}", cli.stderr);
+    assert!(
+        cli.stderr
+            .contains("has attribute 2 with the same name as attribute 1 of item 3"),
+        "{}",
+        cli.stderr
+    );
+    assert!(!cli.output_exists);
+}

@@ -255,7 +255,14 @@ pub async fn extract(
         for attempt in 0..=MAX_REPAIRS {
             let sections = [base.as_slice(), repair.as_slice()].concat();
             let reply = run.call(node, attempt, &preamble, sections).await?;
-            match read_names(node, &reply) {
+            let read = read_names(node, &reply).and_then(|(names, errors)| {
+                if errors.is_empty() {
+                    Ok(names)
+                } else {
+                    Err(errors.join("; "))
+                }
+            });
+            match read {
                 Ok(names) => {
                     earlier.push(names);
                     base.push(section(node, reply, Origin::Model));
