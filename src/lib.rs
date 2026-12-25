@@ -7,6 +7,7 @@
 //! - [`model_name`]: the alias deny-list shared by `eval` and `extract` (00.12, 02.11).
 //! - `bench` (Cargo feature `eval`): the ACME Insurance benchmark harness (spec 00).
 //! - `extract` (Cargo feature `extract`, on by default): drafts an ontology (spec 02).
+//! - `serve` (Cargo feature `mcp`): serves an ontology over MCP on stdio (spec 04).
 
 #![warn(missing_docs)]
 
@@ -20,3 +21,5 @@ mod hash;
 pub mod model_name;
 pub mod ontology;
 pub mod schema;
+#[cfg(feature = "mcp")]
+pub mod serve;
