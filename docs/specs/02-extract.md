@@ -641,7 +641,7 @@ error.
 
 ## How
 
-Plan status (2026-12-25): **Plan in review**. The spec's single Status line reads `In review`
+Plan status (2026-12-25): **Plan approved**. The spec's single Status line reads `In review`
 because the person added Decision 02.30 and AC25 to the What/Why; this plan, updated for them and
 for P8, waits for review together with the spec.
 
