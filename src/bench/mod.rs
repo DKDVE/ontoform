@@ -5,6 +5,7 @@
 
 mod arms;
 mod clock;
+mod compare;
 mod data;
 mod db;
 mod error;
@@ -23,6 +24,10 @@ pub use arms::{
     REFERENCE_ONTOLOGY_LABEL, REFERENCE_ONTOLOGY_PATH,
 };
 pub use clock::PinnedClock;
+pub use compare::{
+    render_eval_json, render_eval_markdown, MODEL_NAME_STATEMENT, NOT_REAL, NO_GENERATED_ARM,
+    ONE_ARM, REAL, TOKEN_STATEMENT,
+};
 pub use data::{verify_checksums, CHECKSUM_FILE};
 pub use db::{
     Database, QueryConnection, QueryError, QueryLimits, QueryOutcome, ResultSet, Value, DATA_DIR,

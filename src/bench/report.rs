@@ -8,18 +8,18 @@ use std::fmt::Write as _;
 use super::extract::{InvalidReason, NoAnswerReason, Outcome};
 use super::questions::Quadrant;
 use super::run::ArmResult;
-use super::stats::{bootstrap_ci, BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED};
+use super::stats::{bootstrap_ci, Interval, BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED};
 
 /// Counts of the four outcomes over a set of replies.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct Counts {
-    questions: usize,
-    replies: usize,
-    correct: usize,
-    wrong: usize,
-    invalid: usize,
-    cut_off: usize,
-    no_sql: usize,
+pub(crate) struct Counts {
+    pub(crate) questions: usize,
+    pub(crate) replies: usize,
+    pub(crate) correct: usize,
+    pub(crate) wrong: usize,
+    pub(crate) invalid: usize,
+    pub(crate) cut_off: usize,
+    pub(crate) no_sql: usize,
 }
 
 impl Counts {
@@ -35,12 +35,21 @@ impl Counts {
     }
 }
 
-fn percent(fraction: f64) -> String {
+pub(crate) fn percent(fraction: f64) -> String {
     format!("{:.1}%", fraction * 100.0)
 }
 
-/// One row of the results table, for the questions `filter` keeps.
-fn row(result: &ArmResult, label: &str, filter: impl Fn(Quadrant) -> bool) -> String {
+/// The counts, accuracy and bootstrap interval of one set of questions.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SetStats {
+    pub(crate) counts: Counts,
+    /// `correct` over all replies.
+    pub(crate) accuracy: f64,
+    pub(crate) ci: Interval,
+}
+
+/// The statistics of the questions `filter` keeps.
+pub(crate) fn set_stats(result: &ArmResult, filter: impl Fn(Quadrant) -> bool) -> SetStats {
     let mut counts = Counts::default();
     let mut correct: Vec<Vec<bool>> = Vec::new();
     for q in result.questions.iter().filter(|q| filter(q.quadrant)) {
@@ -56,6 +65,35 @@ fn row(result: &ArmResult, label: &str, filter: impl Fn(Quadrant) -> bool) -> St
         counts.correct as f64 / counts.replies as f64
     };
     let ci = bootstrap_ci(&correct, BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED);
+    SetStats {
+        counts,
+        accuracy,
+        ci,
+    }
+}
+
+/// Invalid replies by reason: error, write, over the instruction limit.
+pub(crate) fn invalid_by_reason(result: &ArmResult) -> [usize; 3] {
+    let mut reasons = [0usize; 3];
+    for outcome in result.questions.iter().flat_map(|q| &q.outcomes) {
+        if let Outcome::Invalid(reason) = outcome {
+            reasons[match reason {
+                InvalidReason::Error => 0,
+                InvalidReason::Write => 1,
+                InvalidReason::OverLimit => 2,
+            }] += 1;
+        }
+    }
+    reasons
+}
+
+/// One row of the results table, for the questions `filter` keeps.
+fn row(result: &ArmResult, label: &str, filter: impl Fn(Quadrant) -> bool) -> String {
+    let SetStats {
+        counts,
+        accuracy,
+        ci,
+    } = set_stats(result, filter);
     format!(
         "| {label} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} ({} – {}) |\n",
         counts.questions,
@@ -161,16 +199,7 @@ pub fn render_report(result: &ArmResult) -> String {
     }
 
     let _ = writeln!(out, "\n## Invalid replies by reason\n");
-    let mut reasons = [0usize; 3];
-    for outcome in result.questions.iter().flat_map(|q| &q.outcomes) {
-        if let Outcome::Invalid(reason) = outcome {
-            reasons[match reason {
-                InvalidReason::Error => 0,
-                InvalidReason::Write => 1,
-                InvalidReason::OverLimit => 2,
-            }] += 1;
-        }
-    }
+    let reasons = invalid_by_reason(result);
     let _ = writeln!(
         out,
         "- error: {}\n- write: {}\n- over the instruction limit: {}",

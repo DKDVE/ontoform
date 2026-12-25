@@ -207,6 +207,12 @@ async fn generated_arm_uses_checked_draft() {
         read_run_toml(temp.path(), Arm::Generated).input_sha256,
         Some(sha256(draft.as_bytes()))
     );
+    let markdown = ontoform::bench::render_eval_markdown(&result);
+    assert!(markdown.contains(&format!("- SHA-256: `{}`", sha256(draft.as_bytes()))));
+    assert_eq!(
+        json_of(&result)["generated_input"]["sha256"],
+        sha256(draft.as_bytes())
+    );
 
     // A draft that fails `check`: exit 2, no call.
     let fresh = common::copy_bench_with_generated();
@@ -445,42 +451,6 @@ async fn failed_call_stops_and_resumes() {
     assert_eq!(calls, 0);
 }
 
-/// AC14 (library part): a draft without the sampling line is refused in any run with the
-/// `generated` arm; `schema` never reads the draft.
-#[tokio::test]
-async fn draft_without_sampling_line_is_refused() {
-    let temp = common::copy_bench_with_generated();
-    let path = temp.path().join(DRAFT_PATH);
-    let draft = std::fs::read_to_string(&path).unwrap();
-    let old: String = draft
-        .lines()
-        .filter(|l| !l.starts_with("# sample-values:"))
-        .map(|l| format!("{l}\n"))
-        .collect();
-    std::fs::write(&path, old).unwrap();
-    for arms in [vec![Arm::Generated], Arm::ALL.to_vec()] {
-        let counting = common::CountingExecutor::new(HashMap::new(), "x");
-        let error = run_with(&record_config(temp.path(), &arms, Some(1)), &counting)
-            .await
-            .unwrap_err();
-        assert!(
-            matches!(error, BenchError::DraftWithoutSampling { .. }),
-            "{error}"
-        );
-        assert_eq!(error.exit_code(), 2);
-        assert_eq!(counting.calls(), 0);
-    }
-    std::fs::remove_file(&path).unwrap();
-    let counting = common::CountingExecutor::new(HashMap::new(), "x");
-    run_with(
-        &record_config(temp.path(), &[Arm::Schema], Some(1)),
-        &counting,
-    )
-    .await
-    .unwrap();
-    assert_eq!(counting.calls(), 44);
-}
-
 /// AC4: the bootstrap is deterministic, and a difference is "real" only when the intervals are
 /// strictly apart (D7).
 #[tokio::test]
@@ -512,6 +482,10 @@ async fn bootstrap_and_real_difference_rule() {
     let first = replay(temp.path(), &Arm::ALL).await.0.unwrap();
     let second = replay(temp.path(), &Arm::ALL).await.0.unwrap();
     assert_eq!(intervals(&first), intervals(&second));
+    let markdown = ontoform::bench::render_eval_markdown(&first);
+    assert!(markdown.contains("seed 20261222, 10000 resamples"));
+    let json = json_of(&first);
+    assert_eq!(json["bootstrap_seed"], 20_261_222);
 
     let ci = |lower: f64, upper: f64| Interval {
         mean: (lower + upper) / 2.0,
@@ -523,4 +497,301 @@ async fn bootstrap_and_real_difference_rule() {
     // Overlapping and touching: not real.
     assert!(intervals_overlap(ci(0.10, 0.30), ci(0.25, 0.40)));
     assert!(intervals_overlap(ci(0.10, 0.25), ci(0.25, 0.40)));
+}
+
+/// The comparison JSON of `result`, parsed.
+fn json_of(result: &EvalResult) -> serde_json::Value {
+    serde_json::from_str(&ontoform::bench::render_eval_json(result)).unwrap()
+}
+
+/// A temp bench directory whose draft has `sample_line` in place of its sampling line, with
+/// `arms` mock-recorded from scratch, one run per question.
+async fn mock_with_sampling_line(sample_line: &str, arms: &[Arm]) -> TempDir {
+    let temp = common::copy_bench_with_generated();
+    let path = temp.path().join(DRAFT_PATH);
+    let draft = std::fs::read_to_string(&path).unwrap();
+    let changed: String = draft
+        .split_inclusive('\n')
+        .map(|l| {
+            if l.starts_with("# sample-values: ") {
+                format!("{sample_line}\n")
+            } else {
+                l.to_owned()
+            }
+        })
+        .collect();
+    std::fs::write(&path, changed).unwrap();
+    let executor = common::CountingExecutor::new(common::mock_replies(&acme_dir()), "x");
+    run_with(&record_config(temp.path(), arms, Some(1)), &executor)
+        .await
+        .unwrap();
+    temp
+}
+
+/// AC3: every required field is in both formats, per arm and set.
+#[tokio::test]
+async fn report_has_required_fields() {
+    use ontoform::bench::{MODEL_NAME_STATEMENT, TOKEN_STATEMENT};
+    let temp = mock_recording(&Arm::ALL).await;
+    let result = replay(temp.path(), &Arm::ALL).await.0.unwrap();
+    let markdown = ontoform::bench::render_eval_markdown(&result);
+    let json = json_of(&result);
+    let pct = |f: f64| format!("{:.1}%", f * 100.0);
+
+    assert!(markdown.contains(MODEL_NAME_STATEMENT));
+    assert_eq!(json["model_name"], MODEL_NAME_STATEMENT);
+    assert!(markdown.contains(&format!("- Model: `{MODEL}`")));
+    assert_eq!(json["model"], MODEL);
+    assert!(markdown.contains(&format!(
+        "- Temperature: {}",
+        result.arms[0].run.temperature
+    )));
+    assert!(markdown.contains("- Runs per question: 1"));
+    assert!(markdown.contains(&format!("- Token counts: {TOKEN_STATEMENT}")));
+
+    let arms = json["arms"].as_array().unwrap();
+    assert_eq!(arms.len(), 3);
+    for (arm, row) in result.arms.iter().zip(arms) {
+        let name = arm.arm.as_str();
+        assert_eq!(row["arm"], name);
+        assert_eq!(row["model"], MODEL);
+        assert_eq!(row["temperature"], arm.run.temperature.as_str());
+        assert_eq!(row["runs"], 1);
+        assert_eq!(row["cache_dir"], format!("bench/cache/{name}"));
+        assert_eq!(row["recorded"], arm.recorded.0.as_str());
+        assert_eq!(row["context_bytes"], arm.context_bytes);
+        assert_eq!(row["token_counts"], TOKEN_STATEMENT);
+        assert!(arm.context_bytes > 0);
+        // Markdown: the Arms row and the Summary row of this arm.
+        assert!(markdown.contains(&format!(
+            "| {name} | `bench/cache/{name}` | {} | {} | {} | {TOKEN_STATEMENT} |",
+            arm.recorded.0, arm.context_bytes, arm.largest_prompt_bytes
+        )));
+        assert!(markdown.contains(&format!(
+            "| {name} | `{MODEL}` | {} | {} | 1 | `bench/cache/{name}/` | {} |",
+            arm.run.temperature, arm.recorded.0, arm.context_bytes
+        )));
+
+        let sets = row["sets"].as_array().unwrap();
+        let names: Vec<&str> = sets.iter().map(|s| s["set"].as_str().unwrap()).collect();
+        assert_eq!(names, ["Overall", "LQLS", "HQLS", "LQHS", "HQHS"]);
+        let expected_questions = [44, 13, 11, 10, 10];
+        for (set, questions) in sets.iter().zip(expected_questions) {
+            assert_eq!(set["questions"], questions);
+            let count = |k: &str| set[k].as_u64().unwrap();
+            assert_eq!(
+                count("correct") + count("wrong") + count("invalid") + count("no_answer"),
+                count("replies")
+            );
+            let (mean, lower, upper) = (
+                set["mean_accuracy"].as_f64().unwrap(),
+                set["ci_lower"].as_f64().unwrap(),
+                set["ci_upper"].as_f64().unwrap(),
+            );
+            assert!(lower <= mean && mean <= upper);
+            let line = format!(
+                "| {name} | {questions} | {} | {} | {} | {} | {} |",
+                count("replies"),
+                count("correct"),
+                count("wrong"),
+                count("invalid"),
+                count("no_answer"),
+            );
+            assert!(markdown.contains(&line), "{line}");
+            assert!(markdown.contains(&format!(
+                "{} ({} – {}) |",
+                pct(mean),
+                pct(lower),
+                pct(upper)
+            )));
+        }
+    }
+    for set in ["Overall", "LQLS", "HQLS", "LQHS", "HQHS"] {
+        assert!(markdown.contains(&format!("\n### {set}\n")));
+    }
+}
+
+/// AC9: the Limits paragraph has every statement; its one slot follows the draft's header,
+/// or says the draft was not read.
+#[tokio::test]
+async fn report_states_limits() {
+    let fixed = [
+        "This benchmark is small: 44 questions, 10–13 per quadrant",
+        "may have seen the public ACME benchmark and its reference ontology in training",
+        "Decisions 02.17 to 02.22 were designed after the schema arm's LQHS diagnosis of \
+         2026-12-22, which summarises the LQHS questions and compares replies with their gold \
+         results; `extract` itself never reads the questions or gold SQL (item 02, Decision 02.2)",
+        "Decisions 02.23 to 02.25 and 02.27 to 02.30 (descriptions required, value meanings \
+         that differ from their codes, a meaning for every sampled code, an attribute for every \
+         sampled column) were added after seeing the first recorded ACME draft and before any \
+         `eval` of the generated arm (item 02, Decision 02.26)",
+    ];
+    let cases = [
+        (
+            "# sample-values: yes; threshold 50; columns A.B, C.D",
+            "made from the DDL and sampled values of A.B, C.D.",
+        ),
+        (
+            "# sample-values: yes; threshold 50; columns (none)",
+            "made from the DDL, with `--sample-values` on but no column sampled.",
+        ),
+        ("# sample-values: no", "made from the DDL alone."),
+    ];
+    for (line, slot) in cases {
+        let temp = mock_with_sampling_line(line, &[Arm::Generated]).await;
+        let result = replay(temp.path(), &[Arm::Generated]).await.0.unwrap();
+        let json = json_of(&result);
+        let limits = json["limits"].as_str().unwrap();
+        assert!(limits.contains(slot), "{limits}");
+        let markdown = ontoform::bench::render_eval_markdown(&result);
+        assert!(markdown.contains(&format!("## Limits\n\n{limits}\n")));
+        for sentence in fixed {
+            assert!(limits.contains(sentence), "{sentence}");
+        }
+    }
+    // Without the generated arm: D5's sentence in the slot, the rest unchanged.
+    let temp = mock_recording(&[Arm::Reference]).await;
+    let result = replay(temp.path(), &[Arm::Reference]).await.0.unwrap();
+    let limits = json_of(&result)["limits"].as_str().unwrap().to_owned();
+    assert!(limits.contains(ontoform::bench::NO_GENERATED_ARM));
+    for sentence in fixed {
+        assert!(limits.contains(sentence), "{sentence}");
+    }
+}
+
+/// AC14: the report states the draft's sampling as its header gives it; a draft without the
+/// sampling line is refused in any run with the `generated` arm; `schema` never reads it.
+#[tokio::test]
+async fn report_states_sampled_values() {
+    let cases = [
+        (
+            "# sample-values: yes; threshold 50; columns A.B, C.D",
+            "Built with `--sample-values`: yes (threshold 50; columns A.B, C.D)",
+            true,
+            vec!["A.B", "C.D"],
+        ),
+        (
+            "# sample-values: yes; threshold 9; columns (none)",
+            "Built with `--sample-values`: yes (threshold 9; columns (none))",
+            true,
+            vec![],
+        ),
+        (
+            "# sample-values: no",
+            "Built with `--sample-values`: no",
+            false,
+            vec![],
+        ),
+    ];
+    for (line, statement, sampled, columns) in cases {
+        let temp = mock_with_sampling_line(line, &[Arm::Generated]).await;
+        let result = replay(temp.path(), &[Arm::Generated]).await.0.unwrap();
+        let markdown = ontoform::bench::render_eval_markdown(&result);
+        assert!(markdown.contains(&format!("- {statement}\n")), "{markdown}");
+        let json = json_of(&result);
+        assert_eq!(json["sampling_statement"], statement);
+        assert_eq!(json["generated_input"]["sample_values"], sampled);
+        assert_eq!(
+            json["generated_input"]["sampled_columns"],
+            serde_json::json!(columns)
+        );
+    }
+
+    // A draft from before item 02's Decision 02.18: refused before any call.
+    let temp = common::copy_bench_with_generated();
+    let path = temp.path().join(DRAFT_PATH);
+    let draft = std::fs::read_to_string(&path).unwrap();
+    let old: String = draft
+        .split_inclusive('\n')
+        .filter(|l| !l.starts_with("# sample-values:"))
+        .collect();
+    std::fs::write(&path, old).unwrap();
+    for arms in [vec![Arm::Generated], Arm::ALL.to_vec()] {
+        let counting = common::CountingExecutor::new(HashMap::new(), "x");
+        let error = run_with(&record_config(temp.path(), &arms, Some(1)), &counting)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, BenchError::DraftWithoutSampling { .. }),
+            "{error}"
+        );
+        assert_eq!(error.exit_code(), 2);
+        assert_eq!(counting.calls(), 0);
+    }
+    // `schema` alone never reads the draft.
+    std::fs::remove_file(&path).unwrap();
+    let counting = common::CountingExecutor::new(HashMap::new(), "x");
+    run_with(
+        &record_config(temp.path(), &[Arm::Schema], Some(1)),
+        &counting,
+    )
+    .await
+    .unwrap();
+    assert_eq!(counting.calls(), 44);
+}
+
+/// AC2 before the person's recording: a mock recording replays twice, offline, to the same
+/// bytes in both formats.
+#[tokio::test]
+async fn reports_replay_offline_on_mock() {
+    let temp = mock_recording(&Arm::ALL).await;
+    let (first, calls) = replay(temp.path(), &Arm::ALL).await;
+    assert_eq!(calls, 0);
+    let first = first.unwrap();
+    let second = replay(temp.path(), &Arm::ALL).await.0.unwrap();
+    assert_eq!(
+        ontoform::bench::render_eval_markdown(&first),
+        ontoform::bench::render_eval_markdown(&second)
+    );
+    assert_eq!(
+        ontoform::bench::render_eval_json(&first),
+        ontoform::bench::render_eval_json(&second)
+    );
+}
+
+/// Replays the committed caches of every arm with an executor that fails on any call.
+async fn replay_committed() -> EvalResult {
+    let (result, calls) = replay(&bench_dir(), &Arm::ALL).await;
+    assert_eq!(calls, 0);
+    result.unwrap()
+}
+
+/// AC2: the committed caches replay offline to the committed reports, byte for byte.
+#[tokio::test]
+#[ignore = "until the person records the generated and reference arms (plan step 9)"]
+async fn reports_replay_offline() {
+    let result = replay_committed().await;
+    let results = bench_dir().join("results/eval");
+    assert_eq!(
+        ontoform::bench::render_eval_markdown(&result),
+        std::fs::read_to_string(results.join("report.md")).unwrap()
+    );
+    assert_eq!(
+        ontoform::bench::render_eval_json(&result),
+        std::fs::read_to_string(results.join("report.json")).unwrap()
+    );
+}
+
+/// AC11: every Summary row of the replayed report is in spec 03's Results table.
+#[tokio::test]
+#[ignore = "until the person records the generated and reference arms (plan step 9)"]
+async fn spec_results_match_replay() {
+    let markdown = ontoform::bench::render_eval_markdown(&replay_committed().await);
+    let summary = &markdown[markdown.find("## Summary").unwrap()..];
+    let spec = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specs/03-eval.md"),
+    )
+    .unwrap();
+    let rows: Vec<&str> = summary
+        .lines()
+        .skip(4)
+        .filter(|l| l.starts_with("| "))
+        .collect();
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        assert!(
+            spec.contains(row),
+            "spec 03 Results table lacks the row:\n{row}"
+        );
+    }
 }
