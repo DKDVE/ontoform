@@ -208,8 +208,8 @@ fn refuses_alias_model() {
 
 /// AC7, the `--docs` half: the benchmark's reference ontology, R2RML mapping and question file
 /// are refused with exit 2, and no cache file is created.
-#[test]
-fn leak_check() {
+#[tokio::test]
+async fn leak_check() {
     let temp = tempfile::tempdir().expect("temp dir");
     let ddl = acme_ddl();
     let cache = temp.path().join("cache.jsonl");
@@ -246,6 +246,37 @@ fn leak_check() {
         assert_eq!(code, 2, "{file}: {stderr}");
         assert!(stderr.contains(of), "{file}: {stderr}");
         assert!(!cache.exists());
+    }
+
+    // The text ontoform supplies to each node in a replay of the committed ACME cache: no
+    // question, gold query, comment, unknown label or mapping value. Labels are allowed when
+    // they occur in the DDL or the sampled values (there are no docs).
+    let (extraction, _temp) = acme_replay().await;
+    let sampled: String = extraction
+        .calls
+        .iter()
+        .flat_map(|c| &c.sections)
+        .filter(|s| s.id == "sampled_values")
+        .map(|s| s.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(sampled.contains("\"AG\""), "{sampled}");
+    let forbidden = acme_forbidden(&sampled);
+    for call in &extraction.calls {
+        let supplied = call
+            .sections
+            .iter()
+            .filter(|s| s.origin == Origin::Supplied)
+            .map(|s| s.text.as_str());
+        for text in std::iter::once(call.preamble.as_str()).chain(supplied) {
+            for string in &forbidden {
+                assert!(
+                    !text.contains(string.as_str()),
+                    "`{string}` in node {}",
+                    call.node
+                );
+            }
+        }
     }
 
     // The fixed wordings ontoform supplies: preambles, input templates and the problem
@@ -533,10 +564,30 @@ async fn pipeline_has_five_nodes() {
     }
 }
 
-/// AC4, the mini half: a run recorded with `Scripted`, with one earlier-node repair and one
-/// reviewer repair, replays with a failing inner executor to the same draft.
+/// AC4: a library replay of the committed ACME cache with a failing inner executor sees no
+/// call and gives the committed draft; and a run recorded with `Scripted`, with one
+/// earlier-node repair and one reviewer repair, replays with a failing inner executor to the
+/// same draft.
 #[tokio::test]
 async fn no_call_bypasses_cache() {
+    let before = std::fs::read(acme_fixture("cache.jsonl")).expect("read cache");
+    let failing = Failing::default();
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = acme_config(temp.path());
+    let extraction = run_extract(&config, Box::new(failing.clone()))
+        .await
+        .expect("replay");
+    assert_eq!(failing.calls(), 0);
+    assert_eq!(extraction.live_calls, 0);
+    assert_eq!(
+        extraction.draft,
+        std::fs::read_to_string(acme_fixture("expected.toml")).expect("read draft")
+    );
+    assert_eq!(
+        std::fs::read(acme_fixture("cache.jsonl")).expect("read cache"),
+        before
+    );
+
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &["a-intro.txt"], true);
     let bad_reviewer = mini_reviewer().replace("\"table\": \"Agent\"", "\"table\": \"Agents\"");
@@ -2196,4 +2247,149 @@ async fn sampled_columns_need_attributes() {
     for word in identifiers_kept(template) {
         assert!(!["AG", "PH", "Year"].contains(&word), "`{word}`");
     }
+}
+
+/// A file of the committed ACME recording.
+fn acme_fixture(name: &str) -> std::path::PathBuf {
+    fixture("acme").join(name)
+}
+
+/// The model named in the committed ACME draft's header.
+fn acme_model() -> String {
+    let draft = std::fs::read_to_string(acme_fixture("expected.toml")).expect("read draft");
+    draft
+        .lines()
+        .find_map(|l| l.strip_prefix("# model: "))
+        .expect("model line")
+        .to_owned()
+}
+
+/// A replay configuration of the committed ACME recording, writing into `dir`.
+fn acme_config(dir: &Path) -> ontoform::extract::ExtractConfig {
+    let mut config = ontoform::extract::ExtractConfig::new(
+        acme_ddl(),
+        acme_model(),
+        acme_fixture("cache.jsonl"),
+    );
+    config.sample_values = Some(root().join("bench/acme/data"));
+    config.output = dir.join("ontology.toml");
+    config
+}
+
+/// A library replay of the committed ACME recording with a failing inner executor.
+async fn acme_replay() -> (ontoform::extract::Extraction, tempfile::TempDir) {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = acme_config(temp.path());
+    let extraction = run_extract(&config, Box::new(Failing::default()))
+        .await
+        .expect("replay");
+    (extraction, temp)
+}
+
+/// AC1: the binary, with no API key and no `--record`, replays the committed ACME cache to a
+/// draft byte-identical to the committed one, which names exactly the two sampled columns; the
+/// cache is unchanged.
+#[test]
+fn acme_draft_replays_offline() {
+    let before = std::fs::read(acme_fixture("cache.jsonl")).expect("read cache");
+    let temp = tempfile::tempdir().expect("temp dir");
+    let output = temp.path().join("ontology.toml");
+    let run = ontoform()
+        .current_dir(temp.path())
+        .args([
+            "extract",
+            "--ddl",
+            acme_ddl().to_str().expect("utf-8"),
+            "--sample-values",
+            root().join("bench/acme/data").to_str().expect("utf-8"),
+            "--model",
+            &acme_model(),
+            "--cache",
+            acme_fixture("cache.jsonl").to_str().expect("utf-8"),
+            "--output",
+            output.to_str().expect("utf-8"),
+        ])
+        .output()
+        .expect("run");
+    let (code, stderr) = code_and_stderr(&run);
+    assert_eq!(code, 0, "{stderr}");
+    let written = std::fs::read(&output).expect("draft");
+    assert_eq!(
+        written,
+        std::fs::read(acme_fixture("expected.toml")).expect("read draft")
+    );
+    let text = String::from_utf8(written).expect("utf-8");
+    let line = text
+        .lines()
+        .find_map(|l| l.strip_prefix(ontoform::extract::SAMPLE_VALUES_PREFIX))
+        .expect("sampling line");
+    let columns = line.split_once("; columns ").expect("columns").1;
+    let mut columns: Vec<&str> = columns.split(", ").collect();
+    columns.sort_unstable();
+    assert_eq!(
+        columns,
+        [
+            "Agreement_Party_Role.Party_Role_Code",
+            "Policy_Amount.Amount_Type_Code"
+        ]
+    );
+    assert_eq!(
+        std::fs::read(acme_fixture("cache.jsonl")).expect("read cache"),
+        before
+    );
+}
+
+/// AC2: the committed ACME draft passes `ontoform check` against the ACME DDL.
+#[test]
+fn acme_draft_passes_check() {
+    let run = ontoform()
+        .args([
+            "check",
+            acme_fixture("expected.toml").to_str().expect("utf-8"),
+            "--ddl",
+            acme_ddl().to_str().expect("utf-8"),
+        ])
+        .output()
+        .expect("run");
+    let (code, stderr) = code_and_stderr(&run);
+    assert_eq!(
+        code,
+        0,
+        "{stderr}\n{}",
+        String::from_utf8_lossy(&run.stdout)
+    );
+}
+
+/// AC12: the recording block of the spec matches the committed cache: its model is every cache
+/// line's model, its call count is the number of lines, its cache is the fixture, and it
+/// counts one live run.
+#[test]
+fn spec_record_matches_cache() {
+    let spec = std::fs::read_to_string(root().join("docs/specs/02-extract.md")).expect("spec");
+    let block = spec
+        .split_once("\n<!-- recording:start -->\n")
+        .and_then(|(_, rest)| rest.split_once("\n<!-- recording:end -->\n"))
+        .expect("recording block")
+        .0;
+    let field = |name: &str| -> String {
+        block
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("- {name}: ")))
+            .unwrap_or_else(|| panic!("no `{name}` in the recording block"))
+            .trim()
+            .to_owned()
+    };
+    let cache = std::fs::read_to_string(acme_fixture("cache.jsonl")).expect("read cache");
+    let lines: Vec<&str> = cache.lines().filter(|l| !l.is_empty()).collect();
+    for line in &lines {
+        let value: serde_json::Value = serde_json::from_str(line).expect("json line");
+        assert_eq!(
+            value["components"]["model"].as_str(),
+            Some(field("model").as_str())
+        );
+    }
+    assert_eq!(field("model calls"), lines.len().to_string());
+    assert_eq!(field("cache"), "tests/fixtures/extract/acme/cache.jsonl");
+    assert_eq!(field("live runs"), "1");
+    assert_eq!(field("model"), acme_model());
 }
