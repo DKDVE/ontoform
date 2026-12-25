@@ -162,9 +162,11 @@ Further decisions for this item (2026-12-22, fourth round: code values):
   the schema arm's LQHS diagnosis of 2026-12-22, which summarises the LQHS questions and compares
   replies with their gold results; `extract` itself never reads the questions or gold SQL (item 02,
   Decision 02.2). Added 2026-12-25 at the person's request: the paragraph also says that item 02's
-  Decisions 02.23 to 02.25 and 02.27 to 02.29 (descriptions required, value meanings that differ
-  from their codes, a meaning for every sampled code) were added after seeing the first recorded
-  ACME draft and before any `eval` of the generated arm (item 02, Decision 02.26).
+  Decisions 02.23 to 02.25 and 02.27 to 02.30 (descriptions required, value meanings that differ
+  from their codes, a meaning for every sampled code, an attribute for every sampled column) were
+  added after seeing the first recorded ACME draft and before any `eval` of the generated arm
+  (item 02, Decision 02.26; 02.30 added to this sentence 2026-12-25 with the person's
+  authorisation).
   (checked by: `tests/eval.rs::report_states_limits`)
 - [ ] AC10 — Every model call goes through dag-agent's `ResponseCache`: with an inner executor
   that fails on any call, a full replay of the committed caches still succeeds.

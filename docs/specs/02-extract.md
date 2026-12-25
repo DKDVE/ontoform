@@ -1,6 +1,6 @@
 # 02 — `extract` via dag-agent
 
-**Status:** Plan in review
+**Status:** In review
 **Backlog item:** 02 · **Depends on:** 01
 
 Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
@@ -188,7 +188,8 @@ gives every code itself as its meaning (`Year = "Year"`, `AG = "AG"`, `PH = "PH"
   file (as AC5). Unlike an unsampled code (02.22), nothing is dropped to let the draft through:
   when the last attempt's problems mix unsampled codes with problems of 02.23, 02.24 or 02.27 to
   02.29, the run fails.
-- **02.26 — Disclosure.** 02.23 to 02.25 (and, in the eighth round, 02.27 to 02.29) were added
+- **02.26 — Disclosure.** 02.23 to 02.25 (and, in the eighth round, 02.27 to 02.29, and in the
+  ninth round 02.30, added to this sentence 2026-12-25 with the person's authorisation) were added
   after seeing the first recorded ACME draft and before any `eval` of the generated arm (item 03);
   item 03's report says so (item 03, AC9). They are generic: their wording and the prompt text that
   carries them contain no multi-word ACME table or column name (AC19) and none of ACME's sampled
@@ -237,8 +238,28 @@ the person; also added after seeing the first ACME draft, so 02.26 covers them):
   is exactly empty also gets `check`'s `error[invalid-values]` (item 01, 01.18), so it is reported
   twice.
 
-Not covered: the `concepts` node may still leave a sampled column out of the concept of its table;
-then neither 02.27 nor 02.28 applies to it (Non-goals).
+Further decision for this item (2026-12-25, ninth round: decided by the person on the plan's
+proposal P6; also added after seeing the first ACME draft, so 02.26 covers it):
+
+- **02.30 — Every sampled column has an attribute.** With sampling on, the `concepts` node's
+  answer gives every sampled column an attribute: some concept whose `table` names the column's
+  table and, on it, an attribute whose `column` names the column (table and column names
+  compared with ASCII case ignored, as 02.27 compares them). A sampled column without one is a
+  problem for the `concepts` node's own repair loop (How, P1: the node is called again, up to 3
+  repairs), worded exactly "sampled column `<table>.<column>` has no attribute" (the quotes are not
+  part of the message), with table and column spelled as in the DDL. A problem that survives the
+  third repair fails the run with exit code 1, prints the problem and writes no file. With
+  sampling off, it never applies. Like 02.28, 02.30 reads the `concepts` answer's tables and
+  columns: a second exception to 02.25's rule that the earlier answers are read only for their
+  names. Its fixed wording, like those of 02.23, 02.24 and 02.27 to 02.29, contains no multi-word
+  ACME table or column name and none of ACME's sampled codes `AG`, `PH` and `Year`, case kept
+  (02.26).
+
+Covered by 02.30 (amended 2026-12-25 with the person's authorisation; it read "Not covered: the
+`concepts` node may still leave a sampled column out of the concept of its table; then neither
+02.27 nor 02.28 applies to it (Non-goals)"): every sampled column gets an attribute from the
+`concepts` node, which 02.28 then protects and 02.27 then requires a meaning for each of its
+codes, so with sampling on a written draft gives every sampled code a meaning.
 
 Because of 02.15, a `missing-key` error on a concept whose table has no primary key does not
 trigger a repair, since no model answer can fix it; the repair loop (02.4) acts on every other
@@ -250,15 +271,18 @@ error.
 |---|---|---|
 | Reproducible | + | Every model response goes through `ResponseCache`; a committed cache replays the draft byte for byte with no key or network. JSON-to-TOML conversion is deterministic (02.3). Sampled values enter the prompt in a fixed order, so they are part of the cache key; changed data means a new recording, not a silent drift. |
 | Lightweight | − | Adds dag-agent and its HTTP and LLM client dependencies, and the `extract` feature is on by default (02.9), so a plain build includes them. Containment: dag-agent is an optional dependency without its default `tui` feature (`dag-agent:Cargo.toml:70`), and the `--no-default-features` build used for `check` (item 01 AC5) excludes it; binary sizes with and without the feature are recorded (AC10). `--sample-values` reads CSV files with the `csv` crate only (02.20), not item 00's bundled SQLite (`Cargo.toml:18`). `csv` is today optional behind `eval` (`Cargo.toml:19`, `:37-48`) and would move into the default build through `extract`; no C build is added. |
-| Honest numbers | 0 | Produces no numbers. 02.23 to 02.25 and 02.27 to 02.29 were added after seeing the first ACME draft, before any `eval` of the generated arm, and item 03's report discloses that (02.26); their wording and prompt text contain no multi-word ACME table or column name and none of ACME's sampled codes `AG`, `PH` and `Year`, case kept (AC19, AC22). `--sample-values` gives the generated ontology data the schema-only arm never sees (on ACME, two text columns: the `AG`/`PH` codes and `Year`; see Risks), and the committed ACME draft uses it (02.21); the header records it (02.18) so item 03 reports it (03.11). Keeps the reference ontology, the R2RML mapping and the benchmark questions and gold SQL out of the inputs (02.2); it cannot rule out training-data leakage, which item 03 must report. |
+| Honest numbers | 0 | Produces no numbers. 02.23 to 02.25 and 02.27 to 02.30 were added after seeing the first ACME draft, before any `eval` of the generated arm, and item 03's report discloses that (02.26); their wording and prompt text contain no multi-word ACME table or column name and none of ACME's sampled codes `AG`, `PH` and `Year`, case kept (AC19, AC22). `--sample-values` gives the generated ontology data the schema-only arm never sees (on ACME, two text columns: the `AG`/`PH` codes and `Year`; see Risks), and the committed ACME draft uses it (02.21); the header records it (02.18) so item 03 reports it (03.11). Keeps the reference ontology, the R2RML mapping and the benchmark questions and gold SQL out of the inputs (02.2); it cannot rule out training-data leakage, which item 03 must report. |
 
 ## Non-goals
 
 - No hand-editing UI or interactive review: the output is a file for a pull request.
 - No guarantee that the draft is correct; only that it passes `check` (apart from the `missing-key`
   errors of 02.15), meets 02.23, 02.24 and 02.27 to 02.29, and replays.
-- No guarantee that every sampled column becomes an attribute: 02.27 and 02.28 act only on the
-  attributes the `concepts` node gave.
+- No check that a sampled column's attribute sits on the concept a reviewer would expect: 02.30
+  only requires some concept with the column's table to have an attribute on that column
+  (bullet amended 2026-12-25 with the person's authorisation; it read "No guarantee that every
+  sampled column becomes an attribute: 02.27 and 02.28 act only on the attributes the `concepts`
+  node gave.").
 - No updating of an existing ontology (02.5).
 - No reading of table data unless `--sample-values` is given (02.17); then only the distinct
   values of the text columns 02.20 selects, never whole rows, and no file other than a table's
@@ -442,6 +466,17 @@ error.
   gets only 02.22's problem, as does an unsampled key that echoes itself on a sampled column's
   attribute. With sampling off, a blank meaning causes no repair (02.22).
   (checked by: `tests/extract.rs::blank_meanings_are_echoes`, with a mock executor)
+- [ ] AC25 — With sampling on, a mock `concepts` answer that gives no attribute for a sampled
+  column is sent back to the `concepts` node with the problem of 02.30 naming that column as the
+  DDL spells it, one per missing column in DDL order, counting toward that node's 3 repairs; an
+  answer that covers every sampled column, also with table or column names in other ASCII case,
+  is accepted. One that still misses a column after the third repair makes `extract` exit 1 with
+  the problem on stderr and no file, before any later node is called, through the library and
+  through the binary replaying the mock's cache. With sampling off, a missing column is not a
+  problem (02.30). The fixed wording of 02.30 contains no multi-word table or column name of the
+  ACME DDL (ASCII case ignored) and none of `AG`, `PH` or `Year` as a whole identifier with case
+  kept (02.26).
+  (checked by: `tests/extract.rs::sampled_columns_need_attributes`, with a mock executor)
 
 ## Constraints from CLAUDE.md
 
@@ -598,8 +633,13 @@ error.
 
 ## How
 
-Amended 2026-12-25 for Decisions 02.23 to 02.29, AC21 to AC24 and the amended AC16 and AC20,
-after the person approved the
+Plan status (2026-12-25): **Plan in review**. The spec's single Status line reads `In review`
+because the person added Decision 02.30 and AC25 to the What/Why; this plan, updated for them and
+for P8, waits for review together with the spec.
+
+Amended 2026-12-25 for Decisions 02.23 to 02.29, AC21 to AC24 and the amended AC16 and AC20 (and,
+in a second round the same day, for Decision 02.30, AC25 and plan decision P8, added after that
+approval), after the person approved the
 spec again (`c71c5ba`): answers 8 to 12 below, the reviewer attempt and the TOML writer under
 Design, the new module `src/extract/quality.rs`, the new tests, and steps 9 to 17 (the old steps
 9 to 11 become 15 to 17). Steps 1 to 8 are done and committed on `feat/02-extract` (`57477e7` to
@@ -646,7 +686,8 @@ Further plan decisions (person, 2026-12-23, second round), on the choices left o
 
 Further plan decisions (person, 2026-12-25), on the first version of the amendment:
 
-- **P6 — Every sampled column gets an attribute.** With sampling on, the `concepts` node's answer
+- **P6 — Every sampled column gets an attribute.** Now Decision 02.30, with criterion AC25 (the
+  person, 2026-12-25, second round below); the text here is kept as decided. With sampling on, the `concepts` node's answer
   must give every sampled column an attribute: some concept whose `table` is a string naming the
   column's table and, on it, an attribute whose `column` is a string naming the column (both
   compared with ASCII case ignored, as answer 11 matches protected attributes). A sampled column
@@ -661,9 +702,26 @@ Further plan decisions (person, 2026-12-25), on the first version of the amendme
   note for values dropped with sampling on is reworded (Design, "One reviewer attempt").
 
 Since every attribute that P6 requires matches a sampled column as written in the `concepts`
-answer, 02.28 protects it (every occurrence, answer 11) and 02.27 then needs a meaning for each
-of its codes: with P6, every sampled code ends up with a meaning in a written draft, or the run
-fails.
+answer, 02.28 protects it (answer 11) and 02.27 then needs a meaning for each of its codes: with
+P6, every sampled code ends up with a meaning in a written draft, or the run fails.
+
+Further plan decisions (person, 2026-12-25, second round), on Questions for the person 1 and 2 of
+the previous version:
+
+- **P6 becomes Decision 02.30** with criterion AC25; the two approved sentences it contradicted
+  and the disclosure (02.26, the Honest-numbers row, item 03's AC9) were updated with the
+  person's authorisation, and the spec went back to `In review`.
+- **P8 — Repeats are caught at the `concepts` node.** In the `concepts` answer, (a) the same
+  attribute name twice on one concept and (b) the same concept name under two different tables
+  are problems for that node's repair loop of P1, with the same 3 repairs; if one survives the
+  third, the run fails with exit 1 and no file (`NotJson`, as P1). This replaces the
+  reviewer-stage refusal the previous version planned for these cases. Design, "What the model
+  returns", gives the exact rule and wording; tested by
+  `tests/extract.rs::concepts_repeats_are_repaired`. It applies with sampling on or off, since a
+  repeat is a fault of the answer whatever is sampled. "One concept" is read as every copy of a
+  concept name, so (a) also covers an attribute name repeated across two copies under any table
+  (for example under the same table, where the reviewer would have to merge them and the merged
+  concept would hold the name twice).
 
 ### Answers to the plan-stage questions
 
@@ -748,22 +806,16 @@ fails.
     is protected (02.28) when both are strings and `Sampling::column(table, column)` finds a
     sampled column (ASCII case ignored, `src/extract/sample.rs:37`); a non-string table or column
     cannot name a sampled column "as written in the `concepts` answer", so this is exactly the set
-    02.28 protects. Every occurrence counts (amended with P6): if the `concepts` answer gives the
-    same (concept, attribute) pair twice, each occurrence whose table and column match a sampled
-    column is protected on its own, as 02.28's "every attribute the `concepts` node gave" reads;
-    identical occurrences (same concept and attribute name, compared exactly, and same table and
-    column, ASCII case ignored) count once. If the `concepts` answer (a) gives one (concept,
-    attribute) pair protected on two different sampled columns, or (b) gives one concept name
-    with protected attributes in copies under at least two different tables (ASCII case
-    ignored; a copy without protected attributes can be dropped and does not count), the
-    reviewer has
-    no valid answer: keeping both copies is `check`'s
-    `error[duplicate-name]` (`src/check/free.rs:159`-`:184`), dropping one is `REMOVED_SAMPLED` or
-    `MOVED_SAMPLED`, and renaming one is an addition (P4). The run then ends `Refused`, exit 1,
-    after 4 reviewer calls; the plan does not add a rule against it (Risks of this plan; Questions
-    for the person, 2). Copies of one concept name under the same table are not a dead end: the
-    reviewer can merge them into one concept holding every protected attribute, which P4 accepts
-    (step 2 reads the attributes of every copy of a name) and `check` does not flag.
+    02.28 protects. A `concepts` answer accepted by P1 has no repeats (P8): each (concept,
+    attribute) pair occurs once, and every copy of a concept name has the same table, so each
+    protected attribute is a single occurrence and the reviewer can always keep every one of
+    them. Copies of one concept name under the same table are allowed (with different attribute
+    names); the reviewer may merge them into one concept holding every protected attribute,
+    which P4 accepts (step 2 reads the attributes of every copy of a name) and `check` does not
+    flag. Before P8, a repeated protected pair, or one concept name under two tables, left the
+    reviewer no valid answer (keeping both copies is `check`'s `error[duplicate-name]`,
+    `src/check/free.rs:159`-`:184`; dropping one is `REMOVED_SAMPLED` or `MOVED_SAMPLED`; renaming
+    one is an addition, P4); P8 sends such an answer back to the `concepts` node instead.
     P6 reads the same strings: a sampled column is covered when at least one attribute matches
     it in this way, so every attribute that covers a sampled column is protected.
 12. **Fixture for AC23 (Open question 21).** `mini` as it is. Its `concepts` answer already puts
@@ -890,7 +942,7 @@ ontoform extract --ddl <PATH> --model <openai:EXACT> --cache <PATH>
     (`src/bench/error.rs:159`); variants for input errors (2), `AliasModel` (2), `Leak { path, of }` (2),
     `OutputExists` (2), `NoCache` (2), `ContextTooLarge { node, attempt, bytes, limit }` (1),
     `NotJson { node, attempt, message }` (1, after the node's last repair, P1; amended: also a
-    `concepts` answer still failing P6, whose message is the joined P6 errors; the variant's
+    `concepts` answer still failing P8 or P6, whose message is the joined P8 and P6 errors; the variant's
     `Display`, "the answer is not valid: <message>", `src/extract/error.rs:69`, already fits, so
     only its doc comment changes, saying the name is historical; no rename, to keep the public
     API stable), `Refused { problems: Vec<String> }` (1),
@@ -922,7 +974,8 @@ ontoform extract --ddl <PATH> --model <openai:EXACT> --cache <PATH>
     `Vec<(String, String)>` to `Vec<EarlierAttribute>`, `pub struct EarlierAttribute { pub
     concept: String, pub name: String, pub table: Option<String>, pub column: Option<String> }`;
     `EarlierNames` is public but used only inside `src/extract/` and its unit tests, so no caller
-    outside changes.
+    outside changes. The item tables that P8 compares are local to `read_names`, so
+    `EarlierNames` gains no other field.
   - `quality.rs` (new, amendment): the checks of 02.23, 02.24 and 02.27 to 02.29 as pure
     functions over a `ReviewerAnswer`, the `Sampling` and the protected attributes, returning
     problem texts in a fixed order; and the fixed wordings as `pub const` templates with the
@@ -940,7 +993,9 @@ ontoform extract --ddl <PATH> --model <openai:EXACT> --cache <PATH>
     of concept `<c>`: meaning for code `<code>` is blank; say what it means", and for P6
     `NO_ATTRIBUTE_FOR_SAMPLED` "sampled column `<table>.<column>` has no attribute". Only that
     template of P6 is in `quality.rs`; the P6 check itself is a function of `pipeline.rs`, run
-    on the `EarlierNames` of the `concepts` answer right after `read_names` succeeds. Placeholders are
+    on the `EarlierNames` of the `concepts` answer right after `read_names` succeeds. The P8
+    check is part of `read_names` in `answer.rs`, since its errors, like the shape errors, name
+    only item and attribute numbers; the item tables it compares stay local to `read_names`. Placeholders are
     filled in one pass over the template, so a name the model chose that itself contains `<c>`
     is not filled again. Re-exported from `extract` as `quality`.
   - `toml_out.rs`: the header and the deterministic TOML writer (02.3, 02.7, 02.18).
@@ -1025,16 +1080,31 @@ fenced block (```` ```json ```` or ```` ``` ````) is unwrapped first; nothing el
 - The four earlier answers are read only for their names, to know what the reviewer was given
   (02.16, P4): each must be a JSON object holding its array, each item an object with a string
   `name`; in the `concepts` answer, an item's `attributes`, if present, must be an array of
-  objects each with a string `name`. Each is read right after its node answers, before the next node's call. With sampling
-  on, a `concepts` answer that reads is then checked for P6: every sampled column, in DDL order
+  objects each with a string `name`. Each is read right after its node answers, before the next node's call. A `concepts`
+  answer that reads is then checked for repeats (P8), with sampling on or off, walking its items
+  in order and, for each item, first its name and then its attributes in order:
+  - (b) an item whose `name` equals (exactly) that of an earlier item, the first with that name,
+    and whose `table` differs from that first item's: both strings that differ with ASCII case
+    ignored, or one a string and the other absent or not a string (two items without a string
+    `table` have the same table). Error: `item <n> of "concepts" has the same name as item <m>
+    but another table`, where `<m>` is the first item with that name;
+  - (a) an attribute whose `name` equals (exactly) that of an earlier attribute of an item with
+    the same concept name (the same item, or an earlier copy). Error: `item <n> of "concepts" has
+    attribute <i> with the same name as attribute <j> of item <m>`, naming the first such
+    attribute (`<m>` equals `<n>` when the first is in the same item).
+
+  Items and attributes are numbered from 1, as in P1's shape errors, and the errors name no text
+  of the answer, so the `repair` section stays text ontoform supplies (AC7). With sampling
+  on, the answer is then checked for P6: every sampled column, in DDL order
   (the order of `Sampling::columns`), not covered by an attribute (answer 11) gives the error
   "sampled column `<table>.<column>` has no attribute", and all such errors of one answer are
-  joined with `; ` into the one error that the `repair` line quotes. The table and column names
+  joined with `; ` into the one error that the `repair` line quotes, after the P8 errors of the
+  same answer (P8 errors first, in the walk's order, then P6's). The table and column names
   come from the DDL, so the `repair` section stays text ontoform supplies (AC7). A shape error
-  stops the reading first, so an answer gets either shape errors or P6 errors, never both. One that is not
-  read, or fails P6, is repaired (P1): the same node is called again as attempt 1, 2 or 3, with the repair sections
-  described under the node table; the first answer that reads (and, for `concepts` with sampling on, passes P6) is accepted and passed on, and the failed ones are
-  not. If attempt 3 still does not read or still fails P6, the run fails with `NotJson` naming the node and the last
+  stops the reading first, so an answer gets either shape errors or P8 and P6 errors, never both. One that is not
+  read, or fails P8 or P6, is repaired (P1): the same node is called again as attempt 1, 2 or 3, with the repair sections
+  described under the node table; the first answer that reads (and, for `concepts`, passes P8 and, with sampling on, P6) is accepted and passed on, and the failed ones are
+  not. If attempt 3 still does not read or still fails P8 or P6, the run fails with `NotJson` naming the node and the last
   error, exit 1, before any later node's call, and no file is written. Being passed on verbatim,
   everything else in an accepted answer reaches the later nodes untouched. An earlier node's
   repairs count separately from the reviewer's (each node has its own 3).
@@ -1055,8 +1125,8 @@ fenced block (```` ```json ```` or ```` ``` ````) is unwrapped first; nothing el
    the same name (exact) and in it the attributes with the same name (exact). None:
    `REMOVED_SAMPLED`. Some, but the concept has no `table`, or its `table` differs from the
    protected one, or none of those attributes has the protected `column` (both compared with
-   ASCII case ignored): `MOVED_SAMPLED`. One problem per protected occurrence at most (a name
-   protected on two sampled columns is the dead end answer 11 describes);
+   ASCII case ignored): `MOVED_SAMPLED`. One problem per protected attribute at most (P8 makes
+   each protected attribute a single occurrence, answer 11);
 4. values, attribute by attribute in answer order (concepts in order, then their attributes in
    order): with sampling off, every `values` is removed and noted (answer 5), never a problem,
    and nothing else in this step applies (02.22, 02.24, 02.29). With sampling on, the attribute's
@@ -1208,10 +1278,11 @@ it through the binary with `replay_cli`.
 | `whitespace_fields_are_empty` | P5, on the `whitespace` fixture through `sample()`, at the default threshold unless said: a text column with `AG`, `AG`, `PH`, `PH` and two fields of spaces is sampled with values `AG`, `PH` only; a column whose fields are ` `, ` `, a tab (without trimming, 2 distinct in 3 rows, so sampled) is not sampled and not in `Sampling.columns` (so not in the header); a column `a`, `b`, ` `, ` ` (without trimming, 3 distinct values in 4 rows, so sampled) is not sampled (2 distinct in 2 non-empty rows); a column `a`, `a`, `b`, `c` plus a field of spaces is sampled with `a`, `b`, `c` at the default threshold, and also with threshold 4, where without trimming it would have 4 distinct values and be excluded; a column ` x `, ` x ` is sampled with the one value ` x `, spaces kept |
 | `prompt_asks_for_business_names` | AC19: every preamble contains the business-names sentence; no preamble or template contains, as a whole identifier, ASCII case ignored, any table or column name of the ACME DDL that contains `_`. Amended: the same holds for every `quality::` template, and every preamble contains the quality paragraph of answer 10 |
 | `unsampled_values_are_repaired_or_dropped` | AC20: the three cases of AC20, with sampling on (unsampled key repaired; still there after attempt 3 is dropped, listed and exit 0; values on an integer column and on a column at the threshold treated the same) and off (dropped, no repair, noted); the dropped case through `replay_cli`: exit 0 and the attribute on stderr. Amended for 02.27: in the case still there after attempt 3 (`ticket.status` with its three sampled codes and `zqst-ghost`), the draft now keeps `zqst-open`, `zqst-hold` and `zqst-done` with their meanings and lacks only `zqst-ghost` (the assertion `!extraction.draft.contains("zqst-")` at `tests/extract.rs:1170` becomes these two), `dropped_values` is `["ticket.status"]`, and the draft passes `check`; the integer-column case loses its whole `values`, since no key of it was sampled, and the draft has no `values` on `level`. New case, at the default threshold and through the library only: `level` with `"values": {}` goes to repair with `error[invalid-values]`, and kept to attempt 3 is `Refused`, exit 1, no file |
-| `sampled_columns_need_attributes` | P6, on `mini` with sampling on. A `concepts` answer without the attribute `visit.site` makes `concepts` be called again with the `repair` section `Repair attempt 1 of 3. Your previous answer is not valid: sampled column `Visit.Visit_Site` has no attribute.`; the answer at attempt 1 is the full `mini_concepts()`, and the run writes the draft. One also without `ticket.wide` gives both errors in DDL order, `sampled column `Ticket_Log.Wide_Code` has no attribute; sampled column `Visit.Visit_Site` has no attribute`. Case ignored: `visit` with `table` `VISIT` and `site` with `column` `visit_site` is accepted with no repair. Table left out: the `site` attribute kept but its concept's `table` left out gives the `Visit.Visit_Site` error (and also `Visit.Agent_Ref`'s). Names come from the DDL: an answer whose `visit` has the table `"VISIT"` and no `site` gives exactly `sampled column `Visit.Visit_Site` has no attribute`, spelled as the DDL spells it. A shape error and a missing column in one answer give only the shape error. Never fixed: `concepts` is called 4 times, `relationships` and later nodes never, the error is `NotJson` naming `concepts` with `attempt == 3` and the P6 message, exit 1, no output file; through `replay_cli` exit 1, the message on stderr, no output file. With threshold 4, `ticket.wide` is not needed (`Wide_Code` is not sampled). Sampling off: the answer without `visit.site` causes no repair. The template `NO_ATTRIBUTE_FOR_SAMPLED` is among those `prompt_asks_for_business_names` and the AC22 wording check read |
+| `sampled_columns_need_attributes` | AC25 (02.30, P6), on `mini` with sampling on. A `concepts` answer without the attribute `visit.site` makes `concepts` be called again with the `repair` section `Repair attempt 1 of 3. Your previous answer is not valid: sampled column `Visit.Visit_Site` has no attribute.`; the answer at attempt 1 is the full `mini_concepts()`, and the run writes the draft. One also without `ticket.wide` gives both errors in DDL order, `sampled column `Ticket_Log.Wide_Code` has no attribute; sampled column `Visit.Visit_Site` has no attribute`. Case ignored: `visit` with `table` `VISIT` and `site` with `column` `visit_site` is accepted with no repair. Table left out: the `site` attribute kept but its concept's `table` left out gives the `Visit.Visit_Site` error (and also `Visit.Agent_Ref`'s). Names come from the DDL: an answer whose `visit` has the table `"VISIT"` and no `site` gives exactly `sampled column `Visit.Visit_Site` has no attribute`, spelled as the DDL spells it. A shape error and a missing column in one answer give only the shape error. Never fixed: `concepts` is called 4 times, `relationships` and later nodes never, the error is `NotJson` naming `concepts` with `attempt == 3` and the P6 message, exit 1, no output file; through `replay_cli` exit 1, the message on stderr, no output file. With threshold 4, `ticket.wide` is not needed (`Wide_Code` is not sampled). Sampling off: the answer without `visit.site` causes no repair. The template `NO_ATTRIBUTE_FOR_SAMPLED` contains no multi-word ACME DDL name (ASCII case ignored) and none of `AG`, `PH`, `Year` as a whole identifier with case kept (AC25's last sentence), checked with the helpers of `prompt_asks_for_business_names` and the AC22 wording check |
 | `missing_descriptions_are_repaired_then_refused` | AC21, on `mini` with sampling on, from `mini_reviewer()` with one edit per case: the description of concept `ticket` removed, of attribute `ticket.status` set to `"   "`, of relationship `visit_agent` removed and of metric `ticket_count` set to `"\t"`, together in one reply; the first repair's `problems` is exactly the four lines `concept `ticket` has no description`, `attribute `status` of concept `ticket` has no description`, `relationship `visit_agent` has no description`, `metric `ticket_count` has no description`, in that order. `mini_reviewer()`'s rule has no description, and removing the top-level `description` as well gives no problem (the reviewer is called once). A script that fixes the four at attempt 2 writes the draft; one that never does gives `Refused` holding the four lines, exit code 1, no output file; that cache replayed through `replay_cli`: exit 1, each line on stderr, no output file. The same four-edit reply with sampling off goes to repair with the same four lines (02.23 does not depend on sampling) |
 | `echoed_meanings_are_repaired_then_refused` | AC22, on `mini` with sampling on: `ticket.status`'s meaning for `zqst-open` set to `" ZQST-OPEN "` gives exactly one problem, `attribute `status` of concept `ticket`: meaning for code `zqst-open` repeats the code; say what it means`, and a reply meaning `"Open"` is accepted; a meaning for code `zqs-1` of `visit.site` written `"Zqs-1"` is an echo as well (case ignored). The refused case: the echo kept at every attempt plus the key `"zqst-x": "Other"` on the same attribute, which was not sampled: `Refused`, exit 1, the echo line and the unsampled line both among the problems, no file; through `replay_cli` the same. The kept-echo key that was not sampled: `level` (integer column `Level_Num`, never sampled) with `"Zz": "zz"` at every attempt gives only the unsampled problem (no echo line), and after attempt 3 is dropped with exit 0. Sampling off: `ticket.status` echoing `zqst-open` gives no repair. Also: no `quality::` template, no preamble and no prompt template contains `AG`, `PH` or `Year` as a whole identifier, case kept (split like the `identifiers` helper of `tests/extract.rs:770`, but without its lower-casing) |
-| `sampled_codes_need_meanings` | AC23, on `mini` with sampling on. Missing codes: `ticket.status` with only `zqst-open` gives two problems, `... has no meaning for code `zqst-done`` and `... `zqst-hold``, in that (bytewise) order; `visit.site` without `values` gives one per code, `zqs-1` then `zqs-2`; the full reply is accepted. Protected attributes: removing `visit.site` gives exactly `reviewer removed attribute `site` of concept `visit`, whose column was sampled`; removing concept `visit` together with relationship `visit_agent` (so no `check` error) gives exactly the two `removed` lines for `site` and `agent_ref`; `ticket.status` with `column` `Ref_Number` and no `values` gives exactly `reviewer changed the column or table of attribute `status` of concept `ticket`, whose column was sampled`; concept `visit` with `table` left out has the `changed` line for `site` and for `agent_ref` among its problems (others, such as the unsampled keys of its now unmatched attributes and `check`'s errors, may follow). Accepted with no repair: removing `order.status` (column `Ord_Status`, not sampled) and writing `ticket.status`'s column as `status_code`. Dead end (answer 11): a `concepts` answer whose `visit` has `site` on `Visit_Site` and again `site` on `Agent_Ref` passes P6 and ends `Refused`, exit 1, no file, after 4 reviewer calls, both for a scripted reply keeping both copies (`error[duplicate-name]`) and for one dropping the `Agent_Ref` copy (`MOVED_SAMPLED`). Dead end (b): a `concepts` answer with `visit` (table `Visit`, `site` on `Visit_Site`) and a second `visit` (table `Ticket_Log`, `status` on `Status_Code`), and a reviewer reply merging them under `Visit`, ends `Refused` with `MOVED_SAMPLED` for `status`, exit 1, no file. Not a dead end: a `concepts` answer with two `visit` copies, both table `Visit`, one with `site` and one with `agent_ref`, and a reviewer reply merging them into one `visit` with both, is accepted with no repair. Duplicate names (answer 11): with a `concepts` answer whose `visit` has `{"name": "site", "column": "Visit_No"}` before `{"name": "site", "column": "Visit_Site"}`, a reviewer reply without `site` gives `REMOVED_SAMPLED` for `site`, and one keeping only `site` on `Visit_No` gives `MOVED_SAMPLED` for it. Refused after attempt 3, exit 1, no file, through the library and `replay_cli`: the missing-code reply kept; the removal of `visit.site` kept; and `ticket.status` with `"zqst-OPEN": "Open"` in place of `zqst-open` (an unsampled key and a sampled code without a meaning), where `zqst-OPEN` is not dropped and the problems hold both lines. Sampling off: the missing-code, removal and changed-column replies are each accepted with no repair |
+| `concepts_repeats_are_repaired` | P8, on `mini`, with sampling on unless said. From `mini_concepts()`: `visit` with `{"name": "site", "column": "Visit_No"}` before its `site` on `Visit_Site` makes `concepts` be called again with the `repair` section `Repair attempt 1 of 3. Your previous answer is not valid: item 3 of "concepts" has attribute 2 with the same name as attribute 1 of item 3.`; a second `visit` item (item 6, table `Visit`) holding an attribute `site` gives `item 6 of "concepts" has attribute 1 with the same name as attribute 1 of item 3` (`site` of item 3 is attribute 1); a second `visit` item with table `Ticket_Log` gives `item 6 of "concepts" has the same name as item 3 but another table`, as does one with no `table`; one with table `VISIT` and an attribute `extra` on `Visit_No` is accepted with no repair. In each failing case, the answer at attempt 1 is `mini_concepts()` and the run writes the draft. One answer with a repeat and a missing sampled column gives the P8 error, then the P6 error, joined by `; `. A concept named `zq-leak-probe` repeated under two tables: the string is in `previous_answer` and in no `repair` section. Never fixed: `concepts` is called 4 times, no later node, `NotJson` naming `concepts`, `attempt == 3`, exit 1, no output file; through `replay_cli` exit 1, the error on stderr, no output file. With sampling off: the repeated attribute and the item under another table are still repaired; two `visit` copies both without `table` (in place of the original `visit`) are accepted. With sampling on: a second `visit` with `"table": 5` against `Visit` gives the (b) error; a second `visit` on `Ticket_Log` holding `site` gives the (b) error and then the (a) error, in that order |
+| `sampled_codes_need_meanings` | AC23, on `mini` with sampling on. Missing codes: `ticket.status` with only `zqst-open` gives two problems, `... has no meaning for code `zqst-done`` and `... `zqst-hold``, in that (bytewise) order; `visit.site` without `values` gives one per code, `zqs-1` then `zqs-2`; the full reply is accepted. Protected attributes: removing `visit.site` gives exactly `reviewer removed attribute `site` of concept `visit`, whose column was sampled`; removing concept `visit` together with relationship `visit_agent` (so no `check` error) gives exactly the two `removed` lines for `site` and `agent_ref`; `ticket.status` with `column` `Ref_Number` and no `values` gives exactly `reviewer changed the column or table of attribute `status` of concept `ticket`, whose column was sampled`; concept `visit` with `table` left out has the `changed` line for `site` and for `agent_ref` among its problems (others, such as the unsampled keys of its now unmatched attributes and `check`'s errors, may follow). Accepted with no repair: removing `order.status` (column `Ord_Status`, not sampled) and writing `ticket.status`'s column as `status_code`. Copies under one table (answer 11): a `concepts` answer with two `visit` copies, both table `Visit`, one with `site` and one with `agent_ref` (which P8 allows), and a reviewer reply merging them into one `visit` with both, is accepted with no repair. Refused after attempt 3, exit 1, no file, through the library and `replay_cli`: the missing-code reply kept; the removal of `visit.site` kept; and `ticket.status` with `"zqst-OPEN": "Open"` in place of `zqst-open` (an unsampled key and a sampled code without a meaning), where `zqst-OPEN` is not dropped and the problems hold both lines. Sampling off: the missing-code, removal and changed-column replies are each accepted with no repair |
 | `blank_meanings_are_echoes` | AC24, on `mini` with sampling on: `ticket.status`'s meaning for `zqst-hold` set to `" "`, and in a second reply to `"\t"`, gives exactly `attribute `status` of concept `ticket`: meaning for code `zqst-hold` is blank; say what it means` (no `has no meaning` line); an exactly empty meaning `""` gives that line and `check`'s `error[invalid-values]`. Kept blank to attempt 3: `Refused`, exit 1, no file, also through `replay_cli`. A blank meaning for an unsampled key (`"zqst-x": " "`) and an unsampled key that echoes itself (`"zqst-x": "ZQST-X"`) on `ticket.status` each give only the unsampled problem; so does an exactly empty one, `"zqst-x": ""` (no `error[invalid-values]`), which kept to attempt 3 is dropped alone with exit 0, the draft keeping `ticket.status`'s sampled codes. Sampling off: a blank meaning gives no repair |
 | `quality` unit tests (`src/extract/quality.rs`) | Each template filled once (`<c>` inside a name is not filled again; likewise `<table>` and `<column>` in `NO_ATTRIBUTE_FOR_SAMPLED`); echo with surrounding Unicode whitespace and non-ASCII case (`" ÉTÉ "` against `été`); blank with U+00A0 and U+3000; the order of step 4's problems for a code that is missing, one that is blank and one that echoes, on one attribute |
 
@@ -1243,7 +1314,8 @@ prompt do not change, and `verify.sh` still compares its report byte for byte.
 
 Amendment: the new checks are deterministic functions of the reviewer's answer, the sampled
 values and the `concepts` answer; they make no call of their own, and every repair they cause is
-an ordinary reviewer attempt through the cache (02.25). The preamble change of answer 10 changes
+an ordinary reviewer attempt through the cache (02.25), or, for 02.30 and P8, an ordinary
+`concepts` attempt through the cache (P1). The preamble change of answer 10 changes
 every cache key, so the first ACME cache no longer replays (02.26); it is kept unreplayed under
 `acme-first/` (answer 8) and the person records a new one (step 15). Until then, no committed
 cache needs to replay: the ACME tests are written only after the recording (step 16), and every
@@ -1304,13 +1376,11 @@ run-to-run spread.
   under 02.12 and the reviewer's `previous_answer`. Whether ACME stays under the limit is
   checked by the recording, not estimated: an overrun is
   `ContextTooLarge`, reported as it is (02.13, Risks).
-- **Repeated names in the `concepts` answer cannot be repaired** (amendment, answer 11). A
-  `concepts` answer that (a) gives one (concept, attribute) pair protected on two different
-  sampled columns, or (b) gives one concept name with protected attributes in copies under at
-  least two different tables (ASCII case ignored), passes P6 and the shape check, yet leaves the
-  reviewer no valid answer, so the run is refused with exit 1. Tested in
-  `sampled_codes_need_meanings`; whether P1 should catch it at the `concepts` node is for the
-  person (Questions for the person, 2).
+- **P8 sends more answers back to the `concepts` node** (amendment). A `concepts` answer with a
+  repeat was accepted before P8 and reached the reviewer, which could often fix it (by merging
+  or dropping); now it costs a repair of the `concepts` node, and a model that keeps repeating
+  fails the run with exit 1 even when the reviewer could have fixed it. The person chose this
+  (P8) over a reviewer-stage refusal in the cases the reviewer could not fix.
 - **P6 closes another way out** (amendment). With P6, 02.27 and 02.28, the `concepts` node can no
   longer leave out `Amount_Type_Code`, whose only ACME code is `Year`, so the ACME recording must
   give `Year` a meaning that differs from it or fail; this raises the chance of exit 1 that
@@ -1370,7 +1440,9 @@ step 8 (`e65d870`). The amendment's steps follow; each still starts with its fai
     `blank_meanings_are_echoes`, the missing-code half of `sampled_codes_need_meanings`, and the
     amended `unsampled_values_are_repaired_or_dropped`.
     `feat(extract): require a real meaning for every sampled code`
-12. `EarlierAttribute` in `read_names` (answer 11), the P6 check of the `concepts` answer with
+12. P8 in `read_names`, with `concepts_repeats_are_repaired`, so that every later check can rely on single occurrences; the P6
+    check of step 12a then runs after it, so a repeat's error comes first. `feat(extract): repair repeated names in the concepts answer`
+12a. `EarlierAttribute` in `read_names` (answer 11), the P6 check of the `concepts` answer with
     its template `NO_ATTRIBUTE_FOR_SAMPLED` in `quality.rs` and that template's unit test (step 10
     adds only the templates of 02.23 to 02.29), and
     the protected-attribute check (02.28) as step 3; `sampled_columns_need_attributes`, the
@@ -1458,29 +1530,12 @@ Changed by the person: the reviewer may not add attributes (P4); a field of only
 empty for sampling (P5).
 
 Proposed by the amendment and decided by the person (2026-12-25): every sampled column must get
-an attribute from the `concepts` node, checked under P1 (P6, changed from a prompt-only request);
-echoes judged with Unicode lower case, and the reworded stderr note (P7, accepted).
+an attribute from the `concepts` node, checked under P1 (P6, now Decision 02.30 with AC25);
+echoes judged with Unicode lower case, and the reworded stderr note (P7, accepted); repeated
+attribute names on a concept and a concept name under two tables are repaired at the `concepts`
+node (P8).
 
 ### Questions for the person
 
-1. P6 contradicts two sentences of the approved What/Why, which only a person may change
-   (CLAUDE.md): the "Not covered" line after Decision 02.29 ("the `concepts` node may still leave
-   a sampled column out of the concept of its table; then neither 02.27 nor 02.28 applies to
-   it (Non-goals)") and the Non-goals bullet "No guarantee that every sampled column becomes an
-   attribute: 02.27 and 02.28 act only on the attributes the `concepts` node gave." P6 is a
-   user-visible rule with its own test but no acceptance criterion. The What paragraph is still
-   true under P6; only those two sentences conflict. P6 was also added after seeing the first
-   ACME draft, but the approved disclosure names only 02.23 to 02.25 and 02.27 to 02.29: 02.26
-   (and through it AC22's list of fixed wordings that must avoid ACME codes), the Honest-numbers
-   row of Effect on the three goals, and item 03's AC9 (`docs/specs/03-eval.md:164`-`:167`).
-   Should the person add a decision (02.30) and a criterion for P6, reword the two sentences,
-   and extend 02.26, the Honest-numbers row and item 03's AC9 to name it, or keep P6 as a plan
-   decision with the approved text as it is? Until then the plan treats P6 as disclosed like
-   02.23 to 02.29: its template is among those the AC19 and AC22 wording checks read.
-2. A `concepts` answer that (a) gives one (concept, attribute) pair protected on two different
-   sampled columns, or (b) gives one concept name with protected attributes in copies under at
-   least two different tables (ASCII case ignored), makes the run unrepairable (copies under the same table can be
-   merged by the reviewer and are not affected): it is
-   refused at the reviewer after 4 calls (answer 11, Risks of this plan). Should P1 also treat
-   such a repeat as a problem of the `concepts` node, so that node can repair it (a new
-   user-visible rule with its own wording), or stay as planned: refused, disclosed and tested?
+None. The two questions of the previous version were decided by the person on 2026-12-25 (P6
+became Decision 02.30; repeats are caught by P8).
