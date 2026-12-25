@@ -1,6 +1,6 @@
 # 02 — `extract` via dag-agent
 
-**Status:** Ready to merge
+**Status:** Done
 **Backlog item:** 02 · **Depends on:** 01
 
 Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
