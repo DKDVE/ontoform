@@ -795,3 +795,240 @@ async fn spec_results_match_replay() {
         );
     }
 }
+
+/// Runs the binary with no API key in the environment.
+fn ontoform(args: &[&str]) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_ontoform"))
+        .args(args)
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("DAG_AGENT_BASE_URL")
+        .output()
+        .unwrap()
+}
+
+fn stdout(out: &std::process::Output) -> String {
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout.clone()).unwrap()
+}
+
+/// AC8 through the binary: on a mock recording (so "nothing recorded" cannot fire), a limit
+/// just below the generated arm's largest prompt exits 2 with the error naming the arm.
+#[tokio::test]
+async fn oversized_context_fails_in_binary() {
+    let temp = mock_recording(&Arm::ALL).await;
+    let limit = largest_prompt(Arm::Generated) - 1;
+    let mut config = EvalConfig::new(Arm::ALL.to_vec(), temp.path());
+    config.context_limit = limit;
+    let failing = common::FailingExecutor::always(NodeError::ProviderError("no".into()));
+    let error = run_with(&config, &failing).await.unwrap_err();
+    assert!(matches!(&error, BenchError::ContextTooLarge { arm, .. } if arm == "generated"));
+    assert_eq!(failing.calls(), 0);
+
+    let limit = limit.to_string();
+    let bench = temp.path().to_str().unwrap();
+    let out = ontoform(&["eval", "--context-limit", &limit, "--bench-dir", bench]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!("error: {error}\n")
+    );
+    assert!(out.stdout.is_empty());
+}
+
+/// AC12 through the binary: an alias is refused with exit code 2 and nothing is written.
+#[test]
+fn refuses_alias_model_in_binary() {
+    for model in ["openai:auto", "openai:latest", "openai:x-latest"] {
+        let temp = common::copy_bench_with_generated();
+        let bench = temp.path().to_str().unwrap();
+        let out = ontoform(&["eval", "--record", "--model", model, "--bench-dir", bench]);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&out.stderr).contains(model));
+        assert!(!temp.path().join("cache/generated").exists());
+        assert!(!temp.path().join("cache").exists());
+    }
+}
+
+/// AC14 through the binary: a draft without the sampling line exits 2; `--arm schema` runs
+/// with the draft deleted.
+#[tokio::test]
+async fn draft_header_in_binary() {
+    let temp = mock_recording(&Arm::ALL).await;
+    let bench = temp.path().to_str().unwrap();
+    let path = temp.path().join(DRAFT_PATH);
+    let draft = std::fs::read_to_string(&path).unwrap();
+    let old: String = draft
+        .split_inclusive('\n')
+        .filter(|l| !l.starts_with("# sample-values:"))
+        .collect();
+    std::fs::write(&path, old).unwrap();
+    for args in [
+        vec!["eval", "--bench-dir", bench],
+        vec!["eval", "--arm", "generated", "--bench-dir", bench],
+    ] {
+        let out = ontoform(&args);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("# sample-values:"));
+    }
+    std::fs::remove_file(&path).unwrap();
+    stdout(&ontoform(&[
+        "eval",
+        "--arm",
+        "schema",
+        "--bench-dir",
+        bench,
+    ]));
+}
+
+/// D5: one `--arm` with JSON is the comparison JSON over that arm; one arm in Markdown is the
+/// comparison report, except `--arm schema`, which is item 00's report.
+#[tokio::test]
+async fn single_arm_json_is_comparison_json() {
+    use ontoform::bench::{NO_GENERATED_ARM, ONE_ARM, TOKEN_STATEMENT};
+    let temp = mock_recording(&Arm::ALL).await;
+    let bench = temp.path().to_str().unwrap();
+    let parse = |text: &str| -> serde_json::Value { serde_json::from_str(text).unwrap() };
+
+    let all = parse(&stdout(&ontoform(&[
+        "eval",
+        "--format",
+        "json",
+        "--bench-dir",
+        bench,
+    ])));
+    let one = parse(&stdout(&ontoform(&[
+        "eval",
+        "--arm",
+        "generated",
+        "--format",
+        "json",
+        "--bench-dir",
+        bench,
+    ])));
+    let arms = one["arms"].as_array().unwrap();
+    assert_eq!(arms.len(), 1);
+    assert_eq!(arms[0]["arm"], "generated");
+    assert_eq!(arms[0], all["arms"][1]);
+    assert_eq!(one["differences"], serde_json::json!([]));
+
+    let markdown = stdout(&ontoform(&[
+        "eval",
+        "--arm",
+        "generated",
+        "--bench-dir",
+        bench,
+    ]));
+    assert!(markdown.starts_with("# ACME Insurance benchmark: arms compared"));
+    assert!(markdown.contains(ONE_ARM));
+    assert!(markdown.contains(TOKEN_STATEMENT));
+    assert!(markdown.contains("| generated | `bench/cache/generated` |"));
+    assert!(markdown.contains("Built with `--sample-values`: yes (threshold 50;"));
+    assert!(markdown.contains("Decisions 02.23 to 02.25 and 02.27 to 02.30"));
+
+    // Without the draft: --arm reference (both formats) and --arm schema --format json.
+    std::fs::remove_file(temp.path().join(DRAFT_PATH)).unwrap();
+    for args in [
+        vec!["eval", "--arm", "reference", "--bench-dir", bench],
+        vec![
+            "eval",
+            "--arm",
+            "reference",
+            "--format",
+            "json",
+            "--bench-dir",
+            bench,
+        ],
+        vec![
+            "eval",
+            "--arm",
+            "schema",
+            "--format",
+            "json",
+            "--bench-dir",
+            bench,
+        ],
+    ] {
+        let text = stdout(&ontoform(&args));
+        assert!(text.contains(TOKEN_STATEMENT), "{args:?}");
+        assert!(text.contains("context_bytes") || text.contains("Context bytes"));
+        assert!(text.contains("Decisions 02.17 to 02.22"));
+        assert!(text.contains(NO_GENERATED_ARM));
+        if args.contains(&"json") {
+            let json = parse(&text);
+            assert_eq!(json["sampling_statement"], NO_GENERATED_ARM);
+            assert!(json["limits"].as_str().unwrap().contains(NO_GENERATED_ARM));
+            assert!(json["generated_input"].is_null());
+        } else {
+            assert!(text.contains(&format!(
+                "## Generated arm input (03.11)\n\n{NO_GENERATED_ARM}\n"
+            )));
+        }
+    }
+
+    // --arm schema in Markdown is item 00's report.
+    let schema = stdout(&ontoform(&[
+        "eval",
+        "--arm",
+        "schema",
+        "--bench-dir",
+        bench,
+    ]));
+    let (result, _) = replay(temp.path(), &[Arm::Schema]).await;
+    assert_eq!(
+        schema,
+        ontoform::bench::render_report(&result.unwrap().arms[0])
+    );
+}
+
+/// AC5: the `schema` arm replays item 00's committed caches to item 00's numbers, and leaves
+/// its run.toml untouched.
+#[tokio::test]
+async fn schema_arm_matches_baseline() {
+    let run_toml = bench_dir().join("cache/schema/run.toml");
+    let before = std::fs::read(&run_toml).unwrap();
+    let report = std::fs::read_to_string(bench_dir().join("results/schema/report.md")).unwrap();
+    let bench = bench_dir();
+    let json: serde_json::Value = serde_json::from_str(&stdout(&ontoform(&[
+        "eval",
+        "--arm",
+        "schema",
+        "--format",
+        "json",
+        "--bench-dir",
+        bench.to_str().unwrap(),
+    ])))
+    .unwrap();
+    let (library, calls) = replay(&bench, &[Arm::Schema]).await;
+    assert_eq!(calls, 0);
+    let library_json = json_of(&library.unwrap());
+    assert_eq!(json, library_json);
+
+    let pct = |v: &serde_json::Value| format!("{:.1}%", v.as_f64().unwrap() * 100.0);
+    let sets = json["arms"][0]["sets"].as_array().unwrap();
+    assert_eq!(sets.len(), 5);
+    for set in sets {
+        let row = format!(
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} ({} – {}) |",
+            set["set"].as_str().unwrap(),
+            set["questions"],
+            set["replies"],
+            set["correct"],
+            set["wrong"],
+            set["invalid"],
+            set["no_answer"],
+            set["no_answer_cut_off"],
+            set["no_answer_no_sql"],
+            pct(&set["accuracy"]),
+            pct(&set["mean_accuracy"]),
+            pct(&set["ci_lower"]),
+            pct(&set["ci_upper"]),
+        );
+        assert!(report.contains(&row), "item 00's report lacks:\n{row}");
+    }
+    assert_eq!(std::fs::read(&run_toml).unwrap(), before);
+}
