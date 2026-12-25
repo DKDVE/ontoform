@@ -82,6 +82,7 @@ answer again in full.",
 
 /// The preamble of node `index` of [`super::NODE_IDS`].
 pub fn preamble(index: usize) -> String {
+    debug_assert!(index < TASKS.len(), "no node {index}");
     let task = TASKS.get(index).copied().unwrap_or_default();
     let repair = if index + 1 < TASKS.len() {
         format!(" {EARLIER_REPAIR}")
@@ -139,6 +140,7 @@ pub fn render_sampled(sampling: &Sampling) -> String {
         .columns
         .iter()
         .map(|c| {
+            // Serializing a list of strings cannot fail.
             let values = serde_json::to_string(&c.values).unwrap_or_default();
             format!("{}.{}: {values}", c.table, c.column)
         })

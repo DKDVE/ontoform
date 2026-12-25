@@ -250,8 +250,8 @@ fn leak_check() {
 
 /// AC18, the library half: exactly the four columns of AC18 are sampled, with their values in
 /// bytewise order; only the DDL tables' `.csv` files are opened; threshold 4 keeps three.
-#[test]
-fn sample_values_under_threshold() {
+#[tokio::test]
+async fn sample_values_under_threshold() {
     let schema = fixture_schema("mini");
     let dir = fixture("mini/data");
     let sampling = sample(&dir, &schema, 50).expect("sample");
@@ -303,6 +303,7 @@ fn sample_values_under_threshold() {
         &config,
         Box::new(Scripted::new(mini_answers(mini_reviewer()))),
     )
+    .await
     .expect("run");
     for call in &extraction.calls {
         let sampled = call
@@ -353,6 +354,7 @@ fn sample_values_under_threshold() {
         &plain,
         Box::new(Scripted::new(mini_answers(mini_reviewer()))),
     )
+    .await
     .expect("run");
     let first = &without.calls[0];
     let mut tight = mini_config(temp.path(), &[], true);
@@ -360,7 +362,7 @@ fn sample_values_under_threshold() {
     tight.output = temp.path().join("tight.toml");
     tight.context_limit = first.preamble.len() + first.message.len() + 100;
     let scripted = Scripted::new(mini_answers(mini_reviewer()));
-    match run_extract(&tight, Box::new(scripted.clone())) {
+    match run_extract(&tight, Box::new(scripted.clone())).await {
         Err(ExtractError::ContextTooLarge { node, .. }) => assert_eq!(node, "concepts"),
         other => panic!("expected ContextTooLarge, got {other:?}"),
     }
@@ -474,12 +476,14 @@ fn json_to_toml_is_deterministic() {
 
 /// AC3: five nodes in the order of 02.1; each node's inputs are the DDL, the docs, the sampled
 /// values and every earlier node's answer (02.12, 02.17), and its message contains them all.
-#[test]
-fn pipeline_has_five_nodes() {
+#[tokio::test]
+async fn pipeline_has_five_nodes() {
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &["b-guide.md", "a-intro.txt"], true);
     let scripted = Scripted::new(mini_answers(mini_reviewer()));
-    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("extract");
+    let extraction = run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect("extract");
     let nodes: Vec<&str> = extraction.calls.iter().map(|c| c.node.as_str()).collect();
     assert_eq!(nodes, NODE_IDS);
     let base = ["ddl", "docs", "sampled_values"];
@@ -520,8 +524,8 @@ fn pipeline_has_five_nodes() {
 
 /// AC4, the mini half: a run recorded with `Scripted`, with one earlier-node repair and one
 /// reviewer repair, replays with a failing inner executor to the same draft.
-#[test]
-fn no_call_bypasses_cache() {
+#[tokio::test]
+async fn no_call_bypasses_cache() {
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &["a-intro.txt"], true);
     let bad_reviewer = mini_reviewer().replace("\"table\": \"Agent\"", "\"table\": \"Agents\"");
@@ -529,7 +533,9 @@ fn no_call_bypasses_cache() {
     answers.push(("metrics", Some(0), "not json".to_owned()));
     answers.push(("reviewer", Some(0), bad_reviewer));
     let scripted = Scripted::new(answers);
-    let recorded = run_extract(&config, Box::new(scripted.clone())).expect("record");
+    let recorded = run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect("record");
     assert_eq!(
         scripted.nodes_seen(),
         [
@@ -550,7 +556,9 @@ fn no_call_bypasses_cache() {
     replay.record = false;
     replay.force = true;
     let failing = Failing::default();
-    let replayed = run_extract(&replay, Box::new(failing.clone())).expect("replay");
+    let replayed = run_extract(&replay, Box::new(failing.clone()))
+        .await
+        .expect("replay");
     assert_eq!(failing.calls(), 0);
     assert_eq!(replayed.live_calls, 0);
     assert_eq!(replayed.draft, recorded.draft);
@@ -560,8 +568,8 @@ fn no_call_bypasses_cache() {
 
 /// AC11: a context over the limit fails before that node's call, naming the node; no later
 /// node is called.
-#[test]
-fn oversized_context_fails() {
+#[tokio::test]
+async fn oversized_context_fails() {
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &[], false);
     let long = format!(
@@ -571,7 +579,9 @@ fn oversized_context_fails() {
     let mut answers = mini_answers(mini_reviewer());
     answers[1] = ("relationships", None, long);
     let scripted = Scripted::new(answers);
-    let error = run_extract(&config, Box::new(scripted.clone())).expect_err("too large");
+    let error = run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect_err("too large");
     match &error {
         ExtractError::ContextTooLarge {
             node,
@@ -612,8 +622,8 @@ fn copy_mini(root: &Path) {
 
 /// AC13: moving the inputs to another root, giving `--docs` in another order and running from
 /// another directory changes neither the cache keys nor the draft; no prompt holds a path.
-#[test]
-fn machine_independent() {
+#[tokio::test]
+async fn machine_independent() {
     let one = tempfile::tempdir().expect("temp dir");
     let two = tempfile::tempdir().expect("temp dir");
     copy_mini(one.path());
@@ -636,10 +646,13 @@ fn machine_independent() {
         &first,
         Box::new(Scripted::new(mini_answers(mini_reviewer()))),
     )
+    .await
     .expect("record");
     let second = config_at(two.path(), ["a-intro.txt", "b-guide.md"]);
     let failing = Failing::default();
-    let replayed = run_extract(&second, Box::new(failing.clone())).expect("replay");
+    let replayed = run_extract(&second, Box::new(failing.clone()))
+        .await
+        .expect("replay");
     assert_eq!(failing.calls(), 0);
     assert_eq!(replayed.draft, recorded.draft);
     let alpha = "zz-doc-alpha";
@@ -684,8 +697,8 @@ fn machine_independent() {
 
 /// AC8: the header gives the version, the model, the cache's SHA-256 and the sampling, and
 /// nothing that depends on the machine or the clock.
-#[test]
-fn header_names_version_model_cache() {
+#[tokio::test]
+async fn header_names_version_model_cache() {
     let version = env!("CARGO_PKG_VERSION");
     for sample in [false, true] {
         let temp = tempfile::tempdir().expect("temp dir");
@@ -694,6 +707,7 @@ fn header_names_version_model_cache() {
             &config,
             Box::new(Scripted::new(mini_answers(mini_reviewer()))),
         )
+        .await
         .expect("record");
         let sampling = if sample {
             "yes; threshold 50; columns Ticket_Log.Status_Code, Ticket_Log.Wide_Code, Visit.Visit_Site, Visit.Agent_Ref"
@@ -743,7 +757,11 @@ fn header_names_version_model_cache() {
         assert_eq!(header.len(), 5);
         for line in header {
             assert!(!line.contains('/') && !line.contains('\\'), "{line}");
-            assert!(!line.contains("2026") && !line.contains("2027"), "{line}");
+            let digits: Vec<char> = line.chars().collect();
+            let dated = digits
+                .windows(5)
+                .any(|w| w[..4].iter().all(char::is_ascii_digit) && (w[4] == '-' || w[4] == '/'));
+            assert!(!dated, "{line}");
         }
     }
 }
@@ -793,8 +811,8 @@ fn prompt_asks_for_business_names() {
 
 /// AC17: without `--sample-values`, no data file is opened and no prompt holds a value of the
 /// fixture's data.
-#[test]
-fn no_data_without_sample_values() {
+#[tokio::test]
+async fn no_data_without_sample_values() {
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &["a-intro.txt"], false);
     let prepared = prepare(&config).expect("prepare");
@@ -803,6 +821,7 @@ fn no_data_without_sample_values() {
         &config,
         Box::new(Scripted::new(mini_answers(mini_reviewer()))),
     )
+    .await
     .expect("run");
     let strings = mini_data_strings();
     assert!(strings.len() > 60, "{strings:?}");
@@ -855,12 +874,14 @@ fn unknown_table_reviewer() -> String {
 
 /// AC5: a draft that fails `check` is sent back at most 3 times; then exit 1, the diagnostics
 /// on stderr and no file.
-#[test]
-fn invalid_draft_is_repaired_then_refused() {
+#[tokio::test]
+async fn invalid_draft_is_repaired_then_refused() {
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &[], true);
     let scripted = reviewer_script(&[unknown_table_reviewer()]);
-    let error = run_extract(&config, Box::new(scripted.clone())).expect_err("refused");
+    let error = run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect_err("refused");
     let reviewer_calls: Vec<u32> = scripted
         .nodes_seen()
         .into_iter()
@@ -895,15 +916,17 @@ fn invalid_draft_is_repaired_then_refused() {
     let config = mini_config(temp.path(), &[], true);
     let bad = unknown_table_reviewer();
     let scripted = reviewer_script(&[bad.clone(), bad, mini_reviewer()]);
-    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("repaired");
+    let extraction = run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect("repaired");
     assert_eq!(extraction.calls.last().map(|c| c.attempt), Some(2));
     assert!(config.output.exists());
 }
 
 /// P1: an earlier node's answer that is not JSON of its shape is repaired up to 3 times, each a
 /// fresh call; the repair line never quotes the model's text.
-#[test]
-fn intermediate_answer_is_repaired_then_refused() {
+#[tokio::test]
+async fn intermediate_answer_is_repaired_then_refused() {
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &[], false);
     let mut answers = mini_answers(mini_reviewer());
@@ -914,7 +937,9 @@ fn intermediate_answer_is_repaired_then_refused() {
         r#"{"metrics": [{"label": "zq-leak-probe"}]}"#.to_owned(),
     ));
     let scripted = Scripted::new(answers);
-    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("repaired");
+    let extraction = run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect("repaired");
     let metrics: Vec<_> = scripted
         .seen()
         .into_iter()
@@ -945,7 +970,9 @@ fn intermediate_answer_is_repaired_then_refused() {
     replay.record = false;
     replay.force = true;
     let failing = Failing::default();
-    let replayed = run_extract(&replay, Box::new(failing.clone())).expect("replay");
+    let replayed = run_extract(&replay, Box::new(failing.clone()))
+        .await
+        .expect("replay");
     assert_eq!(failing.calls(), 0);
     assert_eq!(replayed.draft, extraction.draft);
 
@@ -955,7 +982,9 @@ fn intermediate_answer_is_repaired_then_refused() {
     let mut answers = mini_answers(mini_reviewer());
     answers[2] = ("metrics", None, "{\"metrics\": 1}".to_owned());
     let scripted = Scripted::new(answers);
-    let error = run_extract(&config, Box::new(scripted.clone())).expect_err("refused");
+    let error = run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect_err("refused");
     match &error {
         ExtractError::NotJson { node, attempt, .. } => {
             assert_eq!(node, "metrics");
@@ -979,8 +1008,8 @@ fn intermediate_answer_is_repaired_then_refused() {
 
 /// AC16: a reviewer answer that adds a concept, relationship, metric or rule is repaired; one
 /// that only corrects or removes entries is accepted.
-#[test]
-fn reviewer_cannot_add() {
+#[tokio::test]
+async fn reviewer_cannot_add() {
     let added_concept = mini_reviewer().replace(
         "{\"name\": \"agent\", \"table\": \"Agent\"}",
         "{\"name\": \"agent\", \"table\": \"Agent\"}, {\"name\": \"ghost\", \"table\": \"Agent\"}",
@@ -1012,7 +1041,9 @@ fn reviewer_cannot_add() {
         let temp = tempfile::tempdir().expect("temp dir");
         let config = mini_config(temp.path(), &[], true);
         let scripted = reviewer_script(&[bad, mini_reviewer()]);
-        run_extract(&config, Box::new(scripted.clone())).expect("repaired");
+        run_extract(&config, Box::new(scripted.clone()))
+            .await
+            .expect("repaired");
         let problems = problems_seen(&scripted);
         assert_eq!(problems.len(), 1);
         for text in expected {
@@ -1030,7 +1061,9 @@ fn reviewer_cannot_add() {
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &[], true);
     let scripted = reviewer_script(&[corrected]);
-    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("accepted");
+    let extraction = run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect("accepted");
     assert!(problems_seen(&scripted).is_empty());
     assert!(extraction.draft.contains("A support ticket."));
     assert!(!extraction.draft.contains("[[metrics]]"));
@@ -1038,8 +1071,8 @@ fn reviewer_cannot_add() {
 
 /// P4: an attribute absent from the reviewer's input, as the pair (concept, attribute), is an
 /// addition and goes to the repair loop.
-#[test]
-fn reviewer_cannot_add_attributes() {
+#[tokio::test]
+async fn reviewer_cannot_add_attributes() {
     let order = "{{\"name\": \"order\", \"table\": \"Sales_Order\", \"attributes\": [\n    {{\"name\": \"ship_date\", \"column\": \"Ord_Ship_Dt\"}},\n    {{\"name\": \"status\", \"column\": \"Ord_Status\"}}]}}";
     let order = order.replace("{{", "{").replace("}}", "}");
     let line = "{\"name\": \"order_line\", \"table\": \"Sales_Line\", \"attributes\": [\n    {\"name\": \"quantity\", \"column\": \"Line_Qty\"}]}";
@@ -1071,7 +1104,9 @@ fn reviewer_cannot_add_attributes() {
         let temp = tempfile::tempdir().expect("temp dir");
         let config = mini_config(temp.path(), &[], true);
         let scripted = reviewer_script(&[bad, mini_reviewer()]);
-        run_extract(&config, Box::new(scripted.clone())).expect("repaired");
+        run_extract(&config, Box::new(scripted.clone()))
+            .await
+            .expect("repaired");
         let problems = problems_seen(&scripted);
         assert_eq!(problems.len(), 1);
         assert!(problems[0].contains(expected), "{}", problems[0]);
@@ -1084,22 +1119,25 @@ fn reviewer_cannot_add_attributes() {
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &[], true);
     let scripted = reviewer_script(&[dropped]);
-    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("accepted");
+    let extraction = run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect("accepted");
     assert!(problems_seen(&scripted).is_empty());
     assert!(extraction.draft.contains("When it shipped."));
 
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &[], true);
-    let error =
-        run_extract(&config, Box::new(reviewer_script(&[with_total]))).expect_err("refused");
+    let error = run_extract(&config, Box::new(reviewer_script(&[with_total])))
+        .await
+        .expect_err("refused");
     assert!(matches!(error, ExtractError::Refused { .. }), "{error:?}");
     assert_eq!(error.exit_code(), 1);
 }
 
 /// AC20: with sampling on, a `values` key that was not sampled is repaired, and dropped after
 /// the third repair; with sampling off, `values` are dropped without a repair.
-#[test]
-fn unsampled_values_are_repaired_or_dropped() {
+#[tokio::test]
+async fn unsampled_values_are_repaired_or_dropped() {
     let status = "\"zqst-open\": \"Open\", \"zqst-hold\": \"On hold\", \"zqst-done\": \"Done\"";
     assert!(mini_reviewer().contains(status), "fixture text changed");
     let ghost = mini_reviewer().replace(status, &format!("{status}, \"zqst-ghost\": \"Ghost\""));
@@ -1108,7 +1146,9 @@ fn unsampled_values_are_repaired_or_dropped() {
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &[], true);
     let scripted = reviewer_script(&[ghost.clone(), mini_reviewer()]);
-    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("repaired");
+    let extraction = run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect("repaired");
     let problems = problems_seen(&scripted);
     assert_eq!(problems.len(), 1);
     assert!(
@@ -1122,7 +1162,9 @@ fn unsampled_values_are_repaired_or_dropped() {
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &[], true);
     let scripted = reviewer_script(&[ghost]);
-    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("dropped");
+    let extraction = run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect("dropped");
     assert_eq!(problems_seen(&scripted).len(), 3);
     assert_eq!(extraction.dropped_values, ["ticket.status"]);
     assert!(!extraction.draft.contains("zqst-"));
@@ -1146,7 +1188,9 @@ fn unsampled_values_are_repaired_or_dropped() {
     let mut config = mini_config(temp.path(), &[], true);
     config.sample_threshold = 49;
     let scripted = reviewer_script(&[level]);
-    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("dropped");
+    let extraction = run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect("dropped");
     let problems = problems_seen(&scripted);
     assert!(problems[0].contains(
         "attribute `level` of concept `ticket` has the value `1`, but its column was not sampled"
@@ -1158,7 +1202,9 @@ fn unsampled_values_are_repaired_or_dropped() {
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &[], false);
     let scripted = reviewer_script(&[mini_reviewer()]);
-    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("run");
+    let extraction = run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect("run");
     assert!(problems_seen(&scripted).is_empty());
     assert!(!extraction.draft.contains("values ="));
     assert_eq!(
@@ -1189,8 +1235,8 @@ fn note_answers(reviewer: String) -> Vec<(&'static str, Option<u32>, String)> {
 
 /// AC15: a table without a primary key gives a concept with no `key` and a TODO comment above
 /// it, is named on stderr, makes no repair, and exits 0; `check` then reports `missing-key`.
-#[test]
-fn table_without_primary_key() {
+#[tokio::test]
+async fn table_without_primary_key() {
     let reviewer = mini_reviewer().replace(
         "{\"name\": \"agent\", \"table\": \"Agent\"}",
         "{\"name\": \"agent\", \"table\": \"Agent\"}, {\"name\": \"note\", \"table\": \"Note_Item\"}",
@@ -1198,7 +1244,9 @@ fn table_without_primary_key() {
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &[], true);
     let scripted = Scripted::new(note_answers(reviewer));
-    let extraction = run_extract(&config, Box::new(scripted.clone())).expect("run");
+    let extraction = run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect("run");
     assert!(extraction.draft.contains(
         "\n\n# TODO: choose a key\n[[concepts]]\nname = \"note\"\ntable = \"Note_Item\"\n\n"
     ));
@@ -1222,8 +1270,8 @@ fn table_without_primary_key() {
 
 /// AC14: every concept with a table gets its table's primary key, in DDL order, whatever key
 /// the model sent; the composite key is checked.
-#[test]
-fn draft_writes_ddl_keys() {
+#[tokio::test]
+async fn draft_writes_ddl_keys() {
     let reviewer = mini_reviewer().replace(
         "{{\"name\": \"visit\", \"table\": \"Visit\","
             .replace("{{", "{")
@@ -1236,7 +1284,9 @@ fn draft_writes_ddl_keys() {
     );
     let temp = tempfile::tempdir().expect("temp dir");
     let config = mini_config(temp.path(), &[], true);
-    let extraction = run_extract(&config, Box::new(reviewer_script(&[reviewer]))).expect("run");
+    let extraction = run_extract(&config, Box::new(reviewer_script(&[reviewer])))
+        .await
+        .expect("run");
     let schema = fixture_schema("mini");
     let ontoform::ontology::Parsed::Supported(ontology) =
         ontoform::ontology::parse(&extraction.draft).expect("parse")
@@ -1251,4 +1301,60 @@ fn draft_writes_ddl_keys() {
     assert!(extraction
         .draft
         .contains("name = \"visit\"\ntable = \"Visit\"\nkey = [\"Visit_Site\", \"Visit_No\"]\n"));
+}
+
+/// An existing output is refused with exit 2 before any call unless `--force`, which writes a
+/// fresh draft; `--sample-threshold 0` is a usage error; tables without a CSV are named on
+/// stderr.
+#[tokio::test]
+async fn output_threshold_and_missing_csv_refusals() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], true);
+    run_extract(
+        &config,
+        Box::new(Scripted::new(mini_answers(mini_reviewer()))),
+    )
+    .await
+    .expect("record");
+    let draft = std::fs::read_to_string(&config.output).expect("draft");
+
+    std::fs::write(&config.output, "hand-edited").expect("write");
+    let mut args = cli_args(&config);
+    args.retain(|a| a != "--force");
+    let output = ontoform().args(&args).output().expect("run");
+    let (code, stderr) = code_and_stderr(&output);
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stderr.contains("pass --force"), "{stderr}");
+    assert_eq!(
+        std::fs::read_to_string(&config.output).expect("read"),
+        "hand-edited"
+    );
+
+    let output = ontoform().args(cli_args(&config)).output().expect("run");
+    let (code, stderr) = code_and_stderr(&output);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(
+        std::fs::read_to_string(&config.output).expect("read"),
+        draft
+    );
+    for table in ["Sales_Order", "Sales_Line"] {
+        assert!(
+            stderr.contains(&format!("note: no CSV for table {table} in ")),
+            "{stderr}"
+        );
+    }
+    assert!(
+        stderr.contains("extract: 5 model calls, 0 live, "),
+        "{stderr}"
+    );
+
+    let mut zero = config.clone();
+    zero.sample_threshold = 0;
+    let output = ontoform().args(cli_args(&zero)).output().expect("run");
+    let (code, stderr) = code_and_stderr(&output);
+    assert_eq!(code, 2, "{stderr}");
+    assert!(
+        stderr.contains("--sample-threshold must be at least 1"),
+        "{stderr}"
+    );
 }

@@ -1,5 +1,5 @@
-//! Helpers for `tests/extract.rs` (spec 02): running the binary without any API key, and
-//! (from step 6) the scripted executor.
+//! Helpers for `tests/extract.rs` (spec 02): running the binary without any API key, the
+//! scripted and failing executors, and replaying a recorded scenario through the binary.
 
 #![allow(dead_code)]
 
@@ -183,16 +183,12 @@ impl NodeExecutor for Failing {
     }
 }
 
-/// Runs `extract_to_file` on a current-thread runtime.
-pub fn run_extract(
+/// Runs `extract_to_file`.
+pub async fn run_extract(
     config: &ExtractConfig,
     inner: Box<dyn NodeExecutor>,
 ) -> Result<Extraction, ExtractError> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("runtime")
-        .block_on(ontoform::extract::extract_to_file(config, inner))
+    ontoform::extract::extract_to_file(config, inner).await
 }
 
 /// The CLI arguments that replay `config` (no `--record`, `--force`).

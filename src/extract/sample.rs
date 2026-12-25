@@ -152,30 +152,42 @@ fn sample_table(
             })?;
         targets.push(index);
     }
+    let whole_key = match table.primary_key.as_slice() {
+        [only] => Some(only.as_str()),
+        _ => None,
+    };
+    // Only text columns that are not, on their own, the whole primary key can be sampled.
+    let candidate: Vec<bool> = table
+        .columns
+        .iter()
+        .map(|c| c.is_text() && !whole_key.is_some_and(|k| k.eq_ignore_ascii_case(&c.name)))
+        .collect();
     let mut distinct: Vec<BTreeSet<String>> = vec![BTreeSet::new(); table.columns.len()];
     let mut non_empty = vec![0usize; table.columns.len()];
     for record in reader.records() {
         let record = record.map_err(csv_error)?;
         for (field, &index) in record.iter().zip(&targets) {
-            if !is_empty_field(field) {
-                non_empty[index] += 1;
-                distinct[index].insert(field.to_owned());
+            if !candidate[index] || is_empty_field(field) {
+                continue;
+            }
+            non_empty[index] += 1;
+            // A column with `threshold` distinct values is never sampled: stop collecting, but
+            // keep counting its rows.
+            let values = &mut distinct[index];
+            if values.len() < threshold && !values.contains(field) {
+                values.insert(field.to_owned());
             }
         }
     }
-    let whole_key = match table.primary_key.as_slice() {
-        [only] => Some(only.as_str()),
-        _ => None,
-    };
     let mut columns = Vec::new();
-    for ((column, values), rows) in table.columns.iter().zip(distinct).zip(non_empty) {
-        let is_whole_key = whole_key.is_some_and(|k| k.eq_ignore_ascii_case(&column.name));
-        if column.is_text()
-            && !is_whole_key
-            && !values.is_empty()
-            && values.len() < threshold
-            && values.len() < rows
-        {
+    for (((column, values), rows), candidate) in table
+        .columns
+        .iter()
+        .zip(distinct)
+        .zip(non_empty)
+        .zip(candidate)
+    {
+        if candidate && !values.is_empty() && values.len() < threshold && values.len() < rows {
             columns.push(SampledColumn {
                 table: table.name.clone(),
                 column: column.name.clone(),

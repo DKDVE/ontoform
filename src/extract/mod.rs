@@ -194,14 +194,22 @@ fn write_draft(output: &Path, text: &str) -> Result<(), ExtractError> {
     let mut temp = output.as_os_str().to_owned();
     temp.push(".tmp");
     let temp = PathBuf::from(temp);
-    std::fs::write(&temp, text).map_err(|source| ExtractError::Output {
-        path: temp.clone(),
-        source,
-    })?;
-    std::fs::rename(&temp, output).map_err(|source| ExtractError::Output {
-        path: output.to_owned(),
-        source,
-    })
+    let written = std::fs::write(&temp, text)
+        .map_err(|source| ExtractError::Output {
+            path: temp.clone(),
+            source,
+        })
+        .and_then(|()| {
+            std::fs::rename(&temp, output).map_err(|source| ExtractError::Output {
+                path: output.to_owned(),
+                source,
+            })
+        });
+    if written.is_err() {
+        // No partial file is left behind (AC5).
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
 }
 
 #[cfg(test)]

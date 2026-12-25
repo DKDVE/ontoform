@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc de92539a72bf6409b49507de1bb1127b7c2ff560f522dd6ff989dddc2499cc5b # shrinks to answer = ReviewerAnswer { name: "a", description: None, concepts: [Concept { name: "a", table: None, key: None, description: None, attributes: [Attribute { name: "a", column: "a", description: None, values: Some({"": ""}) }] }], relationships: [], metrics: [], rules: [] }
+cc 7cd47af5205a0095f2255ec96ceb1e02be7e40977c16f40dfa0053cdbf5eccfa # shrinks to answer = ReviewerAnswer { name: "a", description: None, concepts: [Concept { name: "a", table: None, key: None, description: None, attributes: [Attribute { name: "a", column: "a", description: None, values: Some({"\n": "😀"}) }] }], relationships: [], metrics: [], rules: [] }
