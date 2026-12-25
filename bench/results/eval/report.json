@@ -1,0 +1,488 @@
+{
+  "model": "openai:gpt-oss-120b",
+  "model_name": "Model name as requested; the provider-reported name is not available in dag-agent 0.1.1 (03.9)",
+  "temperature": "not set (provider default; dag-agent 0.1.1 sends none)",
+  "runs": 5,
+  "sqlite_version": "3.55.0",
+  "query_instruction_limit": 100000000,
+  "clock": "2026-12-22",
+  "bootstrap_seed": 20261222,
+  "bootstrap_resamples": 10000,
+  "token_counts": "not returned (dag-agent 0.1.1 records none)",
+  "arms": [
+    {
+      "arm": "schema",
+      "model": "openai:gpt-oss-120b",
+      "temperature": "not set (provider default; dag-agent 0.1.1 sends none)",
+      "runs": 5,
+      "cache_dir": "bench/cache/schema",
+      "recorded": "2026-12-22",
+      "recorded_first": "2026-12-22",
+      "recorded_last": "2026-12-22",
+      "context_bytes": 6154,
+      "largest_prompt_bytes": 6695,
+      "token_counts": "not returned (dag-agent 0.1.1 records none)",
+      "input_sha256": "fadce6246c995a8aec742dc3a13221a90a3b332c416495b253194b8e74eb593d",
+      "sets": [
+        {
+          "set": "Overall",
+          "questions": 44,
+          "replies": 220,
+          "correct": 81,
+          "wrong": 125,
+          "invalid": 8,
+          "no_answer": 6,
+          "no_answer_cut_off": 6,
+          "no_answer_no_sql": 0,
+          "accuracy": 0.36818181818181817,
+          "mean_accuracy": 0.36818181818181817,
+          "ci_lower": 0.24545454545454545,
+          "ci_upper": 0.4954545454545455
+        },
+        {
+          "set": "LQLS",
+          "questions": 13,
+          "replies": 65,
+          "correct": 36,
+          "wrong": 28,
+          "invalid": 1,
+          "no_answer": 0,
+          "no_answer_cut_off": 0,
+          "no_answer_no_sql": 0,
+          "accuracy": 0.5538461538461539,
+          "mean_accuracy": 0.5538461538461539,
+          "ci_lower": 0.3384615384615385,
+          "ci_upper": 0.7538461538461538
+        },
+        {
+          "set": "HQLS",
+          "questions": 11,
+          "replies": 55,
+          "correct": 25,
+          "wrong": 30,
+          "invalid": 0,
+          "no_answer": 0,
+          "no_answer_cut_off": 0,
+          "no_answer_no_sql": 0,
+          "accuracy": 0.45454545454545453,
+          "mean_accuracy": 0.45454545454545453,
+          "ci_lower": 0.18181818181818182,
+          "ci_upper": 0.7272727272727273
+        },
+        {
+          "set": "LQHS",
+          "questions": 10,
+          "replies": 50,
+          "correct": 2,
+          "wrong": 42,
+          "invalid": 1,
+          "no_answer": 5,
+          "no_answer_cut_off": 5,
+          "no_answer_no_sql": 0,
+          "accuracy": 0.04,
+          "mean_accuracy": 0.04,
+          "ci_lower": 0.0,
+          "ci_upper": 0.14
+        },
+        {
+          "set": "HQHS",
+          "questions": 10,
+          "replies": 50,
+          "correct": 18,
+          "wrong": 25,
+          "invalid": 6,
+          "no_answer": 1,
+          "no_answer_cut_off": 1,
+          "no_answer_no_sql": 0,
+          "accuracy": 0.36,
+          "mean_accuracy": 0.36,
+          "ci_lower": 0.12,
+          "ci_upper": 0.62
+        }
+      ],
+      "over_instruction_limit": [],
+      "invalid_by_reason": {
+        "error": 8,
+        "write": 0,
+        "over_instruction_limit": 0
+      }
+    },
+    {
+      "arm": "generated",
+      "model": "openai:gpt-oss-120b",
+      "temperature": "not set (provider default; dag-agent 0.1.1 sends none)",
+      "runs": 5,
+      "cache_dir": "bench/cache/generated",
+      "recorded": "2026-12-25",
+      "recorded_first": "2026-12-25",
+      "recorded_last": "2026-12-25",
+      "context_bytes": 18494,
+      "largest_prompt_bytes": 19035,
+      "token_counts": "not returned (dag-agent 0.1.1 records none)",
+      "input_sha256": "c82a9895c0a03398bc094af50ec53741904cc5b6d1b7d1086d0267fe970d5b98",
+      "sets": [
+        {
+          "set": "Overall",
+          "questions": 44,
+          "replies": 220,
+          "correct": 96,
+          "wrong": 81,
+          "invalid": 25,
+          "no_answer": 18,
+          "no_answer_cut_off": 18,
+          "no_answer_no_sql": 0,
+          "accuracy": 0.43636363636363634,
+          "mean_accuracy": 0.43636363636363634,
+          "ci_lower": 0.31363636363636366,
+          "ci_upper": 0.5636363636363636
+        },
+        {
+          "set": "LQLS",
+          "questions": 13,
+          "replies": 65,
+          "correct": 31,
+          "wrong": 28,
+          "invalid": 6,
+          "no_answer": 0,
+          "no_answer_cut_off": 0,
+          "no_answer_no_sql": 0,
+          "accuracy": 0.47692307692307695,
+          "mean_accuracy": 0.47692307692307695,
+          "ci_lower": 0.24615384615384617,
+          "ci_upper": 0.7076923076923077
+        },
+        {
+          "set": "HQLS",
+          "questions": 11,
+          "replies": 55,
+          "correct": 39,
+          "wrong": 14,
+          "invalid": 2,
+          "no_answer": 0,
+          "no_answer_cut_off": 0,
+          "no_answer_no_sql": 0,
+          "accuracy": 0.7090909090909091,
+          "mean_accuracy": 0.7090909090909091,
+          "ci_lower": 0.45454545454545453,
+          "ci_upper": 0.9272727272727272
+        },
+        {
+          "set": "LQHS",
+          "questions": 10,
+          "replies": 50,
+          "correct": 12,
+          "wrong": 22,
+          "invalid": 7,
+          "no_answer": 9,
+          "no_answer_cut_off": 9,
+          "no_answer_no_sql": 0,
+          "accuracy": 0.24,
+          "mean_accuracy": 0.24,
+          "ci_lower": 0.06,
+          "ci_upper": 0.44
+        },
+        {
+          "set": "HQHS",
+          "questions": 10,
+          "replies": 50,
+          "correct": 14,
+          "wrong": 17,
+          "invalid": 10,
+          "no_answer": 9,
+          "no_answer_cut_off": 9,
+          "no_answer_no_sql": 0,
+          "accuracy": 0.28,
+          "mean_accuracy": 0.28,
+          "ci_lower": 0.06,
+          "ci_upper": 0.52
+        }
+      ],
+      "over_instruction_limit": [],
+      "invalid_by_reason": {
+        "error": 25,
+        "write": 0,
+        "over_instruction_limit": 0
+      }
+    },
+    {
+      "arm": "reference",
+      "model": "openai:gpt-oss-120b",
+      "temperature": "not set (provider default; dag-agent 0.1.1 sends none)",
+      "runs": 5,
+      "cache_dir": "bench/cache/reference",
+      "recorded": "2026-12-25",
+      "recorded_first": "2026-12-25",
+      "recorded_last": "2026-12-25",
+      "context_bytes": 56493,
+      "largest_prompt_bytes": 57034,
+      "token_counts": "not returned (dag-agent 0.1.1 records none)",
+      "input_sha256": "ab4869ba3d7a1f0b015a15a273e1ca37e0b2ba5e7f288771915d9e53ef2f13fd",
+      "sets": [
+        {
+          "set": "Overall",
+          "questions": 44,
+          "replies": 220,
+          "correct": 86,
+          "wrong": 30,
+          "invalid": 89,
+          "no_answer": 15,
+          "no_answer_cut_off": 15,
+          "no_answer_no_sql": 0,
+          "accuracy": 0.39090909090909093,
+          "mean_accuracy": 0.39090909090909093,
+          "ci_lower": 0.2863636363636364,
+          "ci_upper": 0.5045454545454545
+        },
+        {
+          "set": "LQLS",
+          "questions": 13,
+          "replies": 65,
+          "correct": 36,
+          "wrong": 7,
+          "invalid": 22,
+          "no_answer": 0,
+          "no_answer_cut_off": 0,
+          "no_answer_no_sql": 0,
+          "accuracy": 0.5538461538461539,
+          "mean_accuracy": 0.5538461538461539,
+          "ci_lower": 0.36923076923076925,
+          "ci_upper": 0.7384615384615385
+        },
+        {
+          "set": "HQLS",
+          "questions": 11,
+          "replies": 55,
+          "correct": 30,
+          "wrong": 9,
+          "invalid": 16,
+          "no_answer": 0,
+          "no_answer_cut_off": 0,
+          "no_answer_no_sql": 0,
+          "accuracy": 0.5454545454545454,
+          "mean_accuracy": 0.5454545454545454,
+          "ci_lower": 0.3090909090909091,
+          "ci_upper": 0.7818181818181819
+        },
+        {
+          "set": "LQHS",
+          "questions": 10,
+          "replies": 50,
+          "correct": 9,
+          "wrong": 13,
+          "invalid": 19,
+          "no_answer": 9,
+          "no_answer_cut_off": 9,
+          "no_answer_no_sql": 0,
+          "accuracy": 0.18,
+          "mean_accuracy": 0.18,
+          "ci_lower": 0.04,
+          "ci_upper": 0.36
+        },
+        {
+          "set": "HQHS",
+          "questions": 10,
+          "replies": 50,
+          "correct": 11,
+          "wrong": 1,
+          "invalid": 32,
+          "no_answer": 6,
+          "no_answer_cut_off": 6,
+          "no_answer_no_sql": 0,
+          "accuracy": 0.22,
+          "mean_accuracy": 0.22,
+          "ci_lower": 0.06,
+          "ci_upper": 0.4
+        }
+      ],
+      "over_instruction_limit": [],
+      "invalid_by_reason": {
+        "error": 89,
+        "write": 0,
+        "over_instruction_limit": 0
+      }
+    }
+  ],
+  "differences": [
+    {
+      "set": "Overall",
+      "arm": "generated",
+      "baseline": "schema",
+      "percentage_points": 6.8181818181818175,
+      "real": false,
+      "verdict": "not real (intervals overlap)"
+    },
+    {
+      "set": "Overall",
+      "arm": "reference",
+      "baseline": "schema",
+      "percentage_points": 2.272727272727276,
+      "real": false,
+      "verdict": "not real (intervals overlap)"
+    },
+    {
+      "set": "Overall",
+      "arm": "reference",
+      "baseline": "generated",
+      "percentage_points": -4.545454545454541,
+      "real": false,
+      "verdict": "not real (intervals overlap)"
+    },
+    {
+      "set": "LQLS",
+      "arm": "generated",
+      "baseline": "schema",
+      "percentage_points": -7.6923076923076925,
+      "real": false,
+      "verdict": "not real (intervals overlap)"
+    },
+    {
+      "set": "LQLS",
+      "arm": "reference",
+      "baseline": "schema",
+      "percentage_points": 0.0,
+      "real": false,
+      "verdict": "not real (intervals overlap)"
+    },
+    {
+      "set": "LQLS",
+      "arm": "reference",
+      "baseline": "generated",
+      "percentage_points": 7.6923076923076925,
+      "real": false,
+      "verdict": "not real (intervals overlap)"
+    },
+    {
+      "set": "HQLS",
+      "arm": "generated",
+      "baseline": "schema",
+      "percentage_points": 25.454545454545457,
+      "real": false,
+      "verdict": "not real (intervals overlap)"
+    },
+    {
+      "set": "HQLS",
+      "arm": "reference",
+      "baseline": "schema",
+      "percentage_points": 9.090909090909088,
+      "real": false,
+      "verdict": "not real (intervals overlap)"
+    },
+    {
+      "set": "HQLS",
+      "arm": "reference",
+      "baseline": "generated",
+      "percentage_points": -16.36363636363637,
+      "real": false,
+      "verdict": "not real (intervals overlap)"
+    },
+    {
+      "set": "LQHS",
+      "arm": "generated",
+      "baseline": "schema",
+      "percentage_points": 20.0,
+      "real": false,
+      "verdict": "not real (intervals overlap)"
+    },
+    {
+      "set": "LQHS",
+      "arm": "reference",
+      "baseline": "schema",
+      "percentage_points": 13.999999999999998,
+      "real": false,
+      "verdict": "not real (intervals overlap)"
+    },
+    {
+      "set": "LQHS",
+      "arm": "reference",
+      "baseline": "generated",
+      "percentage_points": -6.0,
+      "real": false,
+      "verdict": "not real (intervals overlap)"
+    },
+    {
+      "set": "HQHS",
+      "arm": "generated",
+      "baseline": "schema",
+      "percentage_points": -7.9999999999999964,
+      "real": false,
+      "verdict": "not real (intervals overlap)"
+    },
+    {
+      "set": "HQHS",
+      "arm": "reference",
+      "baseline": "schema",
+      "percentage_points": -13.999999999999998,
+      "real": false,
+      "verdict": "not real (intervals overlap)"
+    },
+    {
+      "set": "HQHS",
+      "arm": "reference",
+      "baseline": "generated",
+      "percentage_points": -6.000000000000003,
+      "real": false,
+      "verdict": "not real (intervals overlap)"
+    }
+  ],
+  "generated_input": {
+    "path": "bench/generated/acme-ontology.toml",
+    "sha256": "c82a9895c0a03398bc094af50ec53741904cc5b6d1b7d1086d0267fe970d5b98",
+    "sample_values": true,
+    "sample_threshold": 50,
+    "sampled_columns": [
+      "Policy_Amount.Amount_Type_Code",
+      "Agreement_Party_Role.Party_Role_Code"
+    ]
+  },
+  "sampling_statement": "Built with `--sample-values`: yes (threshold 50; columns Policy_Amount.Amount_Type_Code, Agreement_Party_Role.Party_Role_Code)",
+  "reference_input": [
+    {
+      "path": "bench/acme/ontology/insurance.ttl",
+      "sha256": "0ac05bf6a9a57e0df002c441ac8bf8f57fd1568befa742521485fc9064fec20d"
+    },
+    {
+      "path": "bench/acme/data/data.world_P&C_Insurance_Ontology_V1.r2rml",
+      "sha256": "b071b78f80639a391162dbd0bbca107555fdb4d52fcffdd77747640e2195c1f5"
+    }
+  ],
+  "limits": "This benchmark is small: 44 questions, 10–13 per quadrant (13, 11, 10 and 10), so the intervals are wide and only large differences can show as real. The model may have seen the public ACME benchmark and its reference ontology in training; the benchmark's repository has been public since 2023-10-12, and nothing in this report can remove that. The `generated` arm's ACME draft was made from the DDL and sampled values of Policy_Amount.Amount_Type_Code, Agreement_Party_Role.Party_Role_Code. Item 02's Decisions 02.17 to 02.22 were designed after the schema arm's LQHS diagnosis of 2026-12-22, which summarises the LQHS questions and compares replies with their gold results; `extract` itself never reads the questions or gold SQL (item 02, Decision 02.2). Item 02's Decisions 02.23 to 02.25 and 02.27 to 02.30 (descriptions required, value meanings that differ from their codes, a meaning for every sampled code, an attribute for every sampled column) were added after seeing the first recorded ACME draft and before any `eval` of the generated arm (item 02, Decision 02.26).",
+  "overridden_questions": [
+    {
+      "question": "IQ_6da3f7fcefcdd7453548c0956632a211",
+      "reason": "BigQuery's DATE_DIFF(a, b, \"day\") does not exist in SQLite. Rewritten as whole days of julianday(open) - julianday(close), keeping BigQuery's sign: the gold query passes the open date first, so its day counts are negative (00.20). The data's dates are YYYY-MM-DD text, so the difference is a whole number of days."
+    },
+    {
+      "question": "IQ_b4236934056faa683bbcded57fb3c8e7",
+      "reason": "The gold query comments out three lines with BigQuery/MySQL '#' comments, which SQLite rejects. Each '#' comment marker is changed to '--'; the SQL is otherwise unchanged (ruling of 2026-12-22)."
+    }
+  ],
+  "duplicated_prompts": [
+    "IQ_7321ddad8d79429070bc9c116e2ef0f3",
+    "IQ_205ac9d7d19a5142bec840952e9f6646",
+    "IQ_6f7ead3b85413d6fcba8b08522dbda69"
+  ],
+  "unloaded_csv_files": [
+    "Agreement",
+    "Agreement_Assessment",
+    "Assesment_Party_Role",
+    "Assessment",
+    "Assessment_Result",
+    "FireClaim",
+    "Geographic_Location",
+    "Insurable_Object",
+    "Location_Address",
+    "Occurrence",
+    "Organization",
+    "Party",
+    "Party_Role",
+    "Person",
+    "Physical_Location",
+    "Underwriting_Assessment"
+  ],
+  "empty_text_columns": [
+    "Agreement_Party_Role.Effective_Date",
+    "Policy_Amount.Geographic_Location_Identifier",
+    "Policy_Coverage_Detail.Coverage_Identifier",
+    "Policy_Coverage_Detail.Coverage_Part_Code"
+  ]
+}

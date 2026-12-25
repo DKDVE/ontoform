@@ -279,26 +279,54 @@ mod eval {
     use dag_agent::engine::NodeExecutor;
     use dag_agent::nodes::RigNodeExecutor;
     use ontoform::bench::{
-        render_report, run_arm, Arm, ReplayOnly, RunConfig, Slot, DEFAULT_CONTEXT_LIMIT,
+        render_eval_json, render_eval_markdown, render_report, run_eval, Arm, EvalConfig,
+        ReplayOnly, Slot, DEFAULT_CONTEXT_LIMIT,
     };
 
-    /// The arms `eval` can run. Item 03 adds the ontology arms.
-    #[derive(Debug, Clone, Copy, ValueEnum)]
+    /// The arms `eval` can run (spec 03).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
     pub enum ArmArg {
         /// The 13-table DDL only.
         Schema,
+        /// The committed draft `bench/generated/acme-ontology.toml`, without its header.
+        Generated,
+        /// The benchmark's reference ontology and its R2RML mapping.
+        Reference,
+    }
+
+    impl ArmArg {
+        fn arm(self) -> Arm {
+            match self {
+                Self::Schema => Arm::Schema,
+                Self::Generated => Arm::Generated,
+                Self::Reference => Arm::Reference,
+            }
+        }
+    }
+
+    /// The report's format (03.4).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+    pub enum Format {
+        /// The Markdown report.
+        Markdown,
+        /// The comparison report as JSON.
+        Json,
     }
 
     /// Flags of `ontoform eval`.
     #[derive(Debug, Args)]
     pub struct EvalArgs {
-        /// The arm to run.
+        /// The arm to run; all three when absent. `--arm schema` alone prints item 00's report.
         #[arg(long, value_enum)]
-        arm: ArmArg,
+        arm: Option<ArmArg>,
+        /// The report's format; `json` is always the comparison report.
+        #[arg(long, value_enum, default_value_t = Format::Markdown)]
+        format: Format,
         /// Allow live model calls on a cache miss. Without it nothing calls a provider.
         #[arg(long)]
         record: bool,
-        /// The exact model, `openai:<exact-version>`; required with --record.
+        /// The exact model, `openai:<exact-version>`; required with --record when no arm has
+        /// been recorded yet, else taken from the recorded arm's run.toml.
         #[arg(long)]
         model: Option<String>,
         /// Runs per question (default 5; on replay from run.toml).
@@ -317,15 +345,16 @@ mod eval {
 
     /// Runs `ontoform eval` and prints the report to stdout.
     pub fn run(args: EvalArgs) -> anyhow::Result<()> {
-        let arm = match args.arm {
-            ArmArg::Schema => Arm::Schema,
+        let arms = match args.arm {
+            Some(arm) => vec![arm.arm()],
+            None => Arm::ALL.to_vec(),
         };
         if args.runs == Some(0) {
             return Err(
                 ontoform::bench::BenchError::Config("--runs must be at least 1".into()).into(),
             );
         }
-        let mut config = RunConfig::new(arm, args.bench_dir);
+        let mut config = EvalConfig::new(arms, args.bench_dir);
         config.record = args.record;
         config.model = args.model;
         config.runs = args.runs;
@@ -344,8 +373,14 @@ mod eval {
                 None => Box::new(ReplayOnly::new(slot.clone())),
             }
         };
-        let result = runtime.block_on(run_arm(&config, &factory))?;
-        print!("{}", render_report(&result));
+        let result = runtime.block_on(run_eval(&config, &factory))?;
+        // Plan decision D5: only `--arm schema` in Markdown prints item 00's per-arm report.
+        let text = match (args.arm, args.format, result.arms.as_slice()) {
+            (Some(ArmArg::Schema), Format::Markdown, [schema]) => render_report(schema),
+            (_, Format::Markdown, _) => render_eval_markdown(&result),
+            (_, Format::Json, _) => render_eval_json(&result),
+        };
+        print!("{text}");
         Ok(())
     }
 }

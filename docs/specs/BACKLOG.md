@@ -140,3 +140,54 @@ To settle in the spec:
 - What the README states about results, and what it says the numbers do not show.
 - Attribution for the ACME benchmark data in the published crate, and whether any of it ships
   in the crate at all.
+
+## 08 — Schema plus ontology arm
+
+**Goal:** an `eval` arm in which the agent gets the DDL and the generated ontology together, the
+realistic way to use an ontology, reported next to item 03's `schema`, `generated` and
+`reference` arms with the same model, questions, scoring, run count and channel. Added
+2026-12-25 by the person when settling item 03's plan, whose `generated` arm gets the draft
+alone (item 03, D1).
+
+To settle in the spec:
+- How the two are combined in the `context` section (order, labels), and whether the draft's
+  header is stripped as in item 03's `generated` arm.
+- Whether the combined context fits item 03's 65,536-byte limit (03.8) on ACME, measured.
+- Which differences it reports: against `schema` (what the ontology adds to the DDL) and against
+  `generated` (what the DDL adds to the ontology), with item 03's interval rule (03.3).
+- Whether it reuses the committed `bench/generated/acme-ontology.toml` and its pinned SHA-256.
+
+## 09 — Reference arm mapped to the SQLite copy
+
+**Goal:** a fourth `eval` arm that gets the benchmark's reference ontology with an R2RML mapping
+rewritten to name the SQLite copy's tables and columns, so the hand-built ontology is measured
+against the database the harness queries. Added 2026-12-25 by the person after item 03's
+diagnosis (`bench/results/eval/diagnosis.md`) showed that the benchmark's mapping describes its
+hosted database: every table carries the `myinsurancecompany.omg-pc-database.` prefix, 17 of
+its 39 queries use tables outside the copy's 13, and 12 mapped column names exist in no table of
+the copy. The recorded `reference` arm stays unchanged.
+
+To settle in the spec:
+- How the rewrite is made (by hand, or by a script whose output is committed), and that it is
+  recorded and reviewed as its own file next to the vendored mapping, which is not edited.
+- What happens to the mappings of tables and queries that have no counterpart in the 13-table
+  copy: dropped, kept with a note, or something else, decided before recording.
+- The arm's name and cache directory, its input pin (item 03, D3), and that it fits the
+  65,536-byte context limit (03.8), measured.
+- Which differences it reports: against `reference` (what the mapping's names cost) and against
+  `generated` and `schema`, with item 03's interval rule (03.3).
+
+## 10 — Output-token limit
+
+**Goal:** measure each arm's cut-off rate at a 2048- and a 4096-token output limit, so a reader
+knows how much of each arm's score the limit decides. Added 2026-12-25 by the person after item
+03's diagnosis: all arms share item 00's 2048-token limit, which 39 of 660 replies hit, all in
+the high-schema-complexity quadrants.
+
+To settle in the spec, before recording:
+- Which arms and how many runs at 4096 tokens, and that `max_tokens` is part of every cache key,
+  so the 4096 recording is a new set of caches beside the committed ones.
+- What is reported per arm and quadrant at each limit: cut-off rate, accuracy and its interval,
+  and how the two limits are compared.
+- What follows from the result, decided before it is seen: whether a later default changes, and
+  that the committed 2048 results stay as recorded.

@@ -25,18 +25,27 @@ The `context` section describes the database; the `question` section is the ques
 Reply with exactly one SQLite SELECT query that answers the question, in a single fenced \
 ```sql code block. Do not write any other SQL.";
 
-/// A benchmark arm: what context the model is given. Item 03 adds the ontology arms.
+/// A benchmark arm: what context the model is given (spec 00, 00.3; spec 03, plan decision D1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Arm {
     /// The 13-table DDL only (00.3).
     Schema,
+    /// The ontology `ontoform extract` drafted, without its header (spec 03, D1).
+    Generated,
+    /// The benchmark's reference ontology and its R2RML mapping (spec 03, 03.1).
+    Reference,
 }
 
 impl Arm {
+    /// Every arm, in the order of calls and of every report table.
+    pub const ALL: [Arm; 3] = [Arm::Schema, Arm::Generated, Arm::Reference];
+
     /// The arm's name, also its cache directory under `bench/cache/`.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Schema => "schema",
+            Self::Generated => "generated",
+            Self::Reference => "reference",
         }
     }
 }
