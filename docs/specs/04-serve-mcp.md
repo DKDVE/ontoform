@@ -1,6 +1,6 @@
 # 04 — `serve` over MCP
 
-**Status:** Plan approved
+**Status:** In progress
 **Backlog item:** 04 · **Depends on:** 01
 
 Sources cited below. Facts about rmcp come from its crates.io record for version 3.16.0 (published
@@ -541,3 +541,19 @@ Worked out after the decisions above; confirm or change (both accepted by the pe
 2. **D1 for `join_path`.** When both `from` and `to` lack an exact match, both are reported in
    one `isError` text: one sentence per missing name, `from` before `to`, each followed by its
    case-insensitive matches when there are any (Answer 2).
+
+### Measurements
+
+Recorded by the build (AC6, AC8; What rmcp adds to the dependencies). Machine: WSL2 on Linux
+6.6.87.2, Intel(R) Core(TM) i5-10300H CPU @ 2.50GHz, 8 logical CPUs; rustc 1.100.1. Model: none,
+cache: none (`serve` makes no LLM call). Each build is a clean `cargo build --release` from an
+empty target directory; the size is the binary after `strip`.
+
+| When | Commit | Build | Stripped release binary | Clean release build |
+|---|---|---|---|---|
+| Before (2026-12-25) | `main` at `8f7b03a` | default (`extract`) | 9,772,384 bytes | 262.2 s and 224.2 s |
+| Before (2026-12-25) | `main` at `8f7b03a` | `--no-default-features` | 3,255,592 bytes | 70.8 s and 70.2 s |
+
+Build times come from one machine with other work on it: while the "before" builds ran, the
+build was writing source files and, near the end of the second `--no-default-features` run,
+ran one short debug build. They vary by tens of seconds between runs.
