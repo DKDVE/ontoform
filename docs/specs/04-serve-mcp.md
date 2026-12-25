@@ -180,9 +180,10 @@ day (see "Decisions of the person"). None changes an acceptance criterion.
    `"truncated": true` when there were more.
 2. **Errors (Open question 2).** "Not found" (concept, metric), "no path", a query with no
    words, and arguments that do not fit the tool's input schema (a missing, extra or non-string
-   field) are tool results with `isError: true` whose text is one sentence per missing name, in a fixed order (from before
-   to), each followed by its case-insensitive matches when there are any, naming the item or
-   the field, so the agent can read it and try again. The MCP specification treats input
+   field) are tool results with `isError: true` whose text names the item or the field, so the
+   agent can read it and try again; for a name that is not found, the text is one sentence per
+   missing name, in a fixed order (from before to), each followed by its case-insensitive
+   matches when there are any (D1). The MCP specification treats input
    validation errors as tool execution errors for the same reason. JSON-RPC errors only for a
    malformed request (rmcp's own handling), an unknown tool (`-32602`, invalid params) and an
    unknown resource URI (`-32002`, resource not found; rmcp 3.17.0 sends `-32602` instead to
@@ -207,7 +208,7 @@ day (see "Decisions of the person"). None changes an acceptance criterion.
 ### Plan decisions
 
 Proposed with the plan; the person settled them on 2026-12-25 ("Decisions of the person").
-Two details were worked out after those decisions and await the person: D2's foreign-key rule
+Two details were worked out after those decisions and were put to the person: D2's foreign-key rule
 and D1's report of both `join_path` names (see "For the person"; both accepted by the person,
 2026-12-25, item 8). None changes an acceptance
 criterion.
@@ -221,7 +222,7 @@ criterion.
   `str::to_lowercase`, as in Search), sorted by byte order (person, 2026-12-25). With none, it points the agent to `search_concepts`. For `join_path`, each of
   `from` and `to` that has no exact match gets one sentence of the forms below, `from` before
   `to`, each followed by its case-insensitive matches when there are any (Answer 2), the
-  sentences joined by a space (proposed, see "For the person"; accepted by the person, 2026-12-25).
+  each sentence ended by a full stop and the sentences joined by a space (proposed, see "For the person"; accepted by the person, 2026-12-25).
 - **D2 — Direction, columns and foreign key.** `join_path` walks relationships in both
   directions. Each step names the relationship, both concepts and their tables, the join columns
   and which side holds the foreign key (person, 2026-12-25). Everything is given in the walking
@@ -322,8 +323,10 @@ server (`invalid-values` is an error, so `serve` refuses to start, AC3); an attr
 `values` has no `values` key (AC10). In `join_path`, `join` pairs are column names of
 `from_table` and `to_table`, and `foreign_key` follows D2. Error texts: ``no concept named `X`;
 names that match if case is ignored: `x`, `y` `` (sorted) when there are any, else ``no concept
-named `X`; search_concepts finds concepts by name or by the meaning of a coded value``; the same
-two forms for metrics (``no metric named `X` ``…); ``no path between
+named `X`; search_concepts finds concepts by name or by the meaning of a coded value``; for
+metrics, ``no metric named `X`; names that match if case is ignored: `x`, `y` `` (sorted) when
+there are any, else ``no metric named `X`; search_concepts finds concepts by name or by the
+meaning of a coded value, and get_concept lists each concept's metrics``; ``no path between
 `X` and `Y`: no chain of relationships links them``, ``the query `X` has no words``, and for
 arguments ``search_concepts needs a string field `query` `` or ``get_concept has no field `X` ``.
 All are `isError: true` results.
