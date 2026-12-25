@@ -1,6 +1,6 @@
 # 04 — `serve` over MCP
 
-**Status:** Plan in review
+**Status:** Plan approved
 **Backlog item:** 04 · **Depends on:** 01
 
 Sources cited below. Facts about rmcp come from its crates.io record for version 3.16.0 (published
