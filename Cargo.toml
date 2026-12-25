@@ -50,9 +50,9 @@ codegen-units = 1
 opt-level = "s"
 
 [features]
-# `extract` is in the default build (spec 02, Decision 02.9); `check` alone builds with
-# --no-default-features (spec 01, AC5).
-default = ["extract"]
+# `extract` (spec 02, Decision 02.9) and `mcp` (spec 04, Decision 04.6) are in the default
+# build; `check` alone builds with --no-default-features (spec 01, AC5).
+default = ["extract", "mcp"]
 # `ontoform extract` (spec 02): drafts an ontology through dag-agent.
 extract = [
     "dep:dag-agent",
@@ -99,3 +99,6 @@ harness = false
 [[test]]
 name = "serve"
 required-features = ["mcp"]
+
+[[test]]
+name = "manifest"

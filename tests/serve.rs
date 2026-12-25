@@ -281,7 +281,7 @@ fn refuses_invalid_ontology() {
 
     let (mut session, _) = Session::start(&invalid.join("abstract-concept.toml"));
     let response = session.call(1, "get_concept", json!({ "name": "party" }));
-    assert_eq!(tool_text(&response).1, false, "{response}");
+    assert!(!tool_text(&response).1, "{response}");
     let (lines, stderr, status) = session.finish();
     assert!(status.success());
     assert!(stderr.contains("warning[abstract-concept]"), "{stderr}");
@@ -339,7 +339,7 @@ fn unknown_name_is_an_error() {
     );
 
     let response = session.call(12, "get_concept", json!({ "name": "claim" }));
-    assert_eq!(tool_text(&response).1, false, "{response}");
+    assert!(!tool_text(&response).1, "{response}");
     let (_, _, status) = session.finish();
     assert!(status.success());
 }

@@ -268,7 +268,9 @@ mod serve {
     /// Refuses: `serve` is not built in.
     pub fn run(args: ServeArgs) -> anyhow::Result<u8> {
         let _ = args.rest;
-        anyhow::bail!("this ontoform was built without the `mcp` feature; rebuild with --features mcp")
+        anyhow::bail!(
+            "this ontoform was built without the `mcp` feature; rebuild with --features mcp"
+        )
     }
 }
 
