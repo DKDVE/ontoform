@@ -1,6 +1,6 @@
 # 03 — `eval`: baseline, generated and reference ontologies
 
-**Status:** In progress
+**Status:** Ready to merge
 **Backlog item:** 03 · **Depends on:** 00, 01, 02
 
 Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
@@ -123,22 +123,22 @@ Further decisions for this item (2026-12-22, fourth round: code values):
 - [ ] AC2 — A replay of the committed caches with no API key set and an inner executor that fails
   on any call prints Markdown and JSON reports byte-identical to the committed expected reports.
   (checked by: `tests/eval.rs::reports_replay_offline`)
-- [ ] AC3 — Each report states, per arm, overall and per quadrant: questions and the `correct`,
+- [x] AC3 — Each report states, per arm, overall and per quadrant: questions and the `correct`,
   `wrong`, `invalid` and `no_answer` counts (item 00, Decision 00.11), mean accuracy and its 95% bootstrap confidence interval over
   questions × runs; each arm's context size in bytes, and token counts only where the provider
   returned them; plus the exact model version, the provider's temperature setting, the date or
   date range of each arm's live runs (from the cache entries' `ts`,
   `dag-agent:src/replay/mod.rs:50`), the number of runs (default 5, 03.7), each arm's cache
   directory, and the statement that the model name is the requested one (03.9). A report missing any of these fails the test. (checked by: `tests/eval.rs::report_has_required_fields`)
-- [ ] AC4 — The bootstrap is deterministic: it uses a fixed, recorded seed, and the same caches
+- [x] AC4 — The bootstrap is deterministic: it uses a fixed, recorded seed, and the same caches
   give the same intervals on every replay. A difference is labelled "real" in the report only when
   the two intervals do not overlap, as a test on constructed inputs shows for both cases.
   (checked by: `tests/eval.rs::bootstrap_and_real_difference_rule`)
-- [ ] AC5 — The `schema` arm is item 00's run: same cache files under `bench/cache/schema/`, node
+- [x] AC5 — The `schema` arm is item 00's run: same cache files under `bench/cache/schema/`, node
   IDs and prompt template, so its numbers equal item 00's baseline. If a person decides the
   template must change, item 00's baseline is re-recorded first and this criterion compares
   against that recording. (checked by: `tests/eval.rs::schema_arm_matches_baseline`)
-- [ ] AC6 — The `generated` arm's input is the committed file `bench/generated/acme-ontology.toml`,
+- [x] AC6 — The `generated` arm's input is the committed file `bench/generated/acme-ontology.toml`,
   a byte-for-byte copy of a draft from item 02, header included, kept separate from item 02's AC1
   expected-draft fixture, not a
   fresh `extract` run; its SHA-256 is in the report and it passes `ontoform check`. The test
@@ -149,13 +149,13 @@ Further decisions for this item (2026-12-22, fourth round: code values):
   commit (item 02 puts the ontoform version in the draft's header, Decision 02.7, so a fresh
   draft would change every prompt and cache key).
   (checked by: `tests/eval.rs::generated_arm_uses_checked_draft`)
-- [ ] AC7 — The `reference` arm's context contains the full text of `bench/acme/`'s
+- [x] AC7 — The `reference` arm's context contains the full text of `bench/acme/`'s
   `insurance.ttl` and R2RML mapping, byte for byte, with nothing cut, and the full reference
   prompt fits within the default limit of 65,536 bytes (03.8).
   (checked by: `tests/eval.rs::reference_context_is_complete`)
-- [ ] AC8 — A context longer than the configured limit (default 65,536 bytes, 03.8) fails `eval`
+- [x] AC8 — A context longer than the configured limit (default 65,536 bytes, 03.8) fails `eval`
   before any call, with exit code 2 and an error that names the arm (X3). (checked by: `tests/eval.rs::oversized_context_fails`)
-- [ ] AC9 — The report includes a fixed paragraph that says the benchmark is small (44 questions,
+- [x] AC9 — The report includes a fixed paragraph that says the benchmark is small (44 questions,
   10–13 per quadrant), that the model may have seen the public ACME ontology in training, and that
   the ACME draft was made from the DDL alone, or from the DDL and sampled values when its header
   says `--sample-values` was used (03.11), and that Decisions 02.17 to 02.22 were designed after
@@ -174,13 +174,13 @@ Further decisions for this item (2026-12-22, fourth round: code values):
 - [ ] AC11 — The first recorded results are copied into the Results table below by a person from
   a live run, whatever they show. (checked by: `tests/eval.rs::spec_results_match_replay`, which
   compares that table with the report replayed in AC2)
-- [ ] AC12 — `eval` refuses an alias model string with exit code 2 before any call, by the same
+- [x] AC12 — `eval` refuses an alias model string with exit code 2 before any call, by the same
   rule as item 00 (AC9). (checked by: `tests/eval.rs::refuses_alias_model`)
-- [ ] AC13 — A failed LLM call is not scored: `eval` stops with an error naming the arm, question
+- [x] AC13 — A failed LLM call is not scored: `eval` stops with an error naming the arm, question
   and run, writes no report, and a second run with the provider reachable calls it only for runs
   missing from `bench/cache/<arm>/` (03.10).
   (checked by: `tests/eval.rs::failed_call_stops_and_resumes`)
-- [ ] AC14 — The report states whether `bench/generated/acme-ontology.toml` was built with
+- [x] AC14 — The report states whether `bench/generated/acme-ontology.toml` was built with
   `--sample-values` and lists the sampled columns exactly as its header gives them (03.11); the
   test checks both a header with sampling and one without. A header without the sampling line
   (a draft from before item 02's Decision 02.18) is refused with exit code 2 before any call, in
@@ -486,6 +486,7 @@ of `Cargo.toml`, `strip` on the binary, cold target directory):
 | Build | Date | Stripped binary (bytes) | Cold build time |
 |---|---|---|---|
 | `main` at `1d55b1d`, `--features eval` | 2026-12-25 | 11,257,328 | 189 s |
+| `feat/03-eval` at `b2e5c31` (steps 1–7), `--features eval` | 2026-12-25 | 11,328,240 (+70,912) | 176 s |
 
 ### Cache and determinism
 
@@ -575,6 +576,37 @@ committed new caches.
 - The Honest-numbers row now reads "02.27 to 02.30", matching AC9 (authorised).
 - An arm with the DDL and the generated ontology together is backlog item 08, "Schema plus
   ontology arm", not part of this item.
+
+### Build notes (2026-12-25)
+
+Added by Claude Code at the end of the build; nothing above was reworded.
+
+- **Criteria.** AC3–AC9 and AC12–AC14 are ticked, each proven by the test its line names and,
+  where a binary part was split out, by these too: AC4 also `report_labels_differences` (the
+  report's verdicts, sign and pair order on arms that reply differently; added after the
+  rust-reviewer found the verdict rule untested in the report); AC8
+  `oversized_context_fails_in_binary`; AC12 `refuses_alias_model_in_binary`; AC14
+  `draft_header_in_binary`. AC1 and AC10 are proven on mock recordings only
+  (`arms_differ_only_in_context`, `no_call_bypasses_cache`) and stay unticked until step 10
+  extends them to the committed files. AC2 and AC11 wait for the person's recording (step 9):
+  `reports_replay_offline` and `spec_results_match_replay` are written and `#[ignore]`d; the mock
+  part of AC2 runs as `reports_replay_offline_on_mock`.
+- **API differences from "Files and public API".** `ArmDetail::Reference` holds
+  `files: Vec<InputFile>` (path and SHA-256 of each file) instead of `Vec<String>`, so section 6
+  prints each file's SHA-256 without the renderer reading files. Also public:
+  `InputFile`, `ArmInput::into_summary`, `REFERENCE_ONTOLOGY_PATH`, `REFERENCE_MAPPING_PATH`,
+  `REFERENCE_ONTOLOGY_LABEL`, `REFERENCE_MAPPING_LABEL`, and the report's fixed texts
+  `MODEL_NAME_STATEMENT`, `TOKEN_STATEMENT`, `NO_GENERATED_ARM`, `ONE_ARM`, `REAL`, `NOT_REAL`.
+- **D2, one addition.** A fresh arm that copies another arm's `run.toml` is refused
+  (`ArmsDisagree`, exit 2, before any call) when the fields it takes from the build (node ID,
+  preamble hash, `max_tokens`, SQLite version, temperature) differ from the copied file's, so it
+  can never write a `run.toml` that disagrees with an arm recorded earlier.
+- **D3 message.** `InputChanged` says how to re-record: delete `bench/cache/<arm>/` and run
+  `ontoform eval --arm <arm> --record`; `bench/generated/README.md` gives the same commands.
+- **Commits.** Steps 2–4 are one commit (`run_eval` needs the new arms to compile).
+- **Not changed:** `render_eval_json` keeps the plan's `-> String` signature; serialising the
+  report cannot fail (strings, integers, finite floats, booleans), and the unreachable error
+  branch prints a JSON object naming the error.
 
 ### For the person
 
