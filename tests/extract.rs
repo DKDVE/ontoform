@@ -112,7 +112,7 @@ fn mini_data_strings() -> Vec<String> {
     let mut strings = Vec::new();
     for entry in std::fs::read_dir(fixture("mini/data")).expect("read dir") {
         let text = std::fs::read_to_string(entry.expect("entry").path()).expect("read");
-        for field in text.split(|c: char| c == ',' || c == '\n' || c == '"' || c == ' ') {
+        for field in text.split([',', '\n', '"', ' ']) {
             if field.starts_with("zq") || field.starts_with("zz") {
                 strings.push(field.to_owned());
             }
