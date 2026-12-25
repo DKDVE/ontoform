@@ -39,7 +39,7 @@ settle are in [BACKLOG.md](BACKLOG.md).
 | 00 | ACME harness and schema-only baseline | [00-acme-harness.md](00-acme-harness.md) | Done |
 | 01 | Ontology model (TOML) and `check` | [01-ontology-model-check.md](01-ontology-model-check.md) | Done |
 | 02 | `extract` via dag-agent | [02-extract.md](02-extract.md) | Done |
-| 03 | `eval`: baseline, generated and reference ontologies | [03-eval.md](03-eval.md) | Ready to merge |
+| 03 | `eval`: baseline, generated and reference ontologies | [03-eval.md](03-eval.md) | In progress |
 | 04 | `serve` over MCP | [04-serve-mcp.md](04-serve-mcp.md) | Approved |
 | 05 | `export` to RDF/OWL (Turtle) | [05-export-turtle.md](05-export-turtle.md) | Approved |
 | 06 | `diff` and a GitHub Action | [06-diff-github-action.md](06-diff-github-action.md) | Approved |
