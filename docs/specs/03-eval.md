@@ -292,10 +292,11 @@ None changes an acceptance criterion; each settles how one is met.
   the arm's `context` value), written for `generated` and `reference`, omitted for `schema` so
   its committed `run.toml` is unchanged. On replay or resume, a different hash is refused with
   exit code 2 ("the arm's input changed; re-record it", naming the arm) instead of surfacing as
-  220 cache misses. This is how AC6's "the file changes only when a person commits a new draft,
+  220 cache misses. A `generated` or `reference` `run.toml` without `context_sha256` counts as a
+  mismatch, so an old or hand-edited file cannot skip the pin. This is how AC6's "the file changes only when a person commits a new draft,
   and the arm is re-recorded in the same commit" is enforced.
 - **D4 — Which draft.** `bench/generated/acme-ontology.toml` is a byte copy of
-  `tests/fixtures/extract/acme/expected.toml` at `1d55b1d` (18,820 bytes; recorded with
+  `tests/fixtures/extract/acme/expected.toml` at `1d55b1d` (18,820 bytes, `wc -c`, 2026-12-25; recorded with
   `openai:gpt-oss-120b`, `--sample-values`, columns `Policy_Amount.Amount_Type_Code,
   Agreement_Party_Role.Party_Role_Code`). It passes `ontoform check --ddl
   bench/acme/DDL/ACME_small.ddl` with exit code 0 and no diagnostics (run 2026-12-25). A
@@ -309,12 +310,13 @@ None changes an acceptance criterion; each settles how one is met.
   that output is held to item 00's AC6 and this spec's AC5, not to AC3. `--format json` always
   prints the comparison JSON (`render_eval_json`), over all three arms or over the one `--arm`
   names; there is no per-arm JSON form. The draft is read only when the `generated` arm runs
-  (AC14). So the sampling statement (section 5) and the draft sentences of the AC9 paragraph
-  appear in every report that includes the `generated` arm; a comparison report without it
-  (`--arm reference`, or `--arm schema --format json`) replaces them with the fixed sentence
-  "This report has no `generated` arm; the generated draft was not read." The rest of AC9's
-  paragraph (benchmark size, training-data leakage) and every AC3 field are in all comparison
-  reports. Committed expected reports: `bench/results/eval/report.md` and
+  (AC14). Only two pieces depend on the draft: the sampling statement (section 5) and the one
+  slot in AC9's paragraph that says what the draft was made from. A comparison report without
+  the `generated` arm (`--arm reference`, or `--arm schema --format json`) has, in both places,
+  the fixed sentence "This report has no `generated` arm; the generated draft was not read." The
+  rest of AC9's paragraph is fixed text and is in every comparison report unchanged: benchmark
+  size, training-data leakage, the 02.17–02.22 diagnosis sentence and the 02.23–02.25 /
+  02.27–02.30 sentence. Every AC3 field is in every comparison report. Committed expected reports: `bench/results/eval/report.md` and
   `bench/results/eval/report.json`.
 - **D6 — Token counts.** dag-agent 0.1.1's cache entries hold no token usage
   (`dag-agent:src/replay/mod.rs:39-73`: key, node ID, response, `ts`, components, upstream,
@@ -351,7 +353,11 @@ pub fn read_draft_sampling(draft: &str) -> Result<DraftSampling, BenchError>;
   `DraftWithoutSampling` (exit 2, AC14); any other text after the prefix is `DraftHeader` (exit
   2). The columns are kept exactly as written (AC14). Then the draft must pass `check` against the
   vendored DDL with `check::load`, `check::check` and `check::exit_code(&diagnostics, false) == 0`
-  (`src/check/mod.rs:83`, `:65`, `:95`); otherwise `DraftFailsCheck` (exit 2) with the first diagnostics.
+  (`src/check/mod.rs:83`, `:65`, `:95`); otherwise `DraftFailsCheck` (exit 2) with the first
+  diagnostics. A `CheckError` from `check::load` (unreadable or unparseable draft, or DDL) is also
+  `DraftFailsCheck`, with its message. Order within the arm: header, then `check`, then (step 4
+  of `run_eval`) D3's hash comparison, so a draft without the sampling line is always
+  `DraftWithoutSampling`.
   `eval` does not depend on the `extract` feature: the header is parsed in `bench`, and a test
   built with both features checks that it reads every form `extract::header` writes.
 - `Reference` reads the two files named in D1 from `bench/acme/` (already covered by
@@ -480,19 +486,19 @@ committed new caches.
 |---|---|
 | `arms_differ_only_in_context` | AC1: after a mock recording of all three arms, the three `run.toml` files agree on every D2 field; the node specs are equal; for every question the three user messages are equal once the `context` section is removed; `RunContext.document` is `None`. A fresh arm with `--model` or `--runs` different from an existing arm's exits 2 with 0 calls. After step 9, also over the committed `run.toml` files |
 | `reports_replay_offline` | AC2: ignored until step 9; then `eval` (all arms) through the binary with `OPENAI_API_KEY` unset prints Markdown and JSON equal byte for byte to `bench/results/eval/report.{md,json}`. Before step 9 a mock-recorded copy is replayed twice with `FailingExecutor::always` and the two outputs are compared |
-| `report_has_required_fields` | AC3: on a mock recording, the Markdown and the parsed JSON each have, per arm and set, the four counts, accuracy and interval, context bytes, the token statement, model, temperature, date, runs, cache directory and the 03.9 statement, each field with its own assertion |
+| `report_has_required_fields` | AC3: on a mock recording, the Markdown and the parsed JSON each have, per arm and set, the questions count, the four counts, mean accuracy and its 95% interval; per arm, context bytes, the token statement, model, temperature, date, runs, cache directory and the 03.9 statement, each field with its own assertion |
 | `bootstrap_and_real_difference_rule` | AC4: the same replies give the same intervals twice and the report prints seed 20261222; constructed intervals (0.10–0.20 vs 0.30–0.40) are "real", overlapping (0.10–0.30 vs 0.25–0.40) and touching (0.10–0.25 vs 0.25–0.40) are "not real" |
-| `schema_arm_matches_baseline` | AC5: the comparison report's schema rows (counts and intervals) equal those of `bench/results/schema/report.md`, replayed from the committed schema caches with `ReplayOnly`; `bench/cache/schema/run.toml` is byte-unchanged after an `eval` run |
+| `schema_arm_matches_baseline` | AC5: `eval --arm schema --format json` (and the library with `arms = [Schema]`), replayed from the committed schema caches with `ReplayOnly`, gives counts and intervals equal to those of `bench/results/schema/report.md`; `bench/cache/schema/run.toml` is byte-unchanged after an `eval` run |
 | `generated_arm_uses_checked_draft` | AC6: the file's header has its five lines and `bench/generated/README.md` names a source commit; the report's SHA-256 equals the file's; `check::load` + `check::check` + `exit_code` gives 0; the arm replays from a temp bench dir that contains no `tests/` tree; a draft that fails `check` exits 2 with 0 calls; changing one letter inside the draft's top-level `description` string after recording (still passes `check`) exits 2 (`InputChanged`) with 0 calls |
 | `reference_context_is_complete` | AC7: for every question, the user message dag-agent builds (`dag_agent::nodes::user_message`, `dag-agent:src/nodes/llm.rs:349`) contains `insurance.ttl` and the R2RML file as byte substrings, and the largest of the 44 reference prompts is ≤ 65,536 bytes |
 | `oversized_context_fails` | AC8: `--context-limit` just below the generated arm's largest prompt; library: `ContextTooLarge` naming `generated`, 0 calls (also for the `schema` arm that comes first); binary, on a mock-recorded temp copy (so "nothing recorded" cannot fire): exit 2 and stderr equal to the `ContextTooLarge` message naming `generated` |
-| `report_states_limits` | AC9: the paragraph is present with all its statements, with a sampled draft (columns named), a `columns (none)` draft and a `sample-values: no` draft ("the DDL alone"); a report without the `generated` arm has D5's fixed sentence instead |
+| `report_states_limits` | AC9: the paragraph is present with all its statements, with a sampled draft (columns named), a `columns (none)` draft and a `sample-values: no` draft ("the DDL alone"); a report without the `generated` arm has D5's fixed sentence in the slot and every other sentence unchanged. Each draft variant is mock-recorded from scratch in its own temp copy (a header edit changes `context_sha256`, D3) |
 | `no_call_bypasses_cache` | AC10: a full replay of a mock recording with `FailingExecutor::always` succeeds; after step 9, also of the committed caches |
 | `spec_results_match_replay` | AC11: ignored until step 9; then each row of this spec's Results table equals the report's Summary row |
 | `refuses_alias_model` | AC12: `--record --model openai:latest` (and `auto`, `x-latest`) through library (0 calls) and binary (exit 2, model on stderr, no `cache/generated/` created) |
 | `failed_call_stops_and_resumes` | AC13: `FailingExecutor` on call k inside the `generated` arm: error names arm, question and run, no report; then `CountingExecutor` is called exactly for the missing runs |
-| `single_arm_json_is_comparison_json` | D5: `eval --arm generated --format json` on a mock recording parses as the comparison JSON with exactly one arm, `generated`, and its rows equal that arm's rows in the all-arms JSON; `eval --arm generated` (Markdown) contains the context bytes, token statement, sampling statement and full AC9 paragraph; `--arm reference` (Markdown and JSON) and `--arm schema --format json`, with the draft file deleted, succeed and contain the context bytes, token statement, AC9's size and leakage sentences and D5's fixed sentence; `eval --arm schema` Markdown equals `render_report`'s output |
-| `report_states_sampled_values` | AC14: drafts with `yes; threshold 50; columns A.B, C.D`, `yes; …; columns (none)` and `no` are reported as written; a draft without the line exits 2 with 0 calls in a run with `generated`; `--arm schema` succeeds with the draft file deleted |
+| `single_arm_json_is_comparison_json` | D5: `eval --arm generated --format json` on a mock recording parses as the comparison JSON with exactly one arm, `generated`, and its rows equal that arm's rows in the all-arms JSON; `eval --arm generated` (Markdown) contains the context bytes, token statement, sampling statement and full AC9 paragraph; `--arm reference` (Markdown and JSON) and `--arm schema --format json`, with the draft file deleted, succeed and contain the context bytes, token statement, AC9's paragraph with D5's fixed sentence in its slot, and D5's fixed sentence as the sampling statement; `eval --arm schema` Markdown equals `render_report`'s output |
+| `report_states_sampled_values` | AC14 (each variant mock-recorded from scratch in its own temp copy): drafts with `yes; threshold 50; columns A.B, C.D`, `yes; …; columns (none)` and `no` are reported as written; a draft without the line exits 2 with 0 calls in a run with `generated`; `--arm schema` succeeds with the draft file deleted |
 | unit `src/bench/arms.rs` | `read_draft_sampling` on each form, a malformed line, the line after the first non-comment line (ignored → missing); round trip against `extract::header` under `#[cfg(feature = "extract")]` |
 | unit `src/bench/stats.rs` | `intervals_overlap` is symmetric (proptest) |
 | unit `src/bench/run.rs` | D2: disagreeing `run.toml` files name both files and the field |
@@ -535,13 +541,15 @@ committed new caches.
   dag-agent's `## context` section (`dag-agent:src/nodes/llm.rs:394`) its `# …` lines read like
   Markdown level-1 headings. Say so now
   if you want the DDL added or the header stripped; either changes the arm's cache keys.
-- D5 reads AC3's "each report" as each comparison report: `eval --arm schema` (Markdown) keeps
-  printing item 00's report unchanged, as item 00's AC6 requires, and lacks AC3's context bytes
-  and token statement. It also reads AC9 and AC14 as applying to reports that include the
-  `generated` arm; others state that the draft was not read. Accept or change this.
+- D5 reads "the report" in AC3, AC9 and AC14 as each comparison report. `eval --arm schema`
+  (Markdown) keeps printing item 00's report unchanged, as item 00's AC6 requires; it has neither
+  AC3's context bytes and token statement nor any of AC9's paragraph. Among comparison reports,
+  those without the `generated` arm keep all of AC9's paragraph but put D5's fixed sentence
+  ("the generated draft was not read") in its draft slot and in place of AC14's sampling
+  statement. Accept or change this.
 - D2: the two new arms score with SQLite's "now" pinned to `2026-12-22`, the `schema` arm's date,
   not their own recording date.
-- Item 00's AC11 caps `bench/cache/` at 10,000,000 bytes; it holds 310,862 bytes today. The two
+- Item 00's AC11 caps `bench/cache/` at 10,000,000 bytes; it holds 310,862 bytes (`du -sb bench/cache`, 2026-12-25). The two
   new arms add 440 files of the same kind, so about 0.6 MB more is expected; entries store only
   hashes of the input (`dag-agent:src/replay/mod.rs:81-89`), so the large reference context does
   not make its files larger. `cache_within_size_limit` keeps checking.
