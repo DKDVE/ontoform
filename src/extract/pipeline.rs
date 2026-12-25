@@ -13,14 +13,16 @@ use dag_agent::engine::{NodeError, NodeExecutor, NodeResponse};
 use dag_agent::replay::{CachedExecutor, ResponseCache};
 use dag_agent::state::RunContext;
 
+use super::answer::EarlierAttribute;
 use super::answer::{read_names, read_reviewer, EarlierNames, ReviewerAnswer};
 use super::error::ExtractError;
 use super::prompt::{
     message_within, node_spec, preamble, render_docs, render_sampled, run_context,
 };
 use super::quality::{
-    description_problems, meaning_problems, protected_problems, uncovered_columns,
+    description_problems, fill, meaning_problems, protected_problems, NO_ATTRIBUTE_FOR_SAMPLED,
 };
+use super::sample::Sampling;
 use super::toml_out::{header, to_toml};
 use super::{Prepared, MAX_REPAIRS, NODE_IDS};
 use crate::check::{check, Code, Severity};
@@ -532,13 +534,45 @@ fn answer_problems(
         }
     }
     problems.extend(description_problems(answer).into_iter().map(Problem::Other));
-    let checked = without_unsampled(answer, &problems);
+    let unsampled = problems
+        .iter()
+        .any(|p| matches!(p, Problem::Unsampled { .. }));
+    let copy;
+    let checked = if unsampled {
+        copy = without_unsampled(answer, &problems);
+        &copy
+    } else {
+        answer
+    };
     problems.extend(
-        check_problems(&checked, &prepared.schema)
+        check_problems(checked, &prepared.schema)
             .into_iter()
             .map(Problem::Other),
     );
     problems
+}
+
+/// 02.30 (P6): each sampled column, in DDL order, that no attribute of the `concepts` answer
+/// covers, as the DDL spells it.
+fn uncovered_columns(earlier: &[EarlierAttribute], sampling: &Sampling) -> Vec<String> {
+    sampling
+        .columns
+        .iter()
+        .filter(|column| {
+            !earlier.iter().any(|a| match (&a.table, &a.column) {
+                (Some(t), Some(c)) => {
+                    t.eq_ignore_ascii_case(&column.table) && c.eq_ignore_ascii_case(&column.column)
+                }
+                _ => false,
+            })
+        })
+        .map(|column| {
+            fill(
+                NO_ATTRIBUTE_FOR_SAMPLED,
+                &[("<table>", &column.table), ("<column>", &column.column)],
+            )
+        })
+        .collect()
 }
 
 /// Entries the reviewer added (02.16, P4): names of each kind absent from the earlier answer of

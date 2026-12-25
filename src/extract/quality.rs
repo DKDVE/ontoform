@@ -127,10 +127,9 @@ pub fn meaning_problems(
     values: Option<&BTreeMap<String, String>>,
     column: &SampledColumn,
 ) -> Vec<String> {
-    let mut codes: Vec<&String> = column.values.iter().collect();
-    codes.sort();
+    // `SampledColumn::values` is already in bytewise order.
     let mut problems = Vec::new();
-    for code in codes {
+    for code in &column.values {
         let template = match values.and_then(|v| v.get(code)) {
             None => MISSING_MEANING,
             Some(meaning) if meaning.trim().is_empty() => BLANK_MEANING,
@@ -196,29 +195,6 @@ pub fn protected_problems(
     problems
 }
 
-/// 02.30 (P6): each sampled column, in DDL order, that no attribute of the `concepts` answer
-/// covers, as the DDL spells it.
-pub fn uncovered_columns(earlier: &[EarlierAttribute], sampling: &Sampling) -> Vec<String> {
-    sampling
-        .columns
-        .iter()
-        .filter(|column| {
-            !earlier.iter().any(|a| match (&a.table, &a.column) {
-                (Some(t), Some(c)) => {
-                    t.eq_ignore_ascii_case(&column.table) && c.eq_ignore_ascii_case(&column.column)
-                }
-                _ => false,
-            })
-        })
-        .map(|column| {
-            fill(
-                NO_ATTRIBUTE_FOR_SAMPLED,
-                &[("<table>", &column.table), ("<column>", &column.column)],
-            )
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,7 +244,7 @@ mod tests {
             "c",
             "a",
             Some(&values(&[("x", "\u{a0}\u{3000}"), ("y", " Y ")])),
-            &column(&["y", "x"]),
+            &column(&["x", "y"]),
         );
         assert_eq!(
             problems,

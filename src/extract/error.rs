@@ -65,7 +65,11 @@ pub enum ExtractError {
         limit: usize,
     },
 
-    /// An earlier node's answer is still not JSON of its shape after its last repair (P1).
+    /// An earlier node's answer is still not valid after its last repair (P1): not JSON of its
+    /// shape, or, for the `concepts` node, valid JSON that still repeats a name (P8) or leaves a
+    /// sampled column without an attribute (02.30, P6). The name is historical and kept so the
+    /// public API stays stable; `message` holds the shape error, or the P8 and P6 errors joined
+    /// with `; `.
     #[error("node `{node}`, attempt {attempt}: the answer is not valid: {message}")]
     NotJson {
         /// The node.

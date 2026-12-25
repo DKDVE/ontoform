@@ -1257,7 +1257,8 @@ async fn unsampled_values_are_repaired_or_dropped() {
     let cli = replay_cli(&config);
     assert_eq!(cli.code, 0, "{}", cli.stderr);
     assert!(
-        cli.stderr.contains("dropped values of ticket.status"),
+        cli.stderr
+            .contains("note: dropped values of ticket.status whose codes were not sampled"),
         "{}",
         cli.stderr
     );
@@ -1689,6 +1690,7 @@ async fn echoed_meanings_are_repaired_then_refused() {
     );
     let (_temp, config, scripted, result) = run_reviewer(true, &[level]).await;
     let extraction = result.expect("dropped");
+    assert_eq!(problems_seen(&scripted).len(), 3);
     for problems in problems_seen(&scripted) {
         assert_eq!(
             problems,
@@ -1749,6 +1751,7 @@ async fn blank_meanings_are_echoes() {
     let empty = status_reviewer(&format!("{STATUS_VALUES}, \"zqst-x\": \"\""));
     let (_temp, config, scripted, result) = run_reviewer(true, &[empty]).await;
     let extraction = result.expect("dropped");
+    assert_eq!(problems_seen(&scripted).len(), 3);
     for problems in problems_seen(&scripted) {
         assert_eq!(problems, unsampled_status("zqst-x"));
     }
