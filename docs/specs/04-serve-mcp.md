@@ -207,7 +207,8 @@ day (see "Decisions of the person"). None changes an acceptance criterion.
 
 Proposed with the plan; the person settled them on 2026-12-25 ("Decisions of the person").
 Two details were worked out after those decisions and await the person: D2's foreign-key rule
-and D1's report of both `join_path` names (see "For the person"). None changes an acceptance
+and D1's report of both `join_path` names (see "For the person"; both accepted by the person,
+2026-12-25, item 8). None changes an acceptance
 criterion.
 
 - **D1 — Exact names, case-insensitive candidates.** `get_concept`, `explain_metric` and
@@ -218,7 +219,7 @@ criterion.
   `explain_metric`) that matches if case is ignored (both sides lowercased with
   `str::to_lowercase`, as in Search), sorted by byte order (person, 2026-12-25). With none, it points the agent to `search_concepts`. For `join_path`, each of
   `from` and `to` that has no exact match is reported, `from` first, as two sentences of the
-  forms below joined by a space (proposed, see "For the person").
+  forms below joined by a space (proposed, see "For the person"; accepted by the person, 2026-12-25).
 - **D2 — Direction, columns and foreign key.** `join_path` walks relationships in both
   directions. Each step names the relationship, both concepts and their tables, the join columns
   and which side holds the foreign key (person, 2026-12-25). Everything is given in the walking
@@ -235,7 +236,8 @@ criterion.
   `coverage_claim` and `coverage_detail` all give `from` (`examples/acme/ontology.toml`: each
   `to` side joins on exactly its key). `join_path`'s tool `description` says that
   `foreign_key` is inferred from the ontology's keys, not read from the database. The rule is
-  this plan's, proposed after the person's decision (see "For the person").
+  this plan's, proposed after the person's decision (see "For the person"; accepted by the person,
+  2026-12-25).
 - **D3 — Same concept.** `join_path` from a concept to itself returns one path with no steps.
 - **D4 — Search cap.** `search_concepts` returns at most 25 concepts and reports
   `"truncated": true` when it stops at 25 with more matches left, the same way `join_path` does
@@ -503,10 +505,13 @@ Settled on 2026-12-25:
    holds the foreign key.
 6. D4: `search_concepts` reports `"truncated": true` when it stops at 25, as `join_path` does.
 7. D3, D5, D6 and D7 accepted as written.
+8. D2's foreign-key rule and D1's two-name `join_path` report, both under "For the person",
+   accepted (2026-12-25).
 
 ### For the person
 
-Worked out after the decisions above; confirm or change:
+Worked out after the decisions above; confirm or change (both accepted by the person on
+2026-12-25, "Decisions of the person" item 8):
 
 1. **D2's foreign-key rule.** The file declares no foreign keys, so the side is inferred: the
    side whose join columns are exactly its concept's `key` is referenced, the other holds the
