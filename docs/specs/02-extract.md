@@ -1,6 +1,6 @@
 # 02 — `extract` via dag-agent
 
-**Status:** Approved
+**Status:** Plan in review
 **Backlog item:** 02 · **Depends on:** 01
 
 Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
@@ -598,8 +598,13 @@ error.
 
 ## How
 
-Note (2026-12-25): this plan predates Decisions 02.23 to 02.29 and their criteria AC21 to AC24.
-It is amended at the next plan stage, after the person approves the spec again.
+Amended 2026-12-25 for Decisions 02.23 to 02.29, AC21 to AC24 and the amended AC16 and AC20,
+after the person approved the
+spec again (`c71c5ba`): answers 8 to 12 below, the reviewer attempt and the TOML writer under
+Design, the new module `src/extract/quality.rs`, the new tests, and steps 9 to 17 (the old steps
+9 to 11 become 15 to 17). Steps 1 to 8 are done and committed on `feat/02-extract` (`57477e7` to
+`5514b5d`), and the first ACME recording is `e65d870`. Line references to `src/extract/` and
+`tests/extract.rs` in the amendment are to `feat/02-extract` at `c71c5ba`.
 
 Plan written 2026-12-23. Paths under `src/extract/`, `src/model_name.rs`, `src/hash.rs`,
 `tests/extract.rs` and `tests/fixtures/extract/` are new. Line references to `src/`, `Cargo.toml`,
@@ -675,6 +680,90 @@ Further plan decisions (person, 2026-12-23, second round), on the choices left o
    still treats a whitespace-only `values` key as non-empty (item 01, How, answer 1, which left it
    to this question); sampling never produces such a key, so a sampled draft cannot meet the
    difference. Whether `check` should change is for item 01, not decided here.
+8. **Where the first ACME recording is kept (Open question 13).** Step 9 moves it with `git mv`,
+   bytes unchanged, from `tests/fixtures/extract/acme/` to `tests/fixtures/extract/acme-first/`
+   (`cache.jsonl`, `expected.toml`), with a `README.md` that says what it is and gives the record
+   of The recording below (model `openai:gpt-oss-120b`, 2026-12-25, 1 live run, 7 calls, the cache
+   file next to it) and why it was kept (02.26). `.gitattributes`' `tests/fixtures/extract/** -text`
+   already covers the new directory, so the draft's `cache-sha256` stays true of the moved cache.
+   No test reads or replays `acme-first/`: its cache was made with the old preambles and cannot
+   replay the amended pipeline (02.26), and no test names the directory. After the move,
+   `tests/fixtures/extract/acme/` is empty until the person records the new draft (step 15), so
+   the recording command needs no "delete the old cache first".
+9. **Case folding for 02.24 (Open question 14).** Unicode lower case: a meaning echoes its code
+   when `meaning.trim().to_lowercase() == code.trim().to_lowercase()`, with Rust's `str::trim`
+   (Unicode White_Space, as P5 and 02.29) and `str::to_lowercase` (Unicode's default case
+   mapping, independent of locale and machine, so still deterministic for one toolchain; a Rust
+   release that updates its Unicode tables can change the result only for newly assigned
+   characters; if that ever changed a verdict, a replay would ask for a repair the cache does
+   not hold and fail with a cache miss, exit 1, rather than write a different draft). Reason: 02.24 says "case
+   ignored" without narrowing it to ASCII, unlike 02.20 and 02.27 for table and column names, and
+   folding more catches more echoes (`ÉTÉ` and `été`). Table and column names stay compared with
+   ASCII case ignored, as 02.27 and 02.28 say.
+10. **How the preambles state the rules (Open question 15).** In the shared part of every
+    preamble (so the `concepts` node, which writes the attributes, sees them too), replacing the
+    sentence on `values`:
+
+    > Give every concept, attribute, relationship and metric a `description`: one sentence that
+    > says, in business terms, what it is. Give an attribute `values`, an object mapping each code
+    > to its meaning, only when its column is listed in `sampled_values`, and only with codes
+    > listed there; then give a meaning for every code listed for that column. A meaning says in
+    > words what the code stands for; it never repeats the code and is never blank, even when the
+    > code is already a word. For example, for a column `Ord_State` listed with the codes
+    > `["NEW", "SHP"]`, write `{"NEW": "Received, not yet shipped", "SHP": "Shipped to the
+    > customer"}`, not `{"NEW": "NEW", "SHP": "shp"}`.
+
+    The `concepts` node's task (only that node, since the reviewer may not add attributes, 02.16,
+    P4) gains: "When a column is listed in `sampled_values`, give it an attribute on the concept
+    of its table." The reviewer's task gains: "An attribute whose column is listed in `sampled_values` must stay,
+    on the same concept, under the same name, with the same column, and its concept keeps its
+    table." The example is invented (no ACME name, AC19; not `AG`, `PH` or `Year`, AC22), and
+    `Ord_State` is not a `mini` column, so the example cannot be confused with fixture data. The
+    sentence added to the `concepts` task asks for an attribute per sampled column; it is a
+    request in the prompt only, not a check, so the gap the spec names under Non-goals stays open
+    and no criterion changes. Since it goes beyond stating 02.23 to 02.29 and may change what
+    drafts contain, it is listed under User-visible choices for the person.
+11. **Reading the `concepts` answer for 02.28 (Open question 18).** `read_names` also keeps, for
+    each attribute of the `concepts` answer, its concept's `table` and its own `column` when they
+    are JSON strings, and `None` otherwise (absent, or any other JSON type). A `None` is not a
+    shape error: P1's rules for what triggers an earlier node's repair do not change. An attribute
+    is protected (02.28) when both are strings and `Sampling::column(table, column)` finds a
+    sampled column (ASCII case ignored, `src/extract/sample.rs:37`); a non-string table or column
+    cannot name a sampled column "as written in the `concepts` answer", so this is exactly the set
+    02.28 protects. If the `concepts` answer gives the same (concept, attribute) pair twice, the
+    first occurrence decides.
+12. **Fixture for AC23 (Open question 21).** `mini` as it is. Its `concepts` answer already puts
+    four attributes on the four sampled columns (`ticket.status` on `Ticket_Log.Status_Code`,
+    `ticket.wide` on `Wide_Code`, `visit.site` on `Visit.Visit_Site`, `visit.agent_ref` on
+    `Visit.Agent_Ref`; `tests/extract.rs:18`), so every protected case of AC23 can be built from
+    it, and neither its DDL nor its data change, which keeps AC18's list of sampled columns exact.
+    The mock answers change so that the existing tests meet 02.23 and keep their current problem
+    counts: `mini_reviewer()` (`tests/extract.rs:68`) gains a description on every concept,
+    attribute, relationship and metric: for a concept right after `table` (where `ticket` already
+    has it), for an attribute, relationship or metric as the last field of its object, so
+    prefixes such as
+    `{"name": "visit", "table": "Visit",` (`draft_writes_ddl_keys`, `tests/extract.rs:1276`) and
+    `"table": "Agent"` (`:531`, `:872`) keep matching; and every existing test that builds a reply
+    by `.replace` on an exact substring of `mini_reviewer()` gets that substring and its
+    replacement updated to carry the same descriptions, with a guard assert that the substring
+    occurs (added where there is none). On the branch these are:
+    - `reviewer_cannot_add_attributes`: the `order` and `line` literals and their guards
+      (`:1076`-`:1093`) and the `dropped` reply at `:1117`;
+    - `reviewer_cannot_add`: the `agent` literal of `added_concept` (`:1013`-`:1016`), whose added
+      `ghost` concept stays without a description (as for `added_others` below), and the metric
+      literal at `:1057`. The ghost relationship, metric and rule that `added_others`
+      (`:1017`-`:1029`) adds stay without descriptions: their description problems join the
+      `problems` section, the test's `contains` assertions still hold, and adding descriptions
+      there would only weaken the case;
+    - `table_without_primary_key`: the `agent` literal (`:1240`-`:1243`); the added `note` concept
+      gets a description, so the reviewer is still called once (`:1254`-`:1261`), and the draft
+      assertion at `:1250`-`:1252` gains the description line the writer puts after `table`;
+    - `unsampled_values_are_repaired_or_dropped`: the `level` literal at `:1184`;
+    - `draft_writes_ddl_keys`: nothing; its assert at `:1281` already fails if the prefix at
+      `:1276` stops matching.
+    Step 10 makes these edits first and checks that the whole existing suite still passes,
+    unchanged in what it asserts apart from the description line of `table_without_primary_key`,
+    before adding 02.23's check.
 
 ### Design
 
@@ -791,7 +880,28 @@ ontoform extract --ddl <PATH> --model <openai:EXACT> --cache <PATH>
     which files were opened, without file permissions.
   - `prompt.rs`: the five preambles, the node specs and the context check (below).
   - `answer.rs`: the JSON types, reading an answer, the reviewer-scope check (02.16) and the
-    values check (02.22).
+    values check (02.22). Amended (answer 11): `EarlierNames::attributes` changes from
+    `Vec<(String, String)>` to `Vec<EarlierAttribute>`, `pub struct EarlierAttribute { pub
+    concept: String, pub name: String, pub table: Option<String>, pub column: Option<String> }`;
+    `EarlierNames` is public but used only inside `src/extract/` and its unit tests, so no caller
+    outside changes.
+  - `quality.rs` (new, amendment): the checks of 02.23, 02.24 and 02.27 to 02.29 as pure
+    functions over a `ReviewerAnswer`, the `Sampling` and the protected attributes, returning
+    problem texts in a fixed order; and the fixed wordings as `pub const` templates with the
+    placeholders `<a>`, `<c>`, `<e>` and `<code>`, filled by `str::replace`, so that tests can
+    check the templates themselves (AC22's "fixed problem wording"; the AC7 check of fixed
+    wordings in `leak_check`). Exactly the wordings of the spec, the quotes not included:
+    `NO_CONCEPT_DESCRIPTION` "concept `<c>` has no description", `NO_ATTRIBUTE_DESCRIPTION`
+    "attribute `<a>` of concept `<c>` has no description", `NO_RELATIONSHIP_DESCRIPTION`
+    "relationship `<e>` has no description", `NO_METRIC_DESCRIPTION` "metric `<e>` has no
+    description", `ECHOED_MEANING` "attribute `<a>` of concept `<c>`: meaning for code `<code>`
+    repeats the code; say what it means", `MISSING_MEANING` "attribute `<a>` of concept `<c>` has
+    no meaning for code `<code>`", `REMOVED_SAMPLED` "reviewer removed attribute `<a>` of concept
+    `<c>`, whose column was sampled", `MOVED_SAMPLED` "reviewer changed the column or table of
+    attribute `<a>` of concept `<c>`, whose column was sampled", `BLANK_MEANING` "attribute `<a>`
+    of concept `<c>`: meaning for code `<code>` is blank; say what it means". Placeholders are
+    filled in one pass over the template, so a name the model chose that itself contains `<c>`
+    is not filled again. Re-exported from `extract` as `quality`.
   - `toml_out.rs`: the header and the deterministic TOML writer (02.3, 02.7, 02.18).
   - `pipeline.rs`: the chain, the repair loops (the reviewer's, 02.4, and each earlier node's, P1), `ReplayOnly` (fails every call, naming node and
     attempt) and `Counting` (wraps the live executor and counts calls that reach it).
@@ -891,16 +1001,56 @@ fenced block (```` ```json ```` or ```` ``` ````) is unwrapped first; nothing el
    `<name>`, which no earlier node proposed`); likewise every attribute, as the pair (concept
    name, attribute name), must occur among the attributes the `concepts` answer gave that
    concept (P4; `reviewer added attribute `<attribute>` to concept `<concept>``);
-3. values: with sampling off, every `values` is removed and noted (answer 5), never a problem;
-   with sampling on, for an attribute whose concept's table and column match a sampled column
-   (ASCII case ignored), each key not among its sampled values is a problem naming the attribute
-   and the key; an attribute whose column was not sampled has every key counted as not sampled
-   (AC20);
-4. convert to TOML (below) and run `check::check` with the DDL; every error is a problem, written
+3. protected attributes (02.28, amendment; sampling on only): for each attribute the `concepts`
+   answer protects (answer 11), in that answer's order, look up the first reviewer concept with
+   the same name (exact) and in it the first attribute with the same name (exact). None:
+   `REMOVED_SAMPLED`. Found, but the concept has no `table`, or its `table` differs from the
+   protected one, or the attribute's `column` differs from the protected one (both compared with
+   ASCII case ignored): `MOVED_SAMPLED`. One problem per protected attribute at most;
+4. values, attribute by attribute in answer order (concepts in order, then their attributes in
+   order): with sampling off, every `values` is removed and noted (answer 5), never a problem,
+   and nothing else in this step applies (02.22, 02.24, 02.29). With sampling on, the attribute's
+   sampled column is the one `Sampling::column` finds for its concept's `table` and its `column`
+   (ASCII case ignored), or none:
+   - first, each key of its `values` (in the map's bytewise key order) that is not exactly one of
+     that column's sampled values, or every key if there is no sampled column, is an unsampled
+     problem naming the attribute and the key (02.22, AC20; the existing wordings,
+     `src/extract/pipeline.rs:434`-`:442`, are kept);
+   - then, only if there is a sampled column, for each of its sampled codes in bytewise order:
+     no key equal to the code (compared exactly, as 02.22 compares keys; with no `values` at all,
+     every code): `MISSING_MEANING` (02.27); a meaning that is empty after `str::trim`:
+     `BLANK_MEANING` and nothing else (02.29, which counts it as present for 02.27); a meaning
+     equal to the code after trimming and Unicode lower-casing (answer 9): `ECHOED_MEANING`
+     (02.24). Keys that are not sampled codes are never judged for echo or blankness, so they get
+     only the unsampled problem above (02.24, 02.29, AC22, AC24);
+5. descriptions (02.23, amendment): in answer order, each concept and then each of its
+   attributes, then each relationship, then each metric, whose `description` is absent or empty
+   after `str::trim`: `NO_CONCEPT_DESCRIPTION`, `NO_ATTRIBUTE_DESCRIPTION`,
+   `NO_RELATIONSHIP_DESCRIPTION` or `NO_METRIC_DESCRIPTION`. Rules and the top-level
+   `description` are not checked;
+6. convert to TOML (below) and run `check::check` with the DDL; every error is a problem, written
    `error[<code>]: <message>` without a position (the model never sees the TOML, so line numbers
    would mean nothing), except a `missing-key` at a concept whose table is in the DDL and has no
    primary key (answer 3; matched by the diagnostic's position, which is the concept entry's).
-   Warnings are not problems.
+   Warnings are not problems. With sampling on, `check` runs on a copy of the answer from which
+   the unsampled keys of step 4 are removed, and a `values` that this removal left with no key
+   is removed too (amendment; before it, `check` saw the unsampled keys). A `values` that was
+   already `{}` in the answer is left in the copy, so `check` still reports it as
+   `error[invalid-values]` (`src/ontology/raw.rs:246`-`:247`), a `Problem::Other` that goes to
+   repair and, kept to attempt 3, refuses the run, as before the amendment. So a key that was not
+   sampled gets only its unsampled problem even when its meaning is exactly empty
+   (`"zqst-x": ""`, which `check` would report as `error[invalid-values]`,
+   `src/ontology/raw.rs:262`-`:263`), and is dropped after the last repair as 02.22 says (AC24).
+   The copy is used only for `check`; the draft is written from the answer after the drop of the
+   paragraph below, which removes the same keys and the same emptied `values`. Sampled codes stay in the copy, so
+   an exactly empty meaning of a sampled code gets `check`'s `error[invalid-values]` as well as
+   `BLANK_MEANING` (02.29).
+
+Steps 3 to 5 live in `quality.rs` except the unsampled-key part of step 4, which stays in
+`pipeline.rs` because it carries the indexes needed to drop keys; `pipeline.rs` merges them in the
+order above. In `pipeline.rs`, `Problem::Unsampled` gains the key (`code: String`), since keys are
+now dropped one by one; every problem of steps 1 to 3, the rest of step 4, and steps 5 and 6 is
+`Problem::Other`.
 
 No problems: the draft is accepted. Problems and an attempt left: the next attempt sends the
 reviewer's inputs plus `previous_answer` (the answer just read, verbatim), `problems` (one per
@@ -908,10 +1058,18 @@ line, in the order found, which is the order above and `check`'s sorted order) a
 (`Repair attempt <n> of 3.`). The `repair` line keeps each attempt's cache key distinct: without
 it, a model that repeated an answer would get the same input twice, and the cache would answer
 attempt 2 with attempt 1's reply, so the loop could never get a new answer. Problems after attempt
-3: if every remaining problem is an unsampled value (step 3), those `values` entries are removed,
-the attributes are listed on stderr, `check` runs once more, and the draft is accepted (02.22);
-otherwise `Refused` with the last attempt's problems, printed one per line on stderr, exit 1, no
-file (AC5).
+3 (amended for 02.25 and 02.27): if every remaining problem is an unsampled key
+(`Problem::Unsampled`), each such key alone is removed from its attribute's `values` (the sampled
+codes and their meanings stay), a `values` left with no key is removed (item 01 has no empty
+`values`), each attribute that lost a key is listed once, in answer order, in
+`Extraction::dropped_values` and on stderr (02.22, 02.27), and then steps 3 to 6 run once more on
+what remains; the draft is accepted only if they find nothing, else `Refused` with what they
+found. If any remaining problem is of another kind, nothing is removed: `Refused` with all the
+last attempt's problems, printed one per line on stderr, exit 1, no file (AC5, 02.25). Before the
+amendment a whole `values` was removed; the stderr line for sampling on becomes `note: dropped
+values of <concept>.<attribute> whose codes were not sampled` (it was `note: dropped values of
+<concept>.<attribute>: they hold codes that were not sampled`, `src/main.rs:238`), since some
+values may now stay.
 
 **JSON to TOML (02.3, AC6).** A hand-written writer, not `toml::to_string`, because the draft
 needs comments (the header, 02.7; `# TODO: choose a key`, 02.15), which serde cannot emit.
@@ -993,13 +1151,18 @@ it through the binary with `replay_cli`.
 | `machine_independent` | AC13: `mini` copied under two temporary roots; run 1 records with `Scripted` and docs in one order, run 2 replays from the other root with docs in the other order and a failing inner executor; same keys (replay succeeds), same draft, docs in path order, no `message` contains either root; the binary replays the same cache with relative paths from a different `current_dir` to the same draft |
 | `draft_writes_ddl_keys` | AC14: every tabled concept's `key` is its table's primary key in DDL order, including the composite one, even when `Scripted` sends a wrong `key` |
 | `table_without_primary_key` | AC15: the no-key table's concept has no `key` and `# TODO: choose a key` on the line above its `[[concepts]]`; `tables_without_key` names it; the reviewer is called once; `check` on the draft reports `error[missing-key]` for it; through `replay_cli`: exit 0 and the table's name on stderr |
-| `reviewer_cannot_add` | AC16: a reviewer answer with a new concept, and separately a new relationship, metric and rule, is a problem and goes to repair; one that renames nothing but drops a metric and fixes a description is accepted |
+| `reviewer_cannot_add` | AC16: a reviewer answer with a new concept, and separately a new relationship, metric and rule, is a problem and goes to repair; one that renames nothing but drops a metric and fixes a description is accepted. Amended: with sampling on, removing `visit.site` (protected) goes to repair with the `removed` line of 02.28, and with sampling off the same reply is accepted with no repair; `ticket.status` with `column` `Ref_Number` and no `values` goes to repair with the `changed` line of 02.28. AC16 is checked jointly with `sampled_codes_need_meanings` (AC23), which has the cases in full |
 | `no_data_without_sample_values` | AC17: without `--sample-values`, `Prepared.sampling` is `None` (so `sample()` never ran and no data file was opened), no call has a `sampled_values` section and no `message` contains any of `mini/data`'s distinctive strings |
 | `reviewer_cannot_add_attributes` | P4, on `mini`: the `concepts` answer gives concept `order` (table `Sales_Order`) the attributes `ship_date` (`Ord_Ship_Dt`) and `status` (`Ord_Status`), and concept `order_line` (table `Sales_Line`) the attribute `quantity` (`Line_Qty`). A reviewer answer adding `total` to `order` is a problem naming both, and the repair loop runs; one that moves `status` from `order` to `order_line` is a problem for that concept's new attribute (it is absent from that concept's input); one that drops `status` and fixes `ship_date`'s description is accepted with no repair; an answer still adding an attribute after attempt 3 is `Refused`, exit 1 |
 | `sample_values_under_threshold` | AC18: `sample()` on `mini/data` samples exactly the four columns AC18 lists, values bytewise; `opened` holds only the DDL tables' `.csv` files; with threshold 4, exactly three; the stray, `.r2rml` and `.CSV` files' strings appear in no prompt or draft; the draft from `Scripted` carries the values, passes `check`, and its header names exactly the sampled columns; a fixture whose sampled values push `concepts` past a small `--context-limit` gives `ContextTooLarge` naming `concepts` |
 | `whitespace_fields_are_empty` | P5, on the `whitespace` fixture through `sample()`, at the default threshold unless said: a text column with `AG`, `AG`, `PH`, `PH` and two fields of spaces is sampled with values `AG`, `PH` only; a column whose fields are ` `, ` `, a tab (without trimming, 2 distinct in 3 rows, so sampled) is not sampled and not in `Sampling.columns` (so not in the header); a column `a`, `b`, ` `, ` ` (without trimming, 3 distinct values in 4 rows, so sampled) is not sampled (2 distinct in 2 non-empty rows); a column `a`, `a`, `b`, `c` plus a field of spaces is sampled with `a`, `b`, `c` at the default threshold, and also with threshold 4, where without trimming it would have 4 distinct values and be excluded; a column ` x `, ` x ` is sampled with the one value ` x `, spaces kept |
-| `prompt_asks_for_business_names` | AC19: every preamble contains the business-names sentence; no preamble or template contains, as a whole identifier, ASCII case ignored, any table or column name of the ACME DDL that contains `_` |
-| `unsampled_values_are_repaired_or_dropped` | AC20: the three cases of AC20, with sampling on (unsampled key repaired; still there after attempt 3 is dropped, listed and exit 0; values on an integer column and on a column at the threshold treated the same) and off (dropped, no repair, noted); the dropped case through `replay_cli`: exit 0 and the attribute on stderr |
+| `prompt_asks_for_business_names` | AC19: every preamble contains the business-names sentence; no preamble or template contains, as a whole identifier, ASCII case ignored, any table or column name of the ACME DDL that contains `_`. Amended: the same holds for every `quality::` template, and every preamble contains the quality paragraph of answer 10 |
+| `unsampled_values_are_repaired_or_dropped` | AC20: the three cases of AC20, with sampling on (unsampled key repaired; still there after attempt 3 is dropped, listed and exit 0; values on an integer column and on a column at the threshold treated the same) and off (dropped, no repair, noted); the dropped case through `replay_cli`: exit 0 and the attribute on stderr. Amended for 02.27: in the case still there after attempt 3 (`ticket.status` with its three sampled codes and `zqst-ghost`), the draft now keeps `zqst-open`, `zqst-hold` and `zqst-done` with their meanings and lacks only `zqst-ghost` (the assertion `!extraction.draft.contains("zqst-")` at `tests/extract.rs:1170` becomes these two), `dropped_values` is `["ticket.status"]`, and the draft passes `check`; the integer-column case loses its whole `values`, since no key of it was sampled, and the draft has no `values` on `level`. New case, at the default threshold and through the library only: `level` with `"values": {}` goes to repair with `error[invalid-values]`, and kept to attempt 3 is `Refused`, exit 1, no file |
+| `missing_descriptions_are_repaired_then_refused` | AC21, on `mini` with sampling on, from `mini_reviewer()` with one edit per case: the description of concept `ticket` removed, of attribute `ticket.status` set to `"   "`, of relationship `visit_agent` removed and of metric `ticket_count` set to `"\t"`, together in one reply; the first repair's `problems` is exactly the four lines `concept `ticket` has no description`, `attribute `status` of concept `ticket` has no description`, `relationship `visit_agent` has no description`, `metric `ticket_count` has no description`, in that order. `mini_reviewer()`'s rule has no description, and removing the top-level `description` as well gives no problem (the reviewer is called once). A script that fixes the four at attempt 2 writes the draft; one that never does gives `Refused` holding the four lines, exit code 1, no output file; that cache replayed through `replay_cli`: exit 1, each line on stderr, no output file. The same four-edit reply with sampling off goes to repair with the same four lines (02.23 does not depend on sampling) |
+| `echoed_meanings_are_repaired_then_refused` | AC22, on `mini` with sampling on: `ticket.status`'s meaning for `zqst-open` set to `" ZQST-OPEN "` gives exactly one problem, `attribute `status` of concept `ticket`: meaning for code `zqst-open` repeats the code; say what it means`, and a reply meaning `"Open"` is accepted; a meaning for code `zqs-1` of `visit.site` written `"Zqs-1"` is an echo as well (case ignored). The refused case: the echo kept at every attempt plus the key `"zqst-x": "Other"` on the same attribute, which was not sampled: `Refused`, exit 1, the echo line and the unsampled line both among the problems, no file; through `replay_cli` the same. The kept-echo key that was not sampled: `level` (integer column `Level_Num`, never sampled) with `"Zz": "zz"` at every attempt gives only the unsampled problem (no echo line), and after attempt 3 is dropped with exit 0. Sampling off: `ticket.status` echoing `zqst-open` gives no repair. Also: no `quality::` template, no preamble and no prompt template contains `AG`, `PH` or `Year` as a whole identifier, case kept (split like the `identifiers` helper of `tests/extract.rs:770`, but without its lower-casing) |
+| `sampled_codes_need_meanings` | AC23, on `mini` with sampling on. Missing codes: `ticket.status` with only `zqst-open` gives two problems, `... has no meaning for code `zqst-done`` and `... `zqst-hold``, in that (bytewise) order; `visit.site` without `values` gives one per code, `zqs-1` then `zqs-2`; the full reply is accepted. Protected attributes: removing `visit.site` gives exactly `reviewer removed attribute `site` of concept `visit`, whose column was sampled`; removing concept `visit` together with relationship `visit_agent` (so no `check` error) gives exactly the two `removed` lines for `site` and `agent_ref`; `ticket.status` with `column` `Ref_Number` and no `values` gives exactly `reviewer changed the column or table of attribute `status` of concept `ticket`, whose column was sampled`; concept `visit` with `table` left out has the `changed` line for `site` and for `agent_ref` among its problems (others, such as the unsampled keys of its now unmatched attributes and `check`'s errors, may follow). Accepted with no repair: removing `order.status` (column `Ord_Status`, not sampled) and writing `ticket.status`'s column as `status_code`. Refused after attempt 3, exit 1, no file, through the library and `replay_cli`: the missing-code reply kept; the removal of `visit.site` kept; and `ticket.status` with `"zqst-OPEN": "Open"` in place of `zqst-open` (an unsampled key and a sampled code without a meaning), where `zqst-OPEN` is not dropped and the problems hold both lines. Sampling off: the missing-code, removal and changed-column replies are each accepted with no repair |
+| `blank_meanings_are_echoes` | AC24, on `mini` with sampling on: `ticket.status`'s meaning for `zqst-hold` set to `" "`, and in a second reply to `"\t"`, gives exactly `attribute `status` of concept `ticket`: meaning for code `zqst-hold` is blank; say what it means` (no `has no meaning` line); an exactly empty meaning `""` gives that line and `check`'s `error[invalid-values]`. Kept blank to attempt 3: `Refused`, exit 1, no file, also through `replay_cli`. A blank meaning for an unsampled key (`"zqst-x": " "`) and an unsampled key that echoes itself (`"zqst-x": "ZQST-X"`) on `ticket.status` each give only the unsampled problem; so does an exactly empty one, `"zqst-x": ""` (no `error[invalid-values]`), which kept to attempt 3 is dropped alone with exit 0, the draft keeping `ticket.status`'s sampled codes. Sampling off: a blank meaning gives no repair |
+| `quality` unit tests (`src/extract/quality.rs`) | Each template filled once (`<c>` inside a name is not filled again); echo with surrounding Unicode whitespace and non-ASCII case (`" ÉTÉ "` against `été`); blank with U+00A0 and U+3000; the order of step 4's problems for a code that is missing, one that is blank and one that echoes, on one attribute |
 
 Unit tests: the primary key and type name for a table constraint, a column option, a composite
 key and lower-case types (`src/schema/ddl.rs`); `is_alias`; the leak constants against
@@ -1026,6 +1189,14 @@ of it. `check` stays free of dag-agent: `src/check/` and `src/ontology/` import 
 the `--no-default-features` tree check in `verify.sh` (`.claude/scripts/verify.sh:38`-`:51`)
 still passes, since `extract` is a feature. Item 00's replay is unaffected: its preamble, node and
 prompt do not change, and `verify.sh` still compares its report byte for byte.
+
+Amendment: the new checks are deterministic functions of the reviewer's answer, the sampled
+values and the `concepts` answer; they make no call of their own, and every repair they cause is
+an ordinary reviewer attempt through the cache (02.25). The preamble change of answer 10 changes
+every cache key, so the first ACME cache no longer replays (02.26); it is kept unreplayed under
+`acme-first/` (answer 8) and the person records a new one (step 15). Until then, no committed
+cache needs to replay: the ACME tests are written only after the recording (step 16), and every
+other test records its own cache with `Scripted`.
 
 ### Dependencies, binary size and build time
 
@@ -1074,9 +1245,22 @@ run-to-run spread.
   calls, 20 in all; each repair input is checked against the context limit like any other
   (AC11).
 - **Repairs on ACME may pass the context limit.** A repair adds the previous answer and the
-  problems to the reviewer's input; if ACME's grows past 64 KiB, step 9 ends with
-  `ContextTooLarge` and that is reported as it is, for the person to decide (02.13 lets them
+  problems to the reviewer's input; if ACME's grows past 64 KiB, the recording (step 15) ends
+  with `ContextTooLarge` and that is reported as it is, for the person to decide (02.13 lets them
   raise the limit).
+- **The amendment makes every prompt longer** (amendment). The quality paragraph of answer 10 adds
+  about 900 bytes to each of the five preambles, and descriptions lengthen every answer passed on
+  under 02.12 and the reviewer's `previous_answer`. Whether ACME stays under the limit is
+  checked by the recording, not estimated: an overrun is
+  `ContextTooLarge`, reported as it is (02.13, Risks).
+- **The prompt asks for more than the checks enforce** (amendment). Answer 10 asks the `concepts`
+  node for an attribute per sampled column; nothing checks it (Non-goals). If the `concepts`
+  node leaves `Party_Role_Code` or `Amount_Type_Code` out on ACME, 02.27 and 02.28 do not apply
+  to it and the draft may carry no meaning for those codes; the recorded draft shows which, and
+  item 03 reports it as it is.
+- **The narrowed drop changes a stderr line** (amendment). The 02.22 note for sampling on is
+  reworded (Design, "One reviewer attempt"); item 03 does not parse stderr, and the existing test
+  matches only its `dropped values of <concept>.<attribute>` part, so no other item is affected.
 
 ### Steps
 
@@ -1110,24 +1294,54 @@ Each step: failing test first, then code, `cargo check`, one Conventional Commit
    `unsampled_values_are_repaired_or_dropped`, `table_without_primary_key`,
    `draft_writes_ddl_keys`. `feat(extract): repair loop`
 8. Record the sizes and build times after; `/verify`. `docs(specs): record item 02 binary sizes`
-9. **Stop for the person**, who records the ACME cache (CLAUDE.md: recordings are not Claude's).
-   The build stays `In progress` and the reply gives the command:
+Steps 1 to 8 are done (see the note at the top of How). The first ACME recording was made after
+step 8 (`e65d870`). The amendment's steps follow; each still starts with its failing test.
 
-   ```bash
-   DAG_AGENT_API_KEY=… cargo run --release -- extract --ddl bench/acme/DDL/ACME_small.ddl \
-     --sample-values bench/acme/data --model openai:gpt-oss-120b --record \
-     --cache tests/fixtures/extract/acme/cache.jsonl --output tests/fixtures/extract/acme/expected.toml
-   ```
+9. Set Status `In progress`. Move the first recording to `tests/fixtures/extract/acme-first/`
+   with `git mv` and add its `README.md` (answer 8); in The recording below, move the first
+   recording's values under the heading "First recording (evidence, commit `e65d870`)" and leave
+   the block between the markers for the new recording, with a line saying it is waiting for it.
+   `test(extract): keep the first ACME recording as evidence`
+10. `mini_reviewer()` gains descriptions (answer 12); `src/extract/quality.rs` with its templates
+    and the description check (02.23), wired into the reviewer attempt as step 5;
+    `missing_descriptions_are_repaired_then_refused` and the template unit tests.
+    `feat(extract): require descriptions in the reviewer's draft`
+11. The meaning checks (02.24, 02.27, 02.29, answer 9) as step 4 of the reviewer attempt, `check`
+    on the copy without unsampled keys (step 6), and the narrowed drop after the last repair, with
+    the new stderr line; `echoed_meanings_are_repaired_then_refused`,
+    `blank_meanings_are_echoes`, the missing-code half of `sampled_codes_need_meanings`, and the
+    amended `unsampled_values_are_repaired_or_dropped`.
+    `feat(extract): require a real meaning for every sampled code`
+12. `EarlierAttribute` in `read_names` (answer 11) and the protected-attribute check (02.28) as
+    step 3; the protected half of `sampled_codes_need_meanings` and the amended
+    `reviewer_cannot_add`. `feat(extract): keep the attributes of sampled columns`
+13. The preamble wording of answer 10; the amended `prompt_asks_for_business_names`, the AC22
+    wording check, and the fixed-wording part of `leak_check` extended to the `quality::`
+    templates. `feat(extract): state the quality rules in the preambles`
+14. `/verify`; re-measure the stripped release binary with default features and with
+    `--no-default-features` (no dependency is added, so this is the only measurement) and add
+    both sizes, with date and commit, to Measurements. `docs(specs): record item 02 sizes after
+    the quality rules`
+15. **Stop for the person**, who records the new ACME cache (CLAUDE.md: recordings are not
+    Claude's). The build stays `In progress` and the reply gives the command:
 
-   The person deletes any existing `tests/fixtures/extract/acme/cache.jsonl` first, so the
-   file holds only this run's calls (AC12 counts its lines). The reply asks the person to fill
-   the recording block below from the run's stderr summary. If
-   the run exits 1 (refused after 3 repairs), that is reported as it is, with the problems, and
-   the person decides what to do; nothing is tuned to make it pass.
-10. After the recording: `acme_draft_replays_offline`, `acme_draft_passes_check`,
+    ```bash
+    DAG_AGENT_API_KEY=… cargo run --release -- extract --ddl bench/acme/DDL/ACME_small.ddl \
+      --sample-values bench/acme/data --model openai:gpt-oss-120b --record \
+      --cache tests/fixtures/extract/acme/cache.jsonl --output tests/fixtures/extract/acme/expected.toml
+    ```
+
+    `tests/fixtures/extract/acme/` holds no cache after step 9, so the file holds only this run's
+    calls (AC12 counts its lines); if a failed attempt left one, the person deletes it before
+    recording again (Risks of this plan). The reply asks the person to fill the recording block
+    from the run's stderr summary. If the run exits 1 (refused after 3 repairs, for example
+    because a code such as `Year` keeps being echoed, see Risks), that is reported as it is, with
+    the problems: AC1 and AC2 are then not met, the failed run is recorded in The recording, and
+    the person decides the next step; nothing is tuned to make it pass.
+16. After the recording: `acme_draft_replays_offline`, `acme_draft_passes_check`,
     `spec_record_matches_cache`, and the ACME halves of `no_call_bypasses_cache` and `leak_check`.
     `test(extract): replay the committed ACME draft`
-11. `/verify`, rust-reviewer on `git diff main...HEAD`, fixes, tick criteria, Status `Ready to
+17. `/verify`, rust-reviewer on `git diff main...HEAD`, fixes, tick criteria, Status `Ready to
     merge`. `docs(specs): item 02 ready to merge`
 
 ### The recording (AC12)
@@ -1180,6 +1394,15 @@ Accepted by the person (P3, 2026-12-23):
 
 Changed by the person: the reviewer may not add attributes (P4); a field of only whitespace is
 empty for sampling (P5).
+
+Proposed by the amendment (2026-12-25), for the person:
+
+- the `concepts` node's task asks for an attribute on every column listed in `sampled_values`
+  (answer 10). It is a prompt request, not a check, so a draft may still leave a sampled column
+  out (Non-goals), but it is meant to make that rarer on ACME;
+- an echo is judged with Unicode lower case, not ASCII only (answer 9);
+- the stderr note for values dropped with sampling on is reworded, since some values may stay
+  (Design, "One reviewer attempt").
 
 ### Questions for the person
 
