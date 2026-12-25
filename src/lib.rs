@@ -4,12 +4,19 @@
 //!   harness share (spec 00, Decision X2).
 //! - [`ontology`]: the `ontology.toml` model and its reader (spec 01).
 //! - [`check`]: validates an ontology, with or without the DDL (spec 01).
+//! - [`model_name`]: the alias deny-list shared by `eval` and `extract` (00.12, 02.11).
 //! - `bench` (Cargo feature `eval`): the ACME Insurance benchmark harness (spec 00).
+//! - `extract` (Cargo feature `extract`, on by default): drafts an ontology (spec 02).
 
 #![warn(missing_docs)]
 
 #[cfg(feature = "eval")]
 pub mod bench;
 pub mod check;
+#[cfg(feature = "extract")]
+pub mod extract;
+#[cfg(any(feature = "eval", feature = "extract"))]
+mod hash;
+pub mod model_name;
 pub mod ontology;
 pub mod schema;

@@ -99,7 +99,7 @@ Further decisions for this item (2026-12-22, fourth round: code values):
 |---|---|---|
 | Reproducible | + | All three arms replay from committed per-run cache files (X1); the report is byte-identical on replay, because its date is the date recorded with the live run, not the date of the replay. |
 | Lightweight | − (small) | Adds the bootstrap computation and report writers; the reference arm reads `insurance.ttl` and the R2RML mapping as text, so no RDF parser is needed (03.1). Three arms × 44 questions × 5 runs is 660 cache files (03.7), within item 00's 10 MB limit. Contained by putting `eval` behind the same off-by-default Cargo feature, `eval`, as item 00's harness (`Cargo.toml:37-48`). |
-| Honest numbers | + | Puts the generated arm between a floor (DDL only) and a reference, reports every arm and quadrant with confidence intervals and context sizes, and calls a difference real only when intervals do not overlap (03.3). States whether the generated ontology saw sampled data (03.11). Decisions 02.17 to 02.22 were made after the schema arm's LQHS diagnosis, so the generated arm's design saw a diagnosis that summarises the LQHS questions and compares replies with their gold results; `extract` itself never reads the questions or gold SQL (item 02, Decision 02.2); the report says so in AC9's paragraph. |
+| Honest numbers | + | Puts the generated arm between a floor (DDL only) and a reference, reports every arm and quadrant with confidence intervals and context sizes, and calls a difference real only when intervals do not overlap (03.3). States whether the generated ontology saw sampled data (03.11). Decisions 02.17 to 02.22 were made after the schema arm's LQHS diagnosis, so the generated arm's design saw a diagnosis that summarises the LQHS questions and compares replies with their gold results; `extract` itself never reads the questions or gold SQL (item 02, Decision 02.2); the report says so in AC9's paragraph. Item 02's Decisions 02.23 to 02.25 and 02.27 to 02.29 were added after seeing the first recorded ACME draft, before any `eval` of the generated arm (02.26); AC9's paragraph says so too (added 2026-12-25). |
 
 ## Non-goals
 
@@ -160,8 +160,13 @@ Further decisions for this item (2026-12-22, fourth round: code values):
   the ACME draft was made from the DDL alone, or from the DDL and sampled values when its header
   says `--sample-values` was used (03.11), and that Decisions 02.17 to 02.22 were designed after
   the schema arm's LQHS diagnosis of 2026-12-22, which summarises the LQHS questions and compares
-  replies with their gold results; `extract` itself never reads the questions or gold SQL (item
-  02, Decision 02.2).
+  replies with their gold results; `extract` itself never reads the questions or gold SQL (item 02,
+  Decision 02.2). Added 2026-12-25 at the person's request: the paragraph also says that item 02's
+  Decisions 02.23 to 02.25 and 02.27 to 02.30 (descriptions required, value meanings that differ
+  from their codes, a meaning for every sampled code, an attribute for every sampled column) were
+  added after seeing the first recorded ACME draft and before any `eval` of the generated arm
+  (item 02, Decision 02.26; 02.30 added to this sentence 2026-12-25 with the person's
+  authorisation).
   (checked by: `tests/eval.rs::report_states_limits`)
 - [ ] AC10 — Every model call goes through dag-agent's `ResponseCache`: with an inner executor
   that fails on any call, a full replay of the committed caches still succeeds.

@@ -111,7 +111,7 @@ pub fn check_model(model: &str) -> Result<(), BenchError> {
     if name.trim().is_empty() {
         return Err(BenchError::Config("model name is empty".into()));
     }
-    if name == "auto" || name == "latest" || name.ends_with("-latest") {
+    if crate::model_name::is_alias(name) {
         return Err(BenchError::AliasModel {
             model: model.to_owned(),
         });

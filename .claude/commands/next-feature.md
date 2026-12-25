@@ -32,6 +32,8 @@ Fill the spec's `## How` section only:
 - Effect on binary size and build time, if a dependency is added.
 - Ordered steps small enough to commit one by one.
 
+Commit the plan on feat/NN-slug, created from main; never commit to main.
+
 Run the spec-reviewer, fix every BLOCKING issue, and repeat until its verdict is 'ready for a person'. Then set `**Status:** Plan in review`, update the index, stop. No code yet.
 
 ## Building

@@ -2,9 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use sha2::{Digest, Sha256};
-
 use super::error::{BenchError, ChecksumProblem};
+use crate::hash::sha256_hex;
 
 /// Name of the checksum file inside `bench/acme/`, in `sha256sum` format.
 pub const CHECKSUM_FILE: &str = "SHA256SUMS";
@@ -67,14 +66,6 @@ pub fn verify_checksums(acme_dir: &Path) -> Result<(), BenchError> {
     Ok(())
 }
 
-/// Returns the lower-case hex SHA-256 of `bytes`.
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
 /// Appends the path of every file under `dir`, relative to `root` with `/` separators.
 fn list_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), BenchError> {
     let entries = std::fs::read_dir(dir).map_err(|e| BenchError::io(dir, e))?;
@@ -94,17 +85,4 @@ fn list_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), Benc
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sha256_of_empty_input() {
-        assert_eq!(
-            sha256_hex(b""),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-    }
 }
