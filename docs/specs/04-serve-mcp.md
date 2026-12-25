@@ -222,7 +222,8 @@ criterion.
   `str::to_lowercase`, as in Search), sorted by byte order (person, 2026-12-25). With none, it points the agent to `search_concepts`. For `join_path`, each of
   `from` and `to` that has no exact match gets one sentence of the forms below, `from` before
   `to`, each followed by its case-insensitive matches when there are any (Answer 2),
-  each sentence ended by a full stop and the sentences joined by a space (proposed, see "For the person"; accepted by the person, 2026-12-25).
+  each sentence ended by a full stop and the sentences joined by a space (proposed, see "For the person"; accepted by the person, 2026-12-25). When `from` and `to` are
+  the same missing name, it gets one sentence (person, 2026-12-25).
 - **D2 — Direction, columns and foreign key.** `join_path` walks relationships in both
   directions. Each step names the relationship, both concepts and their tables, the join columns
   and which side holds the foreign key (person, 2026-12-25). Everything is given in the walking
@@ -327,8 +328,11 @@ named `X`; search_concepts finds concepts by name or by the meaning of a coded v
 metrics, ``no metric named `X`; names that match if case is ignored: `x`, `y` `` (sorted) when
 there are any, else ``no metric named `X`; search_concepts finds concepts by name or by the
 meaning of a coded value, and get_concept lists each concept's metrics``; ``no path between
-`X` and `Y`: no chain of relationships links them``, ``the query `X` has no words``, and for
-arguments ``search_concepts needs a string field `query` `` or ``get_concept has no field `X` ``.
+`X` and `Y`: no chain of relationships links them``, ``the query `X` has no words`` (``the query is empty`` for
+`""`), and for arguments ``search_concepts needs a string field `query` `` or ``get_concept has
+no field `X` ``. When several fields are wrong, the text names the first in this order: missing
+or non-string fields in the input schema's order, then extra fields in byte order (person,
+2026-12-25).
 All are `isError: true` results. For `join_path`, each missing name's text above ends with a
 full stop and the texts are joined by a space, `from` first (D1); the other tools' texts have no
 full stop.
@@ -359,7 +363,9 @@ and `party_as_holder`, `examples/acme/ontology.toml`), ordered by relationship n
 `ServerHandler`: `get_info` advertises the `tools` and `resources` capabilities and
 `serverInfo { name: "ontoform", version: CARGO_PKG_VERSION }`; `list_tools`, `call_tool`,
 `list_resources` and `read_resource` delegate to `tools.rs` and the index. `serve_stdio` runs it
-on `rmcp::transport::stdio()` until stdin closes. No tracing subscriber is installed, so stdout
+on `rmcp::transport::stdio()` until stdin closes. A `tools/call` without `arguments` is passed to
+`call_tool` as an empty map, so a missing field gets the usual `isError` text (person,
+2026-12-25). No tracing subscriber is installed, so stdout
 carries only rmcp's JSON-RPC lines (AC1).
 
 **CLI (`src/main.rs`).** `ontoform serve [ONTOLOGY]` (default `ontology.toml`), with no other
@@ -457,9 +463,10 @@ Unit tests in `src/serve/`: word splitting (`PolicyHolder`, `party_as_agent`, no
 phrase matching, result order, the 25 cap with `truncated` true at 26 matches and false at 25,
 the 5-path cap with `truncated`, backwards steps (cardinality, tables, join pairs and
 `foreign_key` swapped), the foreign-key rule (key on one side, on both, on neither, one end without a table, no
-join pairs), case-insensitive candidates (none, one, several sorted, `from` and `to` both missing), same concept (D3), an unknown tool as
+join pairs), case-insensitive candidates (none, one, several sorted, `from` and `to` both missing, the same missing name as both), same concept (D3), the empty query, an unknown tool as
 `CallError::UnknownTool`, and missing, extra and non-string arguments as `isError: true`
-outputs whose text names the field. Proptest invariants on generated small graphs: every returned path has the
+outputs whose text names the field (several wrong fields: the first by the stated order; no
+`arguments`: the missing-field text). Proptest invariants on generated small graphs: every returned path has the
 shortest length found by breadth-first search, paths are sorted and distinct, no more than 5 are
 returned, and they equal the first 5 of a brute-force enumeration of all shortest paths sorted
 the same way (`truncated` set exactly when that enumeration has more than 5).
@@ -514,6 +521,12 @@ Settled on 2026-12-25:
 7. D3, D5, D6 and D7 accepted as written.
 8. D2's foreign-key rule and D1's two-name `join_path` report, both under "For the person",
    accepted (2026-12-25).
+9. Four behaviours the spec-reviewer found unstated, settled as it proposed (2026-12-25):
+   `join_path` with the same missing name as `from` and `to` gives one sentence (D1); with
+   several wrong argument fields, the text names the first, missing or non-string fields in
+   the input schema's order and then extra fields in byte order; a `tools/call` without
+   `arguments` is treated as an empty map; an empty query gives ``the query is empty``
+   (Design).
 
 ### For the person
 
