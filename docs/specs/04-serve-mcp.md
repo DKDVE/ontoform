@@ -392,11 +392,16 @@ Public API changes: the new `ontoform::serve` module above, and `ontoform::check
 ### Test plan
 
 `tests/serve.rs` starts the built binary (`CARGO_BIN_EXE_ontoform serve <file>`) with piped
-stdin and stdout, sends `initialize` (id 0) and `notifications/initialized`, then one JSON-RPC
+stdin and stdout, sends `initialize` (id 0, `protocolVersion` `2025-11-25`) and
+`notifications/initialized`, then one JSON-RPC
 request per line, and for each reads lines until the response with that request's id, skipping
 server notifications (timeout 10 s, on a reader thread). Request ids are fixed in the golden
 request files and unique across them (1, 2, …), so a golden pair matches byte for byte, id
-included, whatever else the session carried.
+included, whatever else the session carried. `2025-11-25` is the newest protocol version that
+still has the `initialize` handshake AC1 names (rmcp 3.17.0's `LATEST_WITH_INITIALIZE`;
+`2026-07-28` replaced it with per-request `_meta` and adds `resultType` to every result). The
+goldens are tied to it: an rmcp upgrade that changes replies for this version is a reviewed
+golden change.
 The tests are synchronous `#[test]`s; nothing in them is async.
 
 | Test | Checks |
@@ -404,7 +409,8 @@ The tests are synchronous `#[test]`s; nothing in them is async.
 | `lists_tools_and_resource` | AC1: `initialize` succeeds with `tools` and `resources` capabilities and `serverInfo.name` `ontoform`; `tools/list` and `resources/list` equal `listing/*.json` byte for byte; every stdout line parses as a JSON-RPC message. |
 | `golden_responses` | AC2: every `golden/<case>.request.json` gets exactly `<case>.response.json`, all cases in one session. Cases: two searches (one by name, one through a value), `get_concept` on `claim`, `explain_metric` on `open_claims_by_status`, `join_path` `claim` → `policy_coverage_detail` (through a third), `party` → `agreement_party_role` (two paths), and `resources/read`. |
 | `refuses_invalid_ontology` | AC3: an error-level fixture exits 1, a missing file and a Turtle file exit 2, stdout is empty in all three; a warnings-only fixture (an abstract concept) starts and prints its warning on stderr only. |
-| `unknown_name_is_an_error` | AC4: unknown concept, unknown metric, a `join_path` between unlinked concepts and a missing argument each return `isError: true` with a text naming the item; an unknown tool returns JSON-RPC `-32602`; a valid request after them still succeeds. |
+| `unknown_name_is_an_error` | AC4: unknown concept, unknown metric, a `join_path` between unlinked concepts and a missing argument each return `isError: true` with a text naming the item; an unknown tool returns JSON-RPC `-32602` and an unknown resource URI `-32002` (the code for
+`2025-11-25`); a valid request after them still succeeds. |
 | `responses_are_deterministic` | AC7: 100 server sessions, each sending every AC2 request once with its fixed id; every response equals the first session's byte for byte (ids are never reused within a session, as MCP requires). |
 | `no_reload` | AC9: serve a copy in a temp directory, change the file on disk, and the same `get_concept` and `resources/read` answers are unchanged. |
 | `values_in_concepts_and_search` | AC10: on `values.toml`, `get_concept "Party Role"` and `search_concepts "agent"` equal their golden responses; an attribute without `values` has no `values` key. |
@@ -413,8 +419,9 @@ The tests are synchronous `#[test]`s; nothing in them is async.
 Unit tests in `src/serve/`: word splitting (`PolicyHolder`, `party_as_agent`, non-ASCII),
 "party role" matching `agreement_party_role` by name,
 phrase matching, result order, the 25 cap, the 5-path cap with `truncated`, backwards steps
-(cardinality reversed, join pairs swapped), same concept (D3), unknown tool and bad arguments as
-`CallError`. Proptest invariants on generated small graphs: every returned path has the
+(cardinality reversed, join pairs swapped), same concept (D3), an unknown tool as
+`CallError::UnknownTool`, and missing, extra and non-string arguments as `isError: true`
+outputs whose text names the field. Proptest invariants on generated small graphs: every returned path has the
 shortest length found by breadth-first search, paths are sorted and distinct, no more than 5 are
 returned, and they equal the first 5 of a brute-force enumeration of all shortest paths sorted
 the same way (`truncated` set exactly when that enumeration has more than 5).
@@ -437,7 +444,8 @@ and is reviewed with the upgrade.
 
 Each step is one commit; tests first where the step has behaviour.
 
-1. Record the "before" binary sizes (default and `--no-default-features`) at `main`.
+1. Record the "before" stripped binary sizes and clean build times (default and
+   `--no-default-features`) at `main`.
 2. `Cargo.toml`: rmcp and the `mcp` feature (not yet default). `check::load_ontology`.
 3. `src/serve/index.rs` and `search.rs` with unit tests.
 4. `src/serve/paths.rs` with unit and proptest tests.
@@ -447,7 +455,8 @@ Each step is one commit; tests first where the step has behaviour.
 7. Golden fixtures and the remaining `tests/serve.rs` tests (AC2, AC4, AC7, AC9, AC10).
 8. `mcp` into `default` with `tests/manifest.rs`; `verify.sh` AC5 and MSRV steps; `/verify`
    passes.
-9. `benches/serve.rs`; record AC6's p99 and AC8's sizes under Measurements.
+9. `benches/serve.rs`; record AC6's p99, AC8's sizes and the "after" sizes and
+   clean build times under Measurements.
 10. rust-reviewer on `git diff main...HEAD`, fixes, `/verify`, tick criteria, `Ready to merge`.
 
 ### For the person
