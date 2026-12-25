@@ -166,6 +166,30 @@ fn assert_json_rpc(lines: &[String]) {
     }
 }
 
+/// The `(case, request, response)` triples of a golden directory, sorted by case name.
+fn goldens(dir: &Path) -> Vec<(String, String, String)> {
+    let mut cases = Vec::new();
+    for entry in std::fs::read_dir(dir).expect("golden dir") {
+        let name = entry
+            .expect("entry")
+            .file_name()
+            .into_string()
+            .expect("utf-8");
+        if let Some(case) = name.strip_suffix(".request.json") {
+            let request = read(&dir.join(&name));
+            let response = read(&dir.join(format!("{case}.response.json")));
+            cases.push((
+                case.to_string(),
+                request.trim_end().to_string(),
+                response.trim_end().to_string(),
+            ));
+        }
+    }
+    cases.sort();
+    assert!(!cases.is_empty(), "no golden cases in {}", dir.display());
+    cases
+}
+
 /// The `text` of a tool result and its `isError` flag.
 fn tool_text(response: &Value) -> (String, bool) {
     let result = &response["result"];
@@ -222,6 +246,18 @@ fn lists_tools_and_resource() {
     assert_json_rpc(&lines);
 }
 
+/// AC2: every committed request gets exactly its committed response, all in one session.
+#[test]
+fn golden_responses() {
+    let (mut session, _) = Session::start(&acme());
+    for (case, request, expected) in goldens(&fixtures().join("golden")) {
+        assert_eq!(session.request(&request), expected, "case {case}");
+    }
+    let (lines, _, status) = session.finish();
+    assert!(status.success());
+    assert_json_rpc(&lines);
+}
+
 /// AC3: an error-level ontology exits 1, a missing file and a Turtle file exit 2, stdout stays
 /// empty; a warnings-only ontology starts and prints its warning on stderr only.
 #[test]
@@ -250,4 +286,176 @@ fn refuses_invalid_ontology() {
     assert!(status.success());
     assert!(stderr.contains("warning[abstract-concept]"), "{stderr}");
     assert_json_rpc(&lines);
+}
+
+/// AC4: unknown names, no path and bad arguments are `isError` results naming the item;
+/// unknown tools and resources are JSON-RPC errors; the server keeps serving.
+#[test]
+fn unknown_name_is_an_error() {
+    let (mut session, _) = Session::start(&acme());
+    let cases = [
+        ("get_concept", json!({ "name": "policy" }), "`policy`"),
+        (
+            "explain_metric",
+            json!({ "name": "loss_ratio" }),
+            "`loss_ratio`",
+        ),
+        (
+            "join_path",
+            json!({ "from": "claim", "to": "party" }),
+            "no path between `claim` and `party`",
+        ),
+        ("get_concept", json!({}), "`name`"),
+        ("get_concept", json!({ "name": "CLAIM" }), "`claim`"),
+    ];
+    for (id, (tool, arguments, expected)) in (1u64..).zip(cases) {
+        let response = session.call(id, tool, arguments);
+        let (text, is_error) = tool_text(&response);
+        assert!(is_error, "{response}");
+        assert!(text.contains(expected), "{text}");
+    }
+
+    let unknown_tool = session.request(
+        r#"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"drop_table","arguments":{}}}"#,
+    );
+    let unknown_tool: Value = serde_json::from_str(&unknown_tool).expect("JSON");
+    assert_eq!(
+        unknown_tool["error"]["code"],
+        json!(-32602),
+        "{unknown_tool}"
+    );
+    assert!(unknown_tool["error"]["message"]
+        .as_str()
+        .is_some_and(|m| m.contains("drop_table")));
+
+    let unknown_resource = session.request(
+        r#"{"jsonrpc":"2.0","id":11,"method":"resources/read","params":{"uri":"file:///etc/passwd"}}"#,
+    );
+    let unknown_resource: Value = serde_json::from_str(&unknown_resource).expect("JSON");
+    assert_eq!(
+        unknown_resource["error"]["code"],
+        json!(-32002),
+        "{unknown_resource}"
+    );
+
+    let response = session.call(12, "get_concept", json!({ "name": "claim" }));
+    assert_eq!(tool_text(&response).1, false, "{response}");
+    let (_, _, status) = session.finish();
+    assert!(status.success());
+}
+
+/// Added at the spec-reviewer's suggestion: a real `tools/call` with no `arguments` field,
+/// through the server rather than straight to `call_tool`, gets the usual missing-field text
+/// with `isError: true` (plan, Design, Server; Decisions of the person, item 9).
+#[test]
+fn call_without_arguments_is_a_missing_field_error() {
+    let (mut session, _) = Session::start(&acme());
+    let line = session.request(
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_concept"}}"#,
+    );
+    let response: Value = serde_json::from_str(&line).expect("JSON");
+    assert!(response.get("error").is_none(), "{response}");
+    assert_eq!(
+        tool_text(&response),
+        ("get_concept needs a string field `name`".to_string(), true)
+    );
+    let line = session
+        .request(r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"join_path"}}"#);
+    let response: Value = serde_json::from_str(&line).expect("JSON");
+    assert_eq!(
+        tool_text(&response),
+        ("join_path needs a string field `from`".to_string(), true)
+    );
+    let (_, _, status) = session.finish();
+    assert!(status.success());
+}
+
+/// AC7: 100 sessions, each sending every AC2 request once, give byte-identical responses.
+#[test]
+fn responses_are_deterministic() {
+    let cases = goldens(&fixtures().join("golden"));
+    let mut first: Option<Vec<String>> = None;
+    for _ in 0..100 {
+        let (mut session, _) = Session::start(&acme());
+        let responses: Vec<String> = cases
+            .iter()
+            .map(|(_, request, _)| session.request(request))
+            .collect();
+        let (_, _, status) = session.finish();
+        assert!(status.success());
+        match &first {
+            None => first = Some(responses),
+            Some(first) => assert_eq!(&responses, first),
+        }
+    }
+}
+
+/// AC9: after the file changes on disk, the server still answers from what it read at start.
+#[test]
+fn no_reload() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = dir.path().join("ontology.toml");
+    std::fs::copy(acme(), &file).expect("copy example");
+    let (mut session, _) = Session::start(&file);
+
+    let ask = |session: &mut Session, id: u64| -> (Value, Value) {
+        let concept = session.call(id, "get_concept", json!({ "name": "claim" }));
+        let resource = session.request(
+            &json!({
+                "jsonrpc": "2.0", "id": id + 1, "method": "resources/read",
+                "params": { "uri": "ontoform://ontology" }
+            })
+            .to_string(),
+        );
+        let resource: Value = serde_json::from_str(&resource).expect("JSON");
+        (concept["result"].clone(), resource["result"].clone())
+    };
+    let before = ask(&mut session, 1);
+    let changed = read(&acme()).replace(
+        "A request for payment under a policy.",
+        "Changed on disk while serving.",
+    );
+    std::fs::write(&file, changed).expect("change the file");
+    let after = ask(&mut session, 3);
+    assert_eq!(before, after);
+    assert!(before.0["content"][0]["text"]
+        .as_str()
+        .is_some_and(|t| t.contains("A request for payment under a policy.")));
+    let (_, _, status) = session.finish();
+    assert!(status.success());
+}
+
+/// AC10: coded values in `get_concept`, and `search_concepts` matching a value meaning next to
+/// a name match, equal their committed responses; an attribute without `values` has none.
+#[test]
+fn values_in_concepts_and_search() {
+    let dir = fixtures().join("values");
+    let (mut session, _) = Session::start(&dir.join("values.toml"));
+    for (case, request, expected) in goldens(&dir) {
+        assert_eq!(session.request(&request), expected, "case {case}");
+    }
+    let concept = session.call(100, "get_concept", json!({ "name": "Party Role" }));
+    let concept: Value =
+        serde_json::from_str(&tool_text(&concept).0).expect("get_concept text is JSON");
+    let attributes = concept["attributes"].as_array().expect("attributes");
+    assert_eq!(
+        attributes[0]["values"],
+        json!({ "AG": "Agent", "PH": "PolicyHolder" })
+    );
+    assert!(attributes
+        .iter()
+        .any(|a| a.get("values").is_none() && a["name"].is_string()));
+
+    let search = session.call(101, "search_concepts", json!({ "query": "agent" }));
+    let search: Value = serde_json::from_str(&tool_text(&search).0).expect("JSON");
+    assert_eq!(
+        search["results"],
+        json!([
+            { "concept": "Agent Commission", "matched": "name", "values": [] },
+            { "concept": "Party Role", "matched": "value",
+              "values": [{ "attribute": "role", "code": "AG", "meaning": "Agent" }] }
+        ])
+    );
+    let (_, _, status) = session.finish();
+    assert!(status.success());
 }

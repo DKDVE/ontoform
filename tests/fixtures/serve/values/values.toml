@@ -1,0 +1,25 @@
+# Spec 04, AC10: coded values over MCP. "agent" matches `Agent Commission` by name and
+# `Party Role` only through the meaning of the code AG; "PolicyHolder" is one word.
+
+format = 1
+name = "values"
+
+[[concepts]]
+name = "Party Role"
+table = "Agreement_Party_Role"
+key = ["Agreement_Identifier", "Party_Identifier", "Party_Role_Code"]
+description = "The role a party plays in an agreement."
+
+[[concepts.attributes]]
+name = "role"
+column = "Party_Role_Code"
+values = { AG = "Agent", PH = "PolicyHolder" }
+
+[[concepts.attributes]]
+name = "agreement"
+column = "Agreement_Identifier"
+
+[[concepts]]
+name = "Agent Commission"
+table = "Agent_Commission"
+key = ["Commission_Identifier"]
