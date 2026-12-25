@@ -1,6 +1,6 @@
 # 03 — `eval`: baseline, generated and reference ontologies
 
-**Status:** Approved
+**Status:** Plan in review
 **Backlog item:** 03 · **Depends on:** 00, 01, 02
 
 Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
@@ -271,8 +271,8 @@ None changes an acceptance criterion; each settles how one is met.
     the arm's input is the file byte for byte. (Adding the DDL
     would make this arm "schema + ontology"; if the person wants that, it is a change to this
     decision before the build, not a later re-recording.)
-  - `reference`: `### Reference ontology (Turtle)\n\n` + `insurance.ttl` + `\n\n### R2RML
-    mapping\n\n` + the R2RML file, both read as bytes and checked as UTF-8, nothing trimmed. The
+  - `reference`: `### Reference ontology (Turtle)\n\n` + `bench/acme/ontology/insurance.ttl` +
+    `\n\n### R2RML mapping\n\n` + `bench/acme/data/data.world_P&C_Insurance_Ontology_V1.r2rml`, both read as bytes and checked as UTF-8, nothing trimmed. The
     labels name no path, so the prompt does not depend on where `bench/` is.
   The preamble already says "the `context` section describes the database", which holds for all
   three, so its hash, and therefore the `schema` arm's cache keys, stay unchanged (AC5).
@@ -299,7 +299,9 @@ None changes an acceptance criterion; each settles how one is met.
   `tests/fixtures/extract/acme/expected.toml` at `1d55b1d` (18,820 bytes, `wc -c`, 2026-12-25; recorded with
   `openai:gpt-oss-120b`, `--sample-values`, columns `Policy_Amount.Amount_Type_Code,
   Agreement_Party_Role.Party_Role_Code`). It passes `ontoform check --ddl
-  bench/acme/DDL/ACME_small.ddl` with exit code 0 and no diagnostics (run 2026-12-25). A
+  bench/acme/DDL/ACME_small.ddl` with exit code 0 and no diagnostics (run 2026-12-25). The gate
+  is `check`'s exit code without `--deny-warnings`, so a later draft with warnings only still
+  passes, as AC6's "passes `ontoform check`" says. A
   `bench/generated/README.md` names its source commit. Nothing reads item 02's fixture at run
   time.
 - **D5 — Report selection.** `ontoform eval` with no `--arm` runs all three arms and prints the
@@ -414,7 +416,8 @@ the same on every platform), with a trailing newline. Sections:
    accuracy (95% CI). Every arm and every set is printed, whatever it shows.
 4. Differences: per set, generated − schema, reference − schema, reference − generated, in
    percentage points, each labelled "real" or "not real (intervals overlap)" (03.3, D7).
-5. Generated arm input: path, SHA-256, and "built with `--sample-values`: yes (threshold N;
+5. Generated arm input (only D5's fixed sentence when the `generated` arm is not in the report):
+   path, SHA-256, and "built with `--sample-values`: yes (threshold N;
    columns …)" or "no" (03.11, AC14).
 6. Reference arm input: the two files with their SHA-256.
 7. Limits: the fixed paragraph of AC9 (a constant with one slot, from 5: "the DDL alone" for
@@ -458,8 +461,8 @@ exit code 2). Unchanged signatures: `run_arm`, `render_report`, `bootstrap_ci`.
 
 No new crate. `serde_json` (already compiled in the default build for `extract`) becomes part of
 the `eval` feature too. Step 1 builds the stripped release binary with `--features eval` on
-`main` and step 8 again on the branch, and both numbers are recorded here; build time is not
-expected to change and is not re-measured unless the size changes by more than 1%.
+`main` and step 8 again on the branch, and both numbers are recorded here, each with its cold
+`cargo build --release --features eval` time, machine and date.
 
 ### Cache and determinism
 
@@ -489,7 +492,7 @@ committed new caches.
 | `report_has_required_fields` | AC3: on a mock recording, the Markdown and the parsed JSON each have, per arm and set, the questions count, the four counts, mean accuracy and its 95% interval; per arm, context bytes, the token statement, model, temperature, date, runs, cache directory and the 03.9 statement, each field with its own assertion |
 | `bootstrap_and_real_difference_rule` | AC4: the same replies give the same intervals twice and the report prints seed 20261222; constructed intervals (0.10–0.20 vs 0.30–0.40) are "real", overlapping (0.10–0.30 vs 0.25–0.40) and touching (0.10–0.25 vs 0.25–0.40) are "not real" |
 | `schema_arm_matches_baseline` | AC5: `eval --arm schema --format json` (and the library with `arms = [Schema]`), replayed from the committed schema caches with `ReplayOnly`, gives counts and intervals equal to those of `bench/results/schema/report.md`; `bench/cache/schema/run.toml` is byte-unchanged after an `eval` run |
-| `generated_arm_uses_checked_draft` | AC6: the file's header has its five lines and `bench/generated/README.md` names a source commit; the report's SHA-256 equals the file's; `check::load` + `check::check` + `exit_code` gives 0; the arm replays from a temp bench dir that contains no `tests/` tree; a draft that fails `check` exits 2 with 0 calls; changing one letter inside the draft's top-level `description` string after recording (still passes `check`) exits 2 (`InputChanged`) with 0 calls |
+| `generated_arm_uses_checked_draft` | AC6: the file's header has its five lines and `bench/generated/README.md` names a source commit; the report's SHA-256 equals the file's; `check::load` + `check::check` + `exit_code` gives 0; the arm replays from a temp bench dir that contains no `tests/` tree; a draft that fails `check` exits 2 with 0 calls; changing one letter inside the draft's top-level `description` string after recording (still passes `check`) exits 2 (`InputChanged`) with 0 calls; so does deleting `context_sha256` from the arm's `run.toml` |
 | `reference_context_is_complete` | AC7: for every question, the user message dag-agent builds (`dag_agent::nodes::user_message`, `dag-agent:src/nodes/llm.rs:349`) contains `insurance.ttl` and the R2RML file as byte substrings, and the largest of the 44 reference prompts is ≤ 65,536 bytes |
 | `oversized_context_fails` | AC8: `--context-limit` just below the generated arm's largest prompt; library: `ContextTooLarge` naming `generated`, 0 calls (also for the `schema` arm that comes first); binary, on a mock-recorded temp copy (so "nothing recorded" cannot fire): exit 2 and stderr equal to the `ContextTooLarge` message naming `generated` |
 | `report_states_limits` | AC9: the paragraph is present with all its statements, with a sampled draft (columns named), a `columns (none)` draft and a `sample-values: no` draft ("the DDL alone"); a report without the `generated` arm has D5's fixed sentence in the slot and every other sentence unchanged. Each draft variant is mock-recorded from scratch in its own temp copy (a header edit changes `context_sha256`, D3) |
@@ -515,7 +518,7 @@ committed new caches.
 4. `run_eval` (all refusals before any call), `run_arm` as a wrapper. AC1 (mock), AC6 (the
    `check`, `InputChanged` and no-fixture parts), AC8 and AC14 (library parts), AC10 (mock),
    AC13.
-5. `intervals_overlap`. AC4.
+5. `intervals_overlap`. AC4 (the seed-in-report assertion lands in step 6).
 6. `compare.rs`: Markdown and JSON. AC3, AC6 (report SHA-256), AC9, AC14, AC2 (mock), D5.
 7. CLI: optional `--arm`, `--format`; the binary parts of AC8, AC12 and AC14;
    `single_arm_json_is_comparison_json`; `schema_arm_matches_baseline` (AC5).
