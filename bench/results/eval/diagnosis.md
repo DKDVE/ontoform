@@ -26,6 +26,18 @@ The temperature is not set (provider default; dag-agent 0.1.1 sends none). Each 
   6 / 18 / 15 (schema / generated / reference). None of the invalid replies is a refused write
   or over the instruction limit, as the report's "Invalid replies by reason" table says.
 
+**Re-checked 2026-12-25, after the item went back to In progress.** A second, independent
+pass, again with no model call: a separate program outside the repository linked the ontoform
+library (feature `eval`) and replayed all three arms through `run_eval` with ontoform's
+`ReplayOnly` executor and no API key set. The rendered Markdown equals
+`bench/results/eval/report.md`. Each invalid reply's SQL was taken out with `extract_sql` and
+run again with `Database::query`. Every count, sub-count, question ID, run number and example
+in this file came out the same. Also checked:
+- all 44 reference user messages, as dag-agent's `user_message` builds them, hold both files
+  byte for byte;
+- all 660 cache entries are one line each, keyed with `max_tokens` 2048, model
+  `openai:gpt-oss-120b` and no document.
+
 ## Verdict
 
 No finding is a fault in how ontoform built an arm. Every one is a property of an arm's context
