@@ -95,3 +95,7 @@ required-features = ["extract"]
 [[bench]]
 name = "check"
 harness = false
+
+[[test]]
+name = "serve"
+required-features = ["mcp"]

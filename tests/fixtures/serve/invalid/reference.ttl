@@ -1,0 +1,5 @@
+# Spec 04, AC3 and 04.5: a Turtle file given in place of ontology.toml is not read (exit 2).
+@prefix ex: <https://example.com/acme#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+ex:Claim a owl:Class .

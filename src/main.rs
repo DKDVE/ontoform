@@ -22,6 +22,9 @@ enum Command {
     /// Draft a fresh ontology.toml from a DDL through an LLM pipeline (needs the `extract`
     /// feature, on by default). Every model call goes through the --cache file.
     Extract(extract::ExtractArgs),
+    /// Serve an ontology to MCP clients over stdio (needs the `mcp` feature). Reads the file
+    /// once at start; never queries a database or calls an LLM.
+    Serve(serve::ServeArgs),
 }
 
 fn main() -> ExitCode {
@@ -41,6 +44,7 @@ fn run(cli: Cli) -> anyhow::Result<u8> {
         Command::Check(args) => check::run(&args),
         Command::Eval(args) => eval::run(args).map(|()| 0),
         Command::Extract(args) => extract::run(args).map(|()| 0),
+        Command::Serve(args) => serve::run(args),
     }
 }
 
@@ -245,6 +249,80 @@ mod extract {
             extraction.live_calls
         );
         Ok(())
+    }
+}
+
+/// `serve` in a build without the `mcp` feature: refuses with a message.
+#[cfg(not(feature = "mcp"))]
+mod serve {
+    use clap::Args;
+
+    /// Any flags; this build cannot run `serve`.
+    #[derive(Debug, Args)]
+    pub struct ServeArgs {
+        /// Ignored.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
+        rest: Vec<String>,
+    }
+
+    /// Refuses: `serve` is not built in.
+    pub fn run(args: ServeArgs) -> anyhow::Result<u8> {
+        let _ = args.rest;
+        anyhow::bail!("this ontoform was built without the `mcp` feature; rebuild with --features mcp")
+    }
+}
+
+/// `ontoform serve` (spec 04).
+#[cfg(feature = "mcp")]
+mod serve {
+    use std::io::Write;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    use anyhow::Context;
+    use clap::Args;
+    use ontoform::check::{check_without_schema, exit_code, load_ontology, render_human};
+    use ontoform::ontology::Parsed;
+    use ontoform::serve::{serve_stdio, Index};
+
+    /// Flags of `ontoform serve`.
+    #[derive(Debug, Args)]
+    pub struct ServeArgs {
+        /// The ontology file.
+        #[arg(default_value = "ontology.toml")]
+        ontology: PathBuf,
+    }
+
+    /// Checks the ontology without a DDL, prints every diagnostic on stderr, and serves it
+    /// unless one is an error (exit code 1). Unreadable input is a `CheckError` (exit code 2).
+    pub fn run(args: ServeArgs) -> anyhow::Result<u8> {
+        let (source, parsed) = load_ontology(&args.ontology)?;
+        let diagnostics = check_without_schema(&parsed);
+        let file = args.ontology.display().to_string();
+        let mut stderr = std::io::stderr().lock();
+        stderr
+            .write_all(render_human(&file, &diagnostics).as_bytes())
+            .and_then(|()| stderr.flush())
+            .context("writing the diagnostics")?;
+        drop(stderr);
+        if exit_code(&diagnostics, false) != 0 {
+            return Ok(1);
+        }
+        // An unsupported format is an error diagnostic, so only a format-1 file gets here.
+        let Parsed::Supported(ontology) = parsed else {
+            return Ok(1);
+        };
+        let file_name = args
+            .ontology
+            .file_name()
+            .map_or(file, |n| n.to_string_lossy().into_owned());
+        let index = Arc::new(Index::new(ontology, source, file_name));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .context("starting the async runtime")?;
+        runtime.block_on(serve_stdio(index))?;
+        Ok(0)
     }
 }
 
