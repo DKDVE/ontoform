@@ -856,6 +856,24 @@ builds `cargo build --release` and `cargo build --release --no-default-features`
 stripped with `strip` on a copy, and all sizes go into this spec with date and commit (AC10),
 together with the clean default-features build time before and after (two runs each).
 
+### Measurements (build, steps 1 and 8)
+
+Release profile of `Cargo.toml` (`lto = true`, `codegen-units = 1`, `opt-level = "s"`), rustc
+1.100.1, Linux x86-64 (WSL2), 8 cores; each build from an empty target directory, the binary
+stripped with `strip` on a copy. Before: `main` at `454d31f`, measured 2026-12-23. After: the
+branch at `d008db3` (step 7), measured 2026-12-25; the commits after it change no dependency.
+
+| Build | Stripped binary, before | Stripped binary, after | Clean build time, before | Clean build time, after |
+|---|---|---|---|---|
+| default features | 3,251,192 bytes | 9,748,728 bytes | 102 s, 59 s | 306 s, 215 s |
+| `--no-default-features` | 3,251,192 bytes | 3,255,592 bytes | 68 s, 61 s | 63 s, 68 s |
+
+The default binary is 6,497,536 bytes (3.0×) larger, and its clean build takes about 3.6× as
+long. That is the cost to "lightweight" this spec names under Effect on the three goals. The
+`--no-default-features` build, the one `check` ships in, grows by 4,400 bytes: the shared alias
+rule and the DDL's primary keys and type names. Its build time does not change beyond the
+run-to-run spread.
+
 ### Risks of this plan
 
 - **Cut-off replies are not cached** (accepted, P2). `CachedExecutor` caches no error
