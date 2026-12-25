@@ -1,6 +1,6 @@
 # 03 — `eval`: baseline, generated and reference ontologies
 
-**Status:** In progress
+**Status:** Ready to merge
 **Backlog item:** 03 · **Depends on:** 00, 01, 02
 
 Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
@@ -116,11 +116,11 @@ Further decisions for this item (2026-12-22, fourth round: code values):
 
 ## Acceptance criteria
 
-- [ ] AC1 — `ontoform eval` runs three arms — `schema`, `generated`, `reference` — over the same
+- [x] AC1 — `ontoform eval` runs three arms — `schema`, `generated`, `reference` — over the same
   44 questions with the same model, prompt template (apart from the context section), scoring,
   run count and channel (the prompt); the test fails if any of these differ between arms in the
   recorded run configuration. (checked by: `tests/eval.rs::arms_differ_only_in_context`)
-- [ ] AC2 — A replay of the committed caches with no API key set and an inner executor that fails
+- [x] AC2 — A replay of the committed caches with no API key set and an inner executor that fails
   on any call prints Markdown and JSON reports byte-identical to the committed expected reports.
   (checked by: `tests/eval.rs::reports_replay_offline`)
 - [x] AC3 — Each report states, per arm, overall and per quadrant: questions and the `correct`,
@@ -168,10 +168,10 @@ Further decisions for this item (2026-12-22, fourth round: code values):
   (item 02, Decision 02.26; 02.30 added to this sentence 2026-12-25 with the person's
   authorisation).
   (checked by: `tests/eval.rs::report_states_limits`)
-- [ ] AC10 — Every model call goes through dag-agent's `ResponseCache`: with an inner executor
+- [x] AC10 — Every model call goes through dag-agent's `ResponseCache`: with an inner executor
   that fails on any call, a full replay of the committed caches still succeeds.
   (checked by: `tests/eval.rs::no_call_bypasses_cache`)
-- [ ] AC11 — The first recorded results are copied into the Results table below by a person from
+- [x] AC11 — The first recorded results are copied into the Results table below by a person from
   a live run, whatever they show. (checked by: `tests/eval.rs::spec_results_match_replay`, which
   compares that table with the report replayed in AC2)
 - [x] AC12 — `eval` refuses an alias model string with exit code 2 before any call, by the same
@@ -591,6 +591,15 @@ Added by Claude Code at the end of the build; nothing above was reworded.
   extends them to the committed files. AC2 and AC11 wait for the person's recording (step 9):
   `reports_replay_offline` and `spec_results_match_replay` are written and `#[ignore]`d; the mock
   part of AC2 runs as `reports_replay_offline_on_mock`.
+- **Step 10 (2026-12-25, after the person's recording of 2026-12-25).** AC1, AC2, AC10 and
+  AC11 are now ticked. `arms_differ_only_in_context` also checks the committed `run.toml`
+  files, their input pins and every committed cache entry's key. `no_call_bypasses_cache`
+  replays the committed caches. `reports_replay_offline` compares the library's and the
+  binary's (no API key) Markdown and JSON with `bench/results/eval/`.
+  `spec_results_match_replay` checks the Results rows. `verify.sh` has an "offline replay
+  (eval)" step for both formats. The invalid and cut-off replies are diagnosed in
+  `bench/results/eval/diagnosis.md`. The person decided on 2026-12-25 to keep the reference
+  arm as specified (Decision 03.1), R2RML prefix included.
 - **API differences from "Files and public API".** `ArmDetail::Reference` holds
   `files: Vec<InputFile>` (path and SHA-256 of each file) instead of `Vec<String>`, so section 6
   prints each file's SHA-256 without the renderer reading files. Also public:
