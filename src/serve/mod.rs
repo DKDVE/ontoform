@@ -6,6 +6,7 @@
 
 mod error;
 mod index;
+mod paths;
 mod search;
 
 pub use error::{CallError, ServeError};
