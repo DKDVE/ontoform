@@ -191,3 +191,37 @@ To settle in the spec, before recording:
   and how the two limits are compared.
 - What follows from the result, decided before it is seen: whether a later default changes, and
   that the committed 2048 results stay as recorded.
+
+## 12 — CI for this repository
+
+**Goal:** a GitHub Actions workflow that runs `cargo fmt --check`, clippy, the tests and the
+offline eval replay on every push and pull request, on the pinned MSRV (1.97.1) and on stable,
+so the checks of `.claude/scripts/verify.sh` hold on a clean machine and not only where
+`/verify` runs. Needed before item 07 publishes. Added 2026-12-25 by the person when settling
+item 04's plan, which puts its MSRV check in `verify.sh` because the repository has no CI.
+
+To settle in the spec:
+- Whether the workflow calls `verify.sh` or lists its steps, and which steps run on the MSRV
+  and which on stable (dev-dependencies are not held to the MSRV, item 04's plan).
+- That every action is pinned by commit SHA, not by tag, and how the pins are updated.
+- That the replay steps run with no API key, no provider URL and no network access to a
+  provider, as `verify.sh` requires.
+- Caching of the Cargo registry and target directory, and the build-time cost per run.
+
+## 13 — MCP eval arm
+
+**Goal:** an `eval` arm in which the agent reaches the generated ontology only through
+`ontoform serve`'s four tools (item 04), reported against item 03's `generated` arm, which
+pastes the whole file into the prompt, with the same model, questions, scoring and run count.
+Added 2026-12-25 by the person when settling item 04's plan: MCP is not an eval arm in 0.1
+(item 03, Decision 03.2), so nothing yet measures whether agents answer better, or spend fewer
+tokens, through the tools.
+
+To settle in the spec:
+- How the agent's LLM calls, including its tool-use turns, go through dag-agent's
+  `ResponseCache`, and how the tool results are kept deterministic on replay, so the arm replays
+  offline like the others; whether the server runs in process or over stdio.
+- The tool-call budget per question, and how a reply that runs out of calls is scored.
+- What is compared besides accuracy: context bytes or tokens sent, number of tool calls, with
+  item 03's interval rule (03.3).
+- Whether it uses the committed `bench/generated/acme-ontology.toml` and its pinned SHA-256.

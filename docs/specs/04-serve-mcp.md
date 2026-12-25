@@ -156,7 +156,8 @@ Further decisions for this item (2026-12-22, second round: code values, after it
 
 ## How
 
-Plan written 2026-12-25; revised the same day after the spec-reviewer's first pass.
+Plan written 2026-12-25; revised the same day after the spec-reviewer's passes, and again
+after the person settled the plan decisions (2026-12-25, "Decisions of the person" below).
 `path:line` citations are to `main` at `8f7b03a` (item 03 merged).
 Facts about rmcp 3.17.0 come from its crates.io record (`cargo info rmcp`, read 2026-12-25:
 Apache-2.0, `rust-version` 1.88) and its source as downloaded by Cargo; they have no
@@ -166,8 +167,8 @@ scratch crate that depends on ontoform at `0b61926` (a docs-only commit on
 
 ### Answers to the plan-stage questions
 
-The person gave preferences for all four on 2026-12-25 as input, not as decisions; this plan
-follows them. None changes an acceptance criterion.
+The person gave preferences for all four on 2026-12-25 and settled the plan on them the same
+day (see "Decisions of the person"). None changes an acceptance criterion.
 
 1. **Tool schemas (Open question 1).** Inputs and outputs are under Design, Tools.
    `explain_metric` returns the metric as the file defines it: its concept and that concept's
@@ -184,8 +185,8 @@ follows them. None changes an acceptance criterion.
    validation errors as tool execution errors for the same reason. JSON-RPC errors only for a
    malformed request (rmcp's own handling), an unknown tool (`-32602`, invalid params) and an
    unknown resource URI (`-32002`, resource not found; rmcp 3.17.0 sends `-32602` instead to
-   clients that negotiate protocol `2026-07-28` or newer). AC4's "returns an MCP error" is read
-   as an `isError: true` result. See "For the person", item 1.
+   clients that negotiate protocol `2026-07-28` or newer). AC4's "returns an MCP error" means an
+   `isError: true` result, bad arguments included (person, 2026-12-25).
 3. **rmcp version and features (Open question 3).** `rmcp = { version = "3.17",
    default-features = false, features = ["server", "transport-io"], optional = true }`. 3.17.0
    has superseded the 3.16.0 the spec cites; a release build of the scratch crate with `mcp` on
@@ -195,7 +196,8 @@ follows them. None changes an acceptance criterion.
    `tools/call` exchanges. The `initialize` response, the only one that names a version
    (`serverInfo.version`, set to ontoform's `CARGO_PKG_VERSION`, and `protocolVersion`), is
    checked field by field, not against a golden file. The MSRV check is a step in
-   `.claude/scripts/verify.sh` (Design, Gate). See "For the person", item 2, on CI.
+   `.claude/scripts/verify.sh` (Design, Gate); a CI workflow is backlog item 12 (person,
+   2026-12-25). rmcp `3.17` accepted by the person, 2026-12-25.
 4. **Search (Open question 4).** Case is ignored and matching is by whole words: "agent" finds
    a value meaning `Agent` and a concept named `Agent Commission`, not `agency` or
    `PolicyHolder`. Name matches come first, then concepts matched only through a value meaning,
@@ -203,19 +205,42 @@ follows them. None changes an acceptance criterion.
 
 ### Plan decisions
 
-Proposed with the plan for the person to accept or change. None changes an acceptance criterion.
+Proposed with the plan; the person settled them on 2026-12-25 ("Decisions of the person").
+Two details were worked out after those decisions and await the person: D2's foreign-key rule
+and D1's report of both `join_path` names (see "For the person"). None changes an acceptance
+criterion.
 
-- **D1 — Exact names.** `get_concept`, `explain_metric` and `join_path` look a name up exactly,
-  case and all. ontoform's names are unique only exactly (`duplicate-name`,
-  `src/check/free.rs:168`), so `Claim` and `claim` may both exist and a case-insensitive lookup
-  could be ambiguous. The not-found message points the agent to `search_concepts`.
-- **D2 — Direction.** `join_path` walks relationships in both directions. Each step says which
-  way it was walked; for a step walked backwards, `from`/`to`, the join pairs and the
-  cardinality are given in the walking direction (`one-to-many` read backwards is
-  `many-to-one`), so the agent can write the joins in order.
+- **D1 — Exact names, case-insensitive candidates.** `get_concept`, `explain_metric` and
+  `join_path` look a name up exactly, case and all. ontoform's names are unique only exactly
+  (`duplicate-name`, `src/check/free.rs:168`), so `Claim` and `claim` may both exist and a
+  case-insensitive lookup could be ambiguous. When there is no exact match, the `isError` result
+  lists every name of the same kind (concepts for `get_concept` and `join_path`, metrics for
+  `explain_metric`) that matches if case is ignored (both sides lowercased with
+  `str::to_lowercase`, as in Search), sorted by byte order (person, 2026-12-25). With none, it points the agent to `search_concepts`. For `join_path`, each of
+  `from` and `to` that has no exact match is reported, `from` first, as two sentences of the
+  forms below joined by a space (proposed, see "For the person").
+- **D2 — Direction, columns and foreign key.** `join_path` walks relationships in both
+  directions. Each step names the relationship, both concepts and their tables, the join columns
+  and which side holds the foreign key (person, 2026-12-25). Everything is given in the walking
+  direction: for a step walked backwards, `from`/`to`, the tables, the join pairs and the
+  cardinality are swapped (`one-to-many` read backwards is `many-to-one`), and `direction` says
+  `backward`, so the agent can write the joins in order. **Foreign-key side.** Format 1 declares
+  no foreign keys and `serve` reads no DDL (04.7), so the side is derived from the file, by one
+  rule: the side whose join columns are, as a set, exactly its concept's `key` is the referenced
+  side, and the other side holds the foreign key (`"foreign_key": "from"` or `"to"`). When both
+  sides or neither side match their keys, or either end has no table (and so no key), `"unknown"`. A step whose relationship has no join
+  pairs (an end without a table, such as ACME's `party`) has no `foreign_key` field: with no
+  columns, no side holds one. Cardinality is not used: it says how many rows match, not where
+  the column is, and a `one-to-one` gives no answer. On ACME, `claim_catastrophe`,
+  `coverage_claim` and `coverage_detail` all give `from` (`examples/acme/ontology.toml`: each
+  `to` side joins on exactly its key). `join_path`'s tool `description` says that
+  `foreign_key` is inferred from the ontology's keys, not read from the database. The rule is
+  this plan's, proposed after the person's decision (see "For the person").
 - **D3 — Same concept.** `join_path` from a concept to itself returns one path with no steps.
-- **D4 — Search cap.** `search_concepts` returns at most 25 concepts, with `"truncated": true`
-  when there were more, so one vague word cannot return a whole large ontology.
+- **D4 — Search cap.** `search_concepts` returns at most 25 concepts and reports
+  `"truncated": true` when it stops at 25 with more matches left, the same way `join_path` does
+  at 5 (person, 2026-12-25); otherwise `"truncated": false`. One vague word cannot return a
+  whole large ontology.
 - **D5 — Text, not structured content.** Each tool result has one `text` content item holding
   compact JSON, and no `structuredContent` or `outputSchema`, so the payload is sent once. The
   output shapes are described in each tool's `description`.
@@ -281,7 +306,7 @@ when the file has none.
 | `search_concepts` | `query` | `{"query", "results": [{"concept", "matched": "name" \| "value", "values": [{"attribute", "code", "meaning"}]}], "truncated"}` |
 | `get_concept` | `name` | `{"name", "description"?, "table"?, "key"?, "attributes": [{"name", "column", "description"?, "values"?: {code: meaning}}], "relationships": [{"name", "from", "to", "cardinality", "description"?}], "metrics": [name]}` |
 | `explain_metric` | `name` | `{"name", "description"?, "concept", "table", "aggregation", "measure", "filter"?, "grain": [{"attribute", "column"}]}` |
-| `join_path` | `from`, `to` | `{"from", "to", "paths": [{"steps": [{"relationship", "from", "to", "direction": "forward" \| "backward", "cardinality", "join": [{"from", "to"}], "description"?}]}], "truncated"}` |
+| `join_path` | `from`, `to` | `{"from", "to", "paths": [{"steps": [{"relationship", "from", "from_table"?, "to", "to_table"?, "direction": "forward" \| "backward", "cardinality", "join": [{"from", "to"}], "foreign_key"?: "from" \| "to" \| "unknown", "description"?}]}], "truncated"}` |
 
 Relationship descriptions are returned because some relationships differ only there: ACME's
 `party_as_holder` and `party_as_agent` link the same two concepts with no join pairs, and only
@@ -290,8 +315,11 @@ and none is about rules; the rules are in the resource. `get_concept`'s `relatio
 those with the concept at either end; its `metrics` are the
 metrics whose `concept` is this one. An attribute whose `values` is malformed cannot reach the
 server (`invalid-values` is an error, so `serve` refuses to start, AC3); an attribute without
-`values` has no `values` key (AC10). Error texts: ``no concept named `X`; search_concepts finds
-concepts by name or by the meaning of a coded value``, ``no metric named `X` ``, ``no path between
+`values` has no `values` key (AC10). In `join_path`, `join` pairs are column names of
+`from_table` and `to_table`, and `foreign_key` follows D2. Error texts: ``no concept named `X`;
+names that match if case is ignored: `x`, `y` `` (sorted) when there are any, else ``no concept
+named `X`; search_concepts finds concepts by name or by the meaning of a coded value``; the same
+two forms for metrics (``no metric named `X` ``…); ``no path between
 `X` and `Y`: no chain of relationships links them``, ``the query `X` has no words``, and for
 arguments ``search_concepts needs a string field `query` `` or ``get_concept has no field `X` ``.
 All are `isError: true` results.
@@ -407,9 +435,9 @@ The tests are synchronous `#[test]`s; nothing in them is async.
 | Test | Checks |
 |---|---|
 | `lists_tools_and_resource` | AC1: `initialize` succeeds with `tools` and `resources` capabilities and `serverInfo.name` `ontoform`; `tools/list` and `resources/list` equal `listing/*.json` byte for byte; every stdout line parses as a JSON-RPC message. |
-| `golden_responses` | AC2: every `golden/<case>.request.json` gets exactly `<case>.response.json`, all cases in one session. Cases: two searches (one by name, one through a value), `get_concept` on `claim`, `explain_metric` on `open_claims_by_status`, `join_path` `claim` → `policy_coverage_detail` (through a third), `party` → `agreement_party_role` (two paths), and `resources/read`. |
+| `golden_responses` | AC2: every `golden/<case>.request.json` gets exactly `<case>.response.json`, all cases in one session. Cases: two searches (one by name, one through a value), `get_concept` on `claim`, `explain_metric` on `open_claims_by_status`, `join_path` `claim` → `policy_coverage_detail` (through a third; its first step walks `coverage_claim` backwards, so `"foreign_key": "to"`, and its second gives `"from"`), `party` → `agreement_party_role` (two paths), and `resources/read`. |
 | `refuses_invalid_ontology` | AC3: an error-level fixture exits 1, a missing file and a Turtle file exit 2, stdout is empty in all three; a warnings-only fixture (an abstract concept) starts and prints its warning on stderr only. |
-| `unknown_name_is_an_error` | AC4: unknown concept, unknown metric, a `join_path` between unlinked concepts and a missing argument each return `isError: true` with a text naming the item; an unknown tool returns JSON-RPC `-32602` and an unknown resource URI `-32002` (the code for `2025-11-25`); a valid request after them still succeeds. |
+| `unknown_name_is_an_error` | AC4: unknown concept, unknown metric, a `join_path` between unlinked concepts and a missing argument (and `get_concept "CLAIM"`, whose text lists `claim`) each return `isError: true` with a text naming the item; an unknown tool returns JSON-RPC `-32602` and an unknown resource URI `-32002` (the code for `2025-11-25`); a valid request after them still succeeds. |
 | `responses_are_deterministic` | AC7: 100 server sessions, each sending every AC2 request once with its fixed id; every response equals the first session's byte for byte (ids are never reused within a session, as MCP requires). |
 | `no_reload` | AC9: serve a copy in a temp directory, change the file on disk, and the same `get_concept` and `resources/read` answers are unchanged. |
 | `values_in_concepts_and_search` | AC10: on `values.toml`, `get_concept "Party Role"` and `search_concepts "agent"` equal their golden responses; an attribute without `values` has no `values` key. |
@@ -417,8 +445,10 @@ The tests are synchronous `#[test]`s; nothing in them is async.
 
 Unit tests in `src/serve/`: word splitting (`PolicyHolder`, `party_as_agent`, non-ASCII),
 "party role" matching `agreement_party_role` by name,
-phrase matching, result order, the 25 cap, the 5-path cap with `truncated`, backwards steps
-(cardinality reversed, join pairs swapped), same concept (D3), an unknown tool as
+phrase matching, result order, the 25 cap with `truncated` true at 26 matches and false at 25,
+the 5-path cap with `truncated`, backwards steps (cardinality, tables, join pairs and
+`foreign_key` swapped), the foreign-key rule (key on one side, on both, on neither, one end without a table, no
+join pairs), case-insensitive candidates (none, one, several sorted, `from` and `to` both missing), same concept (D3), an unknown tool as
 `CallError::UnknownTool`, and missing, extra and non-string arguments as `isError: true`
 outputs whose text names the field. Proptest invariants on generated small graphs: every returned path has the
 shortest length found by breadth-first search, paths are sorted and distinct, no more than 5 are
@@ -458,15 +488,30 @@ Each step is one commit; tests first where the step has behaviour.
    clean build times under Measurements.
 10. rust-reviewer on `git diff main...HEAD`, fixes, `/verify`, tick criteria, `Ready to merge`.
 
+### Decisions of the person
+
+Settled on 2026-12-25:
+
+1. AC4's "an MCP error" means a tool result with `isError: true`, bad arguments included;
+   JSON-RPC errors only for malformed requests, unknown tools and an unknown resource (Answer 2).
+2. The MSRV check goes in `verify.sh` as planned. Two backlog items were added: 12, CI for this
+   repository (needed before item 07 publishes), and 13, an MCP eval arm against item 03's
+   `generated` arm.
+3. rmcp `3.17` (Answer 3).
+4. D1: a not-found result lists the names that match if case is ignored, sorted.
+5. D2: each `join_path` step names the relationship, both concepts, the columns and which side
+   holds the foreign key.
+6. D4: `search_concepts` reports `"truncated": true` when it stops at 25, as `join_path` does.
+7. D3, D5, D6 and D7 accepted as written.
+
 ### For the person
 
-1. **AC4's wording.** AC4 says "returns an MCP error". With `isError: true` (your preference 2)
-   the error is a successful JSON-RPC response whose result is marked as an error; the plan
-   reads AC4 that way. If AC4 meant a JSON-RPC error object, the preference conflicts with it.
-2. **"Check that in CI".** From this item on, every `/verify` run fails on a machine without
-   the 1.97.1 toolchain (installed on this one). The repository has no CI workflow; item 06's GitHub Action is for
-   ontoform's users, not for this repository. The MSRV check therefore lands in
-   `.claude/scripts/verify.sh`, which is written to be safe to run in CI, and runs wherever
-   `/verify` runs. A CI workflow that runs it would be a new backlog item.
-3. **Version.** The spec's sources cite rmcp 3.16.0; the plan pins `3.17` (the current minor on
-   2026-12-25). The spec text is not changed.
+Worked out after the decisions above; confirm or change:
+
+1. **D2's foreign-key rule.** The file declares no foreign keys, so the side is inferred: the
+   side whose join columns are exactly its concept's `key` is referenced, the other holds the
+   foreign key; `"unknown"` when both or neither match or an end has no table; no
+   `foreign_key` field when the relationship has no join pairs. On ACME it gives `from` for all
+   three relationships with joins.
+2. **D1 for `join_path`.** When both `from` and `to` lack an exact match, both are reported,
+   `from` first, in one `isError` text.

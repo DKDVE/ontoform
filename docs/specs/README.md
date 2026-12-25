@@ -47,3 +47,5 @@ settle are in [BACKLOG.md](BACKLOG.md).
 | 08 | Schema plus ontology arm | — | Not started |
 | 09 | Reference arm mapped to the SQLite copy | — | Not started |
 | 10 | Output-token limit | — | Not started |
+| 12 | CI for this repository | — | Not started |
+| 13 | MCP eval arm | — | Not started |
