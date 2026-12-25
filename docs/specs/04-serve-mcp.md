@@ -156,4 +156,284 @@ Further decisions for this item (2026-12-22, second round: code values, after it
 
 ## How
 
-_Left empty until Status is `Approved`._
+Plan written 2026-12-25. `path:line` citations are to `main` at `8f7b03a` (item 03 merged).
+Facts about rmcp 3.17.0 come from its crates.io record (`cargo info rmcp`, read 2026-12-25:
+Apache-2.0, `rust-version` 1.88) and its source as downloaded by Cargo; they have no
+`path:line`. Dependency counts come from `cargo tree -e normal --prefix none --no-dedupe` on a
+scratch crate that depends on ontoform at `0b61926` (same `Cargo.toml` and `Cargo.lock` as
+`8f7b03a`) and adds rmcp as below, run 2026-12-25.
+
+### Answers to the plan-stage questions
+
+The person gave preferences for all four on 2026-12-25 as input, not as decisions; this plan
+follows them. None changes an acceptance criterion.
+
+1. **Tool schemas (Open question 1).** Inputs and outputs are under Design, Tools.
+   `explain_metric` returns the metric as the file defines it: its concept and that concept's
+   table, aggregation, measure, the `filter` expression verbatim, the grain attributes with their
+   columns, and the description. A metric's only expression in format 1 is `filter`
+   (`src/ontology/model.rs:132`). It never generates SQL. `join_path` returns every shortest
+   path, counted in relationships, in a fixed order (by the sequence of concept names along the
+   path, then by the sequence of relationship names), at most **5** paths; the result says
+   `"truncated": true` when there were more.
+2. **Errors (Open question 2).** "Not found" (concept, metric) and "no path" are tool results
+   with `isError: true` whose text is one sentence naming the item, so the agent can read it and
+   try again. JSON-RPC errors only for a malformed request, an unknown tool, arguments that do
+   not match the tool's input schema, and an unknown resource URI. This is how the MCP
+   specification separates tool execution errors from protocol errors; AC4's "returns an MCP
+   error" is read as the former. See "For the person", item 1.
+3. **rmcp version and features (Open question 3).** `rmcp = { version = "3.17",
+   default-features = false, features = ["server", "transport-io"], optional = true }`. 3.17.0
+   has superseded the 3.16.0 the spec cites; a release build of the scratch crate with `mcp` on
+   toolchain 1.97.1 succeeded (2026-12-25). No `macros` feature: the server implements rmcp's
+   `ServerHandler` by hand (four tools), which keeps `rmcp-macros` out of the build. Version
+   strings: the golden files hold only `tools/list`, `resources/list`, `resources/read` and
+   `tools/call` exchanges. The `initialize` response, the only one that names a version
+   (`serverInfo.version`, set to ontoform's `CARGO_PKG_VERSION`, and `protocolVersion`), is
+   checked field by field, not against a golden file. The MSRV check is a step in
+   `.claude/scripts/verify.sh` (Design, Gate). See "For the person", item 2, on CI.
+4. **Search (Open question 4).** Case is ignored and matching is by whole words: "agent" finds
+   a value meaning `Agent` and a concept named `Agent Commission`, not `agency` or
+   `PolicyHolder`. Name matches come first, then concepts matched only through a value meaning,
+   each group sorted by concept name. Details under Design, Search.
+
+### Plan decisions
+
+Proposed with the plan for the person to accept or change. None changes an acceptance criterion.
+
+- **D1 — Exact names.** `get_concept`, `explain_metric` and `join_path` look a name up exactly,
+  case and all. ontoform's names are unique only exactly (`duplicate-name`,
+  `src/check/free.rs:168`), so `Claim` and `claim` may both exist and a case-insensitive lookup
+  could be ambiguous. The not-found message points the agent to `search_concepts`.
+- **D2 — Direction.** `join_path` walks relationships in both directions. Each step says which
+  way it was walked; for a step walked backwards, `from`/`to`, the join pairs and the
+  cardinality are given in the walking direction (`one-to-many` read backwards is
+  `many-to-one`), so the agent can write the joins in order.
+- **D3 — Same concept.** `join_path` from a concept to itself returns one path with no steps.
+- **D4 — Search cap.** `search_concepts` returns at most 25 concepts, with `"truncated": true`
+  when there were more, so one vague word cannot return a whole large ontology.
+- **D5 — Text, not structured content.** Each tool result has one `text` content item holding
+  compact JSON, and no `structuredContent` or `outputSchema`, so the payload is sent once. The
+  output shapes are described in each tool's `description`.
+- **D6 — Resource URI.** The ontology file is the resource `ontoform://ontology` with `name` the
+  file's base name, `mimeType` `application/toml`, and its text as read at start (AC9). A
+  `file://` URI would carry an absolute path that differs per machine and breaks the goldens.
+- **D7 — Runtime.** `serve` builds a current-thread tokio runtime; the index is an `Arc` of
+  read-only data, so nothing is locked and every future is `Send`.
+
+### Design
+
+**Module `src/serve/` (Cargo feature `mcp`).** The tool logic is synchronous and knows nothing of
+MCP; rmcp is used only in `server.rs`. That keeps the benchmark (AC6) and the unit tests off the
+transport.
+
+```rust
+// src/serve/mod.rs
+pub use error::ServeError;
+pub use index::Index;
+pub use tools::{call_tool, tool_specs, CallError, ToolOutput, ToolSpec};
+pub use server::serve_stdio;
+
+// src/serve/index.rs — built once at start (04.4)
+pub struct Index { /* ontology, source text, file name, name → concept/metric maps,
+                      adjacency list of relationships in both directions */ }
+impl Index {
+    /// `ontology` must have passed `check_without_schema` with no error.
+    pub fn new(ontology: Ontology, source: String, file_name: String) -> Index;
+    pub fn source(&self) -> &str;
+    pub fn file_name(&self) -> &str;
+}
+
+// src/serve/tools.rs
+pub struct ToolSpec { pub name: &'static str, pub description: &'static str,
+                      pub input_schema: serde_json::Value }
+pub fn tool_specs() -> Vec<ToolSpec>;              // fixed order: search_concepts, get_concept,
+                                                   // explain_metric, join_path
+pub struct ToolOutput { pub text: String, pub is_error: bool }
+pub enum CallError { UnknownTool(String), InvalidArguments { tool: &'static str, reason: String } }
+pub fn call_tool(index: &Index, name: &str,
+                 arguments: &serde_json::Map<String, serde_json::Value>)
+                 -> Result<ToolOutput, CallError>;
+
+// src/serve/server.rs
+pub async fn serve_stdio(index: Arc<Index>) -> Result<(), ServeError>;
+
+// src/serve/error.rs — thiserror
+pub enum ServeError { Transport(String) }
+```
+
+Outputs are serialized from structs with `#[derive(Serialize)]` and `serde_json::to_string`, so
+field order is the struct's and maps are `BTreeMap`s: the same request gives the same bytes
+(AC7). Input schemas are written by hand as `serde_json::json!` values (every field a string,
+`additionalProperties: false`); `CallError::InvalidArguments` becomes JSON-RPC `-32602`,
+`UnknownTool` likewise.
+
+**Tools.** Every list follows file order unless it says otherwise; optional fields are omitted
+when the file has none.
+
+| Tool | Input | Output (JSON) |
+|---|---|---|
+| `search_concepts` | `query` | `{"query", "results": [{"concept", "matched": "name" \| "value", "values": [{"attribute", "code", "meaning"}]}], "truncated"}` |
+| `get_concept` | `name` | `{"name", "description"?, "table"?, "key"?, "attributes": [{"name", "column", "description"?, "values"?: {code: meaning}}], "relationships": [{"name", "from", "to", "cardinality"}], "metrics": [name]}` |
+| `explain_metric` | `name` | `{"name", "description"?, "concept", "table", "aggregation", "measure", "filter"?, "grain": [{"attribute", "column"}]}` |
+| `join_path` | `from`, `to` | `{"from", "to", "paths": [{"steps": [{"relationship", "from", "to", "direction": "forward" \| "backward", "cardinality", "join": [{"from", "to"}]}]}], "truncated"}` |
+
+`get_concept`'s `relationships` are those with the concept at either end; its `metrics` are the
+metrics whose `concept` is this one. An attribute whose `values` is malformed cannot reach the
+server (`invalid-values` is an error, so `serve` refuses to start, AC3); an attribute without
+`values` has no `values` key (AC10). Error texts: ``no concept named `X`; search_concepts finds
+concepts by name or by the meaning of a coded value``, ``no metric named `X` ``, ``no path between
+`X` and `Y`: no chain of relationships links them``, ``the query `X` has no words``.
+
+**Search.** A word is a maximal run of characters for which `char::is_alphanumeric` holds,
+lowercased with `str::to_lowercase`; `_`, `-`, spaces and punctuation separate words, and
+`PolicyHolder` is one word, `policyholder`. A text matches the query when the query's words occur
+as a contiguous run of the text's words. The texts are each concept's name (`matched: "name"`)
+and each meaning in each attribute's `values` (`matched: "value"` when the name did not match).
+`values` lists every value whose meaning matched, for both kinds of result, sorted by attribute
+file order then code. Results: name matches sorted by concept name (byte order), then value-only
+matches sorted by concept name; the first 25 are returned (D4). On AC10's fixture, "agent"
+returns `Agent Commission` (`name`) and then `Party Role` (`value`, attribute and code `AG`).
+
+**Join paths.** Breadth-first search over concepts with relationships as undirected edges, which
+finds the shortest length; then every path of that length is enumerated (each concept visited at
+most once per path), sorted by (concept names along the path, relationship names), and the
+first 5 kept. On ACME, `party` → `agreement_party_role` has two shortest paths (`party_as_agent`
+and `party_as_holder`, `examples/acme/ontology.toml`), ordered by relationship name; `claim` →
+`policy_coverage_detail` goes through `claim_coverage` (AC2).
+
+**Server (`src/serve/server.rs`).** A struct holding `Arc<Index>` implements rmcp's
+`ServerHandler`: `get_info` advertises the `tools` and `resources` capabilities and
+`serverInfo { name: "ontoform", version: CARGO_PKG_VERSION }`; `list_tools`, `call_tool`,
+`list_resources` and `read_resource` delegate to `tools.rs` and the index. `serve_stdio` runs it
+on `rmcp::transport::stdio()` until stdin closes. No tracing subscriber is installed, so stdout
+carries only rmcp's JSON-RPC lines (AC1).
+
+**CLI (`src/main.rs`).** `ontoform serve [ONTOLOGY]` (default `ontology.toml`), with no other
+flags. It reads and parses the file through a new `check::load_ontology(path) ->
+Result<(String, Parsed), CheckError>` (the first half of `check::load`, `src/check/mod.rs:83`,
+which then calls it), so a missing or unparsable file, including a Turtle file, is a
+`CheckError` and exits 2 as for `check` (`src/main.rs:54`). It runs `check_without_schema`,
+prints every diagnostic with `render_human` to **stderr**, exits 1 if any is an error (an
+unsupported format included, as in `check`), and otherwise serves. In a build without `mcp`,
+`serve` refuses with a message and exit 1, as `extract` does without its feature
+(`src/main.rs:124`).
+
+**Cargo.** `mcp = ["dep:rmcp", "dep:tokio", "dep:serde_json"]`, `default = ["extract", "mcp"]`;
+`[[test]] serve` and `[[bench]] serve` require `mcp`; `[[test]] manifest` has no requirement.
+rmcp's `transport-io` itself turns on tokio's `io-std`.
+
+**Gate (`.claude/scripts/verify.sh`).**
+- AC5: `cargo tree -e normal --no-default-features --features mcp --prefix none` must not list
+  `dag-agent`, `rusqlite`, `reqwest` or `hyper`; then `cargo test --no-default-features
+  --features mcp --test serve`.
+- MSRV: `cargo +1.97.1 check` and `cargo +1.97.1 check --no-default-features --features mcp`
+  (library and binary; dev-dependencies are not held to the MSRV). If the 1.97.1 toolchain is
+  missing, the step fails and prints `rustup toolchain install 1.97.1`.
+
+### What rmcp adds to the dependencies
+
+Measured, not estimated (2026-12-25, method in the header):
+
+- **Default build** (`extract` + `mcp`): 7 crates more than today: `rmcp` 3.17.0, `jiff` 1.1.1,
+  `jiff-core` 1.1.1, `pastey` 0.2.4 (proc-macro), `tinyvec` 1.13.3,
+  `unicode-general-category` 1.1.0, `unicode-normalization` 0.1.26. **tokio gains nothing**: the
+  default build already compiles it with every feature (`full`) through `extract`'s
+  dependencies. `schemars`, `uuid`, `futures`, `tracing` and `serde_json`, which rmcp also uses,
+  are already there.
+- **`--no-default-features --features mcp`**: 79 crates against 37 for `--no-default-features`
+  (+42), among them tokio 1.55.0 with `rt`, `macros`, `io-std`, `io-util`, `net`, `sync` and
+  `time` only (no `rt-multi-thread`, `fs`, `process` or `signal`), `futures`, `tracing`,
+  `schemars` with its derive, `uuid`, `serde_json`, `jiff`. None of `dag-agent`, `rusqlite`,
+  `reqwest`, `hyper` (AC5).
+- **`--no-default-features`** (`check` only): unchanged; the existing gate step keeps rmcp out
+  (`verify.sh`, `no_llm_in_default_build`).
+
+Binary sizes are not estimated here (`CLAUDE.md`). Step 1 records the stripped release binary for
+`--no-default-features` and for the default build before any change; step 9 records
+`--no-default-features`, `--no-default-features --features mcp` (AC8) and the default build
+after, with date and commit, under a Measurements heading in this section.
+
+### Files touched
+
+- `Cargo.toml`, `Cargo.lock`: rmcp, the `mcp` feature, default features, test and bench entries.
+- `src/lib.rs`: `#[cfg(feature = "mcp")] pub mod serve;` and its doc line.
+- New `src/serve/{mod,error,index,tools,search,paths,server}.rs`.
+- `src/check/mod.rs`: new public `load_ontology`; `load` calls it (no behaviour change).
+- `src/main.rs`: the `serve` subcommand, and its stub without `mcp`.
+- New `tests/serve.rs`, `tests/manifest.rs`, `benches/serve.rs`.
+- New `tests/fixtures/serve/`: `golden/<case>.request.json` and `<case>.response.json` pairs
+  for ACME, `listing/tools.json` and `listing/resources.json`, `values.toml` (AC10's fixture)
+  with its two golden pairs, and `invalid/` ontologies for AC3.
+- `.claude/scripts/verify.sh`: the AC5 and MSRV steps.
+- This spec: Measurements, ticked criteria.
+
+Public API changes: the new `ontoform::serve` module above, and `ontoform::check::load_ontology`.
+
+### Test plan
+
+`tests/serve.rs` starts the built binary (`CARGO_BIN_EXE_ontoform serve <file>`) with piped
+stdin and stdout, sends `initialize` and `notifications/initialized`, then one JSON-RPC request
+per line, and reads one response line per request (timeout 10 s per line, on a reader thread).
+The tests are synchronous `#[test]`s; nothing in them is async.
+
+| Test | Checks |
+|---|---|
+| `lists_tools_and_resource` | AC1: `initialize` succeeds with `tools` and `resources` capabilities and `serverInfo.name` `ontoform`; `tools/list` and `resources/list` equal `listing/*.json` byte for byte; every stdout line parses as a JSON-RPC message. |
+| `golden_responses` | AC2: every `golden/<case>.request.json` gets exactly `<case>.response.json`. Cases: two searches (one by name, one through a value), `get_concept` on `claim`, `explain_metric` on `open_claims_by_status`, `join_path` `claim` → `policy_coverage_detail` (through a third), `party` → `agreement_party_role` (two paths), and `resources/read`. |
+| `refuses_invalid_ontology` | AC3: an error-level fixture exits 1, a missing file and a Turtle file exit 2, stdout is empty in all three; a warnings-only fixture (an abstract concept) starts and prints its warning on stderr only. |
+| `unknown_name_is_an_error` | AC4: unknown concept, unknown metric and a `join_path` between unlinked concepts each return `isError: true` with a text naming the item; a valid request after them still succeeds. |
+| `responses_are_deterministic` | AC7: each AC2 request sent 100 times in one session gives the same bytes every time. |
+| `no_reload` | AC9: serve a copy in a temp directory, change the file on disk, and the same `get_concept` and `resources/read` answers are unchanged. |
+| `values_in_concepts_and_search` | AC10: on `values.toml`, `get_concept "Party Role"` and `search_concepts "agent"` equal their golden responses; an attribute without `values` has no `values` key. |
+| `tests/manifest.rs::mcp_in_default_features` | AC8: reads `Cargo.toml` with `toml` and finds `mcp` in `features.default`. |
+
+Unit tests in `src/serve/`: word splitting (`PolicyHolder`, `party_as_agent`, non-ASCII),
+phrase matching, result order, the 25 cap, the 5-path cap with `truncated`, backwards steps
+(cardinality reversed, join pairs swapped), same concept (D3), unknown tool and bad arguments as
+`CallError`. Proptest invariants on generated small graphs: every returned path has the
+shortest length found by breadth-first search, paths are sorted and distinct, and no more than
+5 are returned.
+
+`benches/serve.rs` (AC6, `harness = false`): builds the `Index` for the ACME example, reads the
+AC2 tool requests from `tests/fixtures/serve/golden/`, makes 1,000 `call_tool` calls cycling
+through them on the release build, and prints p50, p99 and max. The build records the p99 here
+with the date, call count, machine and CPU, commit and "model: none, cache: none".
+
+### Cache and determinism
+
+No LLM call and no `ResponseCache`: the serve path has no dependency that can make one (AC5).
+No clock, randomness or hash-map iteration reaches an output: maps are `BTreeMap`s, lists follow
+file order or the stated sorts, and rmcp echoes request ids. Goldens contain no version strings
+(Answer 3). An rmcp upgrade that changes how it serializes a response (for example whether
+`isError: false` is written) changes golden bytes; that shows up as a failing `golden_responses`
+and is reviewed with the upgrade.
+
+### Steps
+
+Each step is one commit; tests first where the step has behaviour.
+
+1. Record the "before" binary sizes (default and `--no-default-features`) at `main`.
+2. `Cargo.toml`: rmcp and the `mcp` feature (not yet default). `check::load_ontology`.
+3. `src/serve/index.rs` and `search.rs` with unit tests.
+4. `src/serve/paths.rs` with unit and proptest tests.
+5. `src/serve/tools.rs`: schemas, dispatch, outputs, error texts, with unit tests.
+6. `src/serve/server.rs` and the `serve` subcommand with its stub; `lists_tools_and_resource`
+   and `refuses_invalid_ontology`.
+7. Golden fixtures and the remaining `tests/serve.rs` tests (AC2, AC4, AC7, AC9, AC10).
+8. `mcp` into `default` with `tests/manifest.rs`; `verify.sh` AC5 and MSRV steps; `/verify`
+   passes.
+9. `benches/serve.rs`; record AC6's p99 and AC8's sizes under Measurements.
+10. rust-reviewer on `git diff main...HEAD`, fixes, `/verify`, tick criteria, `Ready to merge`.
+
+### For the person
+
+1. **AC4's wording.** AC4 says "returns an MCP error". With `isError: true` (your preference 2)
+   the error is a successful JSON-RPC response whose result is marked as an error; the plan
+   reads AC4 that way. If AC4 meant a JSON-RPC error object, the preference conflicts with it.
+2. **"Check that in CI".** The repository has no CI workflow; item 06's GitHub Action is for
+   ontoform's users, not for this repository. The MSRV check therefore lands in
+   `.claude/scripts/verify.sh`, which is written to be safe to run in CI, and runs wherever
+   `/verify` runs. A CI workflow that runs it would be a new backlog item.
+3. **Version.** The spec's sources cite rmcp 3.16.0; the plan pins `3.17` (the current minor on
+   2026-12-25). The spec text is not changed.
