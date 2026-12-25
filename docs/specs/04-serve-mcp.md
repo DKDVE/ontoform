@@ -180,7 +180,8 @@ day (see "Decisions of the person"). None changes an acceptance criterion.
    `"truncated": true` when there were more.
 2. **Errors (Open question 2).** "Not found" (concept, metric), "no path", a query with no
    words, and arguments that do not fit the tool's input schema (a missing, extra or non-string
-   field) are tool results with `isError: true` whose text is one sentence naming the item or
+   field) are tool results with `isError: true` whose text is one sentence per missing name, in a fixed order (from before
+   to), each followed by its case-insensitive matches when there are any, naming the item or
    the field, so the agent can read it and try again. The MCP specification treats input
    validation errors as tool execution errors for the same reason. JSON-RPC errors only for a
    malformed request (rmcp's own handling), an unknown tool (`-32602`, invalid params) and an
@@ -218,8 +219,9 @@ criterion.
   lists every name of the same kind (concepts for `get_concept` and `join_path`, metrics for
   `explain_metric`) that matches if case is ignored (both sides lowercased with
   `str::to_lowercase`, as in Search), sorted by byte order (person, 2026-12-25). With none, it points the agent to `search_concepts`. For `join_path`, each of
-  `from` and `to` that has no exact match is reported, `from` first, as two sentences of the
-  forms below joined by a space (proposed, see "For the person"; accepted by the person, 2026-12-25).
+  `from` and `to` that has no exact match gets one sentence of the forms below, `from` before
+  `to`, each followed by its case-insensitive matches when there are any (Answer 2), the
+  sentences joined by a space (proposed, see "For the person"; accepted by the person, 2026-12-25).
 - **D2 — Direction, columns and foreign key.** `join_path` walks relationships in both
   directions. Each step names the relationship, both concepts and their tables, the join columns
   and which side holds the foreign key (person, 2026-12-25). Everything is given in the walking
@@ -518,5 +520,6 @@ Worked out after the decisions above; confirm or change (both accepted by the pe
    foreign key; `"unknown"` when both or neither match or an end has no table; no
    `foreign_key` field when the relationship has no join pairs. On ACME it gives `from` for all
    three relationships with joins.
-2. **D1 for `join_path`.** When both `from` and `to` lack an exact match, both are reported,
-   `from` first, in one `isError` text.
+2. **D1 for `join_path`.** When both `from` and `to` lack an exact match, both are reported in
+   one `isError` text: one sentence per missing name, `from` before `to`, each followed by its
+   case-insensitive matches when there are any (Answer 2).
