@@ -191,9 +191,9 @@ Further decisions for this item (2026-12-22, fourth round: code values):
 
 | Arm | Model | Temperature | Date | Runs | Cache | Context bytes | Overall (95% CI) | LQLS | HQLS | LQHS | HQHS |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| schema | _not yet recorded_ | | | | `bench/cache/schema/` | | | | | | |
-| generated | | | | | `bench/cache/generated/` | | | | | | |
-| reference | | | | | `bench/cache/reference/` | | | | | | |
+| schema | `openai:gpt-oss-120b` | not set (provider default; dag-agent 0.1.1 sends none) | 2026-12-22 | 5 | `bench/cache/schema/` | 6154 | 36.8% (24.5% – 49.5%) | 55.4% (33.8% – 75.4%) | 45.5% (18.2% – 72.7%) | 4.0% (0.0% – 14.0%) | 36.0% (12.0% – 62.0%) |
+| generated | `openai:gpt-oss-120b` | not set (provider default; dag-agent 0.1.1 sends none) | 2026-12-25 | 5 | `bench/cache/generated/` | 18494 | 43.6% (31.4% – 56.4%) | 47.7% (24.6% – 70.8%) | 70.9% (45.5% – 92.7%) | 24.0% (6.0% – 44.0%) | 28.0% (6.0% – 52.0%) |
+| reference | `openai:gpt-oss-120b` | not set (provider default; dag-agent 0.1.1 sends none) | 2026-12-25 | 5 | `bench/cache/reference/` | 56493 | 39.1% (28.6% – 50.5%) | 55.4% (36.9% – 73.8%) | 54.5% (30.9% – 78.2%) | 18.0% (4.0% – 36.0%) | 22.0% (6.0% – 40.0%) |
 
 Next to the `generated` row, the person records whether its draft was built with
 `--sample-values` and which columns it sampled, as the report states them (03.11).
