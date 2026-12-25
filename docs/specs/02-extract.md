@@ -1,6 +1,6 @@
 # 02 — `extract` via dag-agent
 
-**Status:** In progress
+**Status:** In review
 **Backlog item:** 02 · **Depends on:** 01
 
 Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
@@ -14,8 +14,11 @@ branch (`feat/00-acme-harness`); every other one points to one of:
 
 A person points `ontoform extract` at a DDL and, optionally, Markdown or text documentation and
 (with the opt-in `--sample-values`) the distinct values of low-cardinality text columns, and
-gets a fresh draft `ontology.toml` in the format of item 01 that passes `ontoform check`, except
-for an `error[missing-key]` on each concept whose table has no primary key (02.15). The
+gets a fresh draft `ontology.toml` in the format of item 01 in which every concept, attribute,
+relationship and metric has a description and no code value's meaning merely repeats the code
+(02.23, 02.24), and which passes `ontoform check` except for an `error[missing-key]` on each
+concept whose table has no primary key (02.15); a draft the model cannot bring there in 3
+repairs is refused rather than written. The
 draft is made by a five-node dag-agent pipeline, and every model response is recorded in a cache
 file. Running `extract` again with the same inputs and the same cache file gives the same draft
 byte for byte, without an API key or network, so a reviewer can reproduce exactly the draft that
@@ -152,6 +155,51 @@ diagnosis, and item 03's refusal of a draft without the sampling line.
   attribute is listed on stderr, and the run goes on. With sampling off, `extract` writes no
   `values` at all: any the model returns are dropped without a repair.
 
+Further decisions for this item (2026-12-25, seventh round: after the first ACME recording). The
+first recorded ACME draft (`tests/fixtures/extract/acme/expected.toml` as committed in `e65d870`,
+recorded 2026-12-25 with `openai:gpt-oss-120b`, 1 live run, 7 calls, cache
+`tests/fixtures/extract/acme/cache.jsonl` at the same commit; see The recording) passes `check` but
+carries almost no meaning: none of its 13 concepts, 47 attributes, 7 relationships or 8 rules has a
+description (its 9 metrics and the ontology itself have one), and each of its two `values` entries
+gives every code itself as its meaning (`Year = "Year"`, `AG = "AG"`, `PH = "PH"`), so 02.17's
+"propose a meaning for each" is not met in practice. The person decided:
+
+- **02.23 — Descriptions required.** Every concept, attribute, relationship and metric of the
+  reviewer's answer has a `description` that is not empty after trimming whitespace (as P5 tests
+  emptiness). A missing or empty one is a problem for the repair loop (02.4), one per entry,
+  naming the entry, worded exactly (the quotes are not part of the message): "concept `<c>` has
+  no description", "attribute `<a>` of concept `<c>` has no description", "relationship `<r>`
+  has no description", "metric `<m>` has no description". Rules are not covered: their
+  `statement` already says what they mean. The ontology's own top-level `description` is not
+  covered either: it is one line about the whole file, which the reviewer already writes.
+- **02.24 — Meanings differ from their codes.** With sampling on, each meaning of a code sampled
+  for that attribute's column in the attribute's `values` differs from its code when both are
+  trimmed and compared with case ignored. An echoed meaning is a problem for the repair loop, one
+  per code, worded exactly: "attribute `<a>` of concept `<c>`: meaning for code `<code>` repeats
+  the code; say what it means". Only sampled codes are judged: a key that was not sampled gets
+  02.22's problem only, never this one, so after the last repair it is dropped as 02.22 says. With
+  sampling off, `values` are dropped before this check (02.22), so it never applies.
+- **02.25 — No fallback.** Both checks use the existing repair loop of the reviewer (02.4, at most
+  3 repairs) and only the reviewer's answer; the four earlier answers are still read only for
+  their names (How, "What the model returns", and P4). A problem of 02.23 or 02.24 still present
+  after the third repair fails the run with exit code 1, prints the last attempt's problems and
+  writes no file (as AC5). Unlike an unsampled code (02.22), nothing is dropped to let the draft
+  through: when the last attempt's problems mix unsampled codes with problems of 02.23 or 02.24,
+  the run fails.
+- **02.26 — Disclosure.** 02.23 to 02.25 were added after seeing the first recorded ACME draft and
+  before any `eval` of the generated arm (item 03); item 03's report says so (item 03, AC9). They
+  are generic: their wording and the prompt text that carries them contain no multi-word ACME table
+  or column name (AC19) and none of ACME's sampled codes `AG`, `PH` and `Year`, case kept (AC22).
+  The first recording stays committed as evidence of why the rules were added (in git at `e65d870`
+  in any case; where its files sit once AC1's fixture is re-recorded is Open question 13); because
+  the preamble changes, its cache no longer replays the new pipeline, and AC1's draft comes from a
+  new recording by the person.
+
+These decisions stop thin descriptions and echoed meanings; they do not by themselves make the
+reviewer give a meaning for every sampled code: correcting an attribute may leave its `values`
+out, and removing an attribute is allowed (02.16, P4). Whether to require that is Open question
+16. Whether a meaning of only whitespace (`AG = " "`) counts as an echo is Open question 17.
+
 Because of 02.15, a `missing-key` error on a concept whose table has no primary key does not
 trigger a repair, since no model answer can fix it; the repair loop (02.4) acts on every other
 error.
@@ -162,13 +210,13 @@ error.
 |---|---|---|
 | Reproducible | + | Every model response goes through `ResponseCache`; a committed cache replays the draft byte for byte with no key or network. JSON-to-TOML conversion is deterministic (02.3). Sampled values enter the prompt in a fixed order, so they are part of the cache key; changed data means a new recording, not a silent drift. |
 | Lightweight | − | Adds dag-agent and its HTTP and LLM client dependencies, and the `extract` feature is on by default (02.9), so a plain build includes them. Containment: dag-agent is an optional dependency without its default `tui` feature (`dag-agent:Cargo.toml:70`), and the `--no-default-features` build used for `check` (item 01 AC5) excludes it; binary sizes with and without the feature are recorded (AC10). `--sample-values` reads CSV files with the `csv` crate only (02.20), not item 00's bundled SQLite (`Cargo.toml:18`). `csv` is today optional behind `eval` (`Cargo.toml:19`, `:37-48`) and would move into the default build through `extract`; no C build is added. |
-| Honest numbers | 0 | Produces no numbers. `--sample-values` gives the generated ontology data the schema-only arm never sees (on ACME, two text columns: the `AG`/`PH` codes and `Year`; see Risks), and the committed ACME draft uses it (02.21); the header records it (02.18) so item 03 reports it (03.11). Keeps the reference ontology, the R2RML mapping and the benchmark questions and gold SQL out of the inputs (02.2); it cannot rule out training-data leakage, which item 03 must report. |
+| Honest numbers | 0 | Produces no numbers. 02.23 to 02.25 were added after seeing the first ACME draft, before any `eval` of the generated arm, and item 03's report discloses that (02.26); their wording and prompt text contain no multi-word ACME table or column name and none of ACME's sampled codes `AG`, `PH` and `Year`, case kept (AC19, AC22). `--sample-values` gives the generated ontology data the schema-only arm never sees (on ACME, two text columns: the `AG`/`PH` codes and `Year`; see Risks), and the committed ACME draft uses it (02.21); the header records it (02.18) so item 03 reports it (03.11). Keeps the reference ontology, the R2RML mapping and the benchmark questions and gold SQL out of the inputs (02.2); it cannot rule out training-data leakage, which item 03 must report. |
 
 ## Non-goals
 
 - No hand-editing UI or interactive review: the output is a file for a pull request.
 - No guarantee that the draft is correct; only that it passes `check` (apart from the
-  `missing-key` errors of 02.15) and replays.
+  `missing-key` errors of 02.15), meets 02.23 and 02.24, and replays.
 - No updating of an existing ontology (02.5).
 - No reading of table data unless `--sample-values` is given (02.17); then only the distinct
   values of the text columns 02.20 selects, never whole rows, and no file other than a table's
@@ -300,6 +348,27 @@ error.
   handled the same way, every key counting as not sampled. With sampling off, a mock reply that
   contains `values` gives a draft with no `values` and makes no repair attempt (02.22).
   (checked by: `tests/extract.rs::unsampled_values_are_repaired_or_dropped`)
+- [ ] AC21 — A mock reviewer reply that leaves out the description of a concept, an attribute, a
+  relationship and a metric, or gives one of only whitespace, is sent back through the repair
+  loop with one problem per entry in the wording of 02.23; a rule without a description, and an
+  answer without the top-level `description`, are not problems. A reply that fixes them at attempt 2 writes the draft; one that never does is refused
+  after the third repair with exit code 1, the problems on stderr and no file (02.25), both
+  through the library and through the binary replaying the mock's cache, as AC5 does.
+  (checked by: `tests/extract.rs::missing_descriptions_are_repaired_then_refused`, with a mock
+  executor)
+- [ ] AC22 — With sampling on, a mock reviewer reply whose `values` give a code itself as its
+  meaning, including with other case or surrounding spaces (` ag ` for code `AG`), is sent back
+  through the repair loop with the problem of 02.24 naming the attribute and the code; a meaning
+  that differs is accepted. A reply that still echoes a code after the third repair is refused
+  with exit code 1, not 02.22's exit 0, with the echo problem among the printed problems and no
+  file (02.25), through the library and through the binary replaying the mock's cache. A key
+  that was not sampled and also echoes itself (`Zz = "zz"`) gets only 02.22's problem and is
+  dropped after the last repair with exit 0. With sampling off, an echoed meaning causes no
+  repair (02.22). The refused case also carries a key that was not sampled, and still exits 1
+  with no file (02.25). No preamble, template or fixed problem wording of 02.23 and 02.24 contains
+  `AG`, `PH` or `Year`, ACME's sampled codes, as a whole identifier with case kept (02.26).
+  (checked by: `tests/extract.rs::echoed_meanings_are_repaired_then_refused`, with a mock
+  executor)
 
 ## Constraints from CLAUDE.md
 
@@ -359,6 +428,15 @@ error.
 - **Invented codes.** `check` is DDL-only (item 01, Decision 01.19), so it cannot tell whether a
   `values` key occurs in the data; `extract` catches keys that were not sampled (02.22), but a
   person editing the file later can still add any code.
+- **Codes that are already words.** A code such as `Year` or `Active` already says what it
+  means, yet 02.24 needs a meaning that differs from it, so the model may pad it ("Yearly
+  amount") or keep echoing it and fail the run. On ACME, `Policy_Amount.Amount_Type_Code` holds
+  only `Year`. The rule stays as decided; a run that fails this way is reported as it is.
+- **Stricter drafts can fail.** 02.23 to 02.25 turn a thin draft from exit 0 into a repair and,
+  if the model keeps it thin, into exit 1 with no file. Descriptions also lengthen the reviewer's
+  answer, which a repair sends back as `previous_answer`, so a long schema reaches
+  `MAX_TOKENS` or the context limit (02.13) sooner. Either outcome is reported as it is; the
+  rules are not relaxed to make a recording pass.
 - **dag-agent's library API is unstable in 0.x** (`dag-agent:src/lib.rs:10`). A 0.2 release may
   break ontoform; the dependency is pinned to `0.1`.
 
@@ -417,8 +495,35 @@ error.
     in `<DIR>` (skipped, or a warning).
 12. (plan stage) Whether a field made only of whitespace counts as empty (02.20; item 01,
     Decision 01.20).
+13. (plan stage) Where the first ACME recording is kept as evidence (02.26) once AC1's fixture
+    holds the new recording, for example under `tests/fixtures/extract/acme-first/`, and that no
+    test replays it.
+14. (plan stage) How "case ignored" in 02.24 folds non-ASCII letters (ASCII only, or Unicode
+    lower case).
+15. (plan stage) How the preamble states 02.23 and 02.24, in generic wording (AC19, AC22).
+16. (not plan stage: it decides which drafts are accepted; raised 2026-12-25 by the spec review)
+    Must an attribute whose column was sampled carry a meaning for every sampled code, and must
+    the reviewer keep the attributes the `concepts` node gave? Without it, the reviewer can meet
+    02.23 and 02.24 by removing `values` or undescribed attributes (02.16 allows removing).
+    Proposal, for the person to decide: with sampling on, every attribute of a concept whose
+    table and column match a sampled column must have `values` with a meaning for each sampled
+    code; a missing code is a repair problem ("attribute `<a>` of concept `<c>` has no meaning for
+    code `<code>`") and, like 02.24, fails the run after the third repair. The proposal does not
+    make a sampled column appear as an attribute: removing whole entries stays allowed (02.16,
+    P4), so the `concepts` node or the reviewer can still leave the column out; requiring every
+    sampled column to be an attribute of the concept of its table is a further option. Alternative:
+    leave it out and say in Non-goals that `extract` does not guarantee meanings for every code.
+17. (not plan stage: it decides which drafts are accepted; raised 2026-12-25 by the spec review)
+    Whether a meaning that is empty after trimming whitespace is a problem like an echo under
+    02.24. Item 01 refuses only a meaning that is exactly empty
+    (`docs/specs/01-ontology-model-check.md:369`). Proposal: yes, worded "attribute
+    `<a>` of concept `<c>`: meaning for code `<code>` is blank; say what it means", as 02.23
+    treats a description of only whitespace.
 
 ## How
+
+Note (2026-12-25): this plan predates Decisions 02.23 to 02.26 and their criteria AC21 and AC22.
+It is amended at the next plan stage, after the person approves the spec again.
 
 Plan written 2026-12-23. Paths under `src/extract/`, `src/model_name.rs`, `src/hash.rs`,
 `tests/extract.rs` and `tests/fixtures/extract/` are new. Line references to `src/`, `Cargo.toml`,
@@ -954,15 +1059,23 @@ Each step: failing test first, then code, `cargo check`, one Conventional Commit
 Filled in by the person after step 9; read by `spec_record_matches_cache`.
 
 <!-- recording:start -->
-- model: (not recorded yet)
+- model: openai:gpt-oss-120b
 - temperature: not set (provider default; dag-agent 0.1.1 sends none)
-- date: (not recorded yet)
+- date: 2026-12-25
 - live runs: 1
-- model calls: (not recorded yet)
+- model calls: 7
 - cache: tests/fixtures/extract/acme/cache.jsonl
-- wall-clock: (not recorded yet)
+- wall-clock: 70 s
 - sample-values: bench/acme/data, threshold 50
 <!-- recording:end -->
+
+Filled in 2026-12-25 from the committed cache (7 lines, every `components.model`
+`openai:gpt-oss-120b`, every `ts` 2026-12-25) and the run's stderr summary (`extract: 7 model
+calls, 7 live, 70 s`), at the person's request. The 7 calls are one per earlier node and three
+for the reviewer, whose draft passed `check` at its second repair. This is the first recorded
+draft, kept as evidence for Decisions 02.23 to 02.26; it was made before those decisions, so a
+new recording replaces it as AC1's fixture. When the new recording fills the block above, these
+values are kept below it as "First recording (evidence, commit `e65d870`)".
 
 ### User-visible choices
 
