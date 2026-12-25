@@ -191,3 +191,26 @@ To settle in the spec, before recording:
   and how the two limits are compared.
 - What follows from the result, decided before it is seen: whether a later default changes, and
   that the committed 2048 results stay as recorded.
+
+## 11 — Eval cache hygiene
+
+**Goal:** close three gaps in item 03's offline checks that the rust-reviewer found on
+2026-12-25, so a stray or edited file under `bench/` cannot pass unnoticed. Added 2026-12-25 by
+the person.
+
+- **AC1 counts every file.** `arms_differ_only_in_context` fails on any file or question folder
+  in an arm's cache directory (`bench/cache/<arm>/`) that the arm's `run.toml` does not account
+  for: for example a `run-06.jsonl` when `runs = 5`, or a folder for a question the benchmark
+  does not have. Today it reads only the expected `run-01` to `run-NN` files of the 44 questions.
+- **AC11 reads only the Results table.** `spec_results_match_replay` looks for each Summary row
+  between spec 03's `### Results` heading and the next heading, not anywhere in the spec.
+- **The schema replay has no provider URL.** `verify.sh`'s "offline replay (schema)" step runs
+  with `DAG_AGENT_BASE_URL` unset as well as `OPENAI_API_KEY`, as the "offline replay (eval)"
+  step does.
+
+To settle in the spec:
+- Which files an arm's cache directory may hold besides `run.toml` and the run files (none
+  today), and whether the check covers `bench/cache/` as a whole (an unknown arm directory).
+- Whether the same count belongs in item 00's harness tests for the `schema` arm.
+- That none of the three changes alters a committed cache, report or number: they tighten
+  checks only.
