@@ -1,6 +1,6 @@
 # 03 — `eval`: baseline, generated and reference ontologies
 
-**Status:** Plan approved
+**Status:** In progress
 **Backlog item:** 03 · **Depends on:** 00, 01, 02
 
 Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
@@ -479,6 +479,13 @@ No new crate. `serde_json` (already compiled in the default build for `extract`)
 the `eval` feature too. Step 1 builds the stripped release binary with `--features eval` on
 `main` and step 8 again on the branch, and both numbers are recorded here, each with its cold
 `cargo build --release --features eval` time, machine and date.
+
+Measured (Intel Core i5-10300H, 8 threads, Linux 6.6 under WSL2, rustc 1.100.1, release profile
+of `Cargo.toml`, `strip` on the binary, cold target directory):
+
+| Build | Date | Stripped binary (bytes) | Cold build time |
+|---|---|---|---|
+| `main` at `1d55b1d`, `--features eval` | 2026-12-25 | 11,257,328 | 189 s |
 
 ### Cache and determinism
 
