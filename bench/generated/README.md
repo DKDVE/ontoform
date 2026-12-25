@@ -15,6 +15,11 @@ Nothing in `eval` reads item 02's fixture: this copy is kept apart from it so th
 expected draft for `extract`'s tests does not change the benchmark's input.
 
 This file changes only when a person commits a new draft, and the `generated` arm is then
-re-recorded in the same commit (`eval --arm generated --record`). `eval` refuses to replay the
-arm when the file's SHA-256 differs from the `input_sha256` in `bench/cache/generated/run.toml`
-(plan decision D3).
+re-recorded in the same commit. `eval` refuses the arm, with or without `--record`, when the
+file's SHA-256 differs from the `input_sha256` in `bench/cache/generated/run.toml` (plan
+decision D3), so the old recording is removed first:
+
+```bash
+rm -r bench/cache/generated
+cargo run --release --features eval -- eval --arm generated --record
+```

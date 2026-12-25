@@ -454,7 +454,7 @@ fn resolve_run(
             }
             check_model(&template.run.model)?;
             check_flags(config, template.run, &template.source)?;
-            return Ok(RunToml {
+            let run = RunToml {
                 model: template.run.model.clone(),
                 runs: template.run.runs,
                 node_id: NODE_ID.to_owned(),
@@ -466,7 +466,17 @@ fn resolve_run(
                 temperature: TEMPERATURE.to_owned(),
                 ontoform_version: env!("CARGO_PKG_VERSION").to_owned(),
                 input_sha256: None,
-            });
+            };
+            // The fields taken from this build must agree with the copied arm's (D2), or the
+            // new run.toml would disagree with it after live calls were paid for.
+            if let Some(field) = disagreement(template.run, &run) {
+                return Err(BenchError::ArmsDisagree {
+                    first: template.source.clone(),
+                    second: cache_dir.join(RUN_TOML).display().to_string(),
+                    field: field.to_owned(),
+                });
+            }
+            return Ok(run);
         }
         let model = config.model.clone().ok_or_else(|| {
             BenchError::Config("--record needs --model openai:<exact-version>".into())
@@ -787,7 +797,7 @@ pub async fn run_eval(
                 .collect(),
             context_bytes: arm.input.context.len(),
             largest_prompt_bytes: arm.largest_prompt_bytes,
-            input: arm.input.summary(),
+            input: arm.input.into_summary(),
             run: arm.run,
         });
     }

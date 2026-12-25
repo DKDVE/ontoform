@@ -253,6 +253,9 @@ async fn generated_arm_uses_checked_draft() {
             matches!(&error, BenchError::InputChanged { arm } if arm == "generated"),
             "{error}"
         );
+        assert!(error.to_string().contains(
+            "delete bench/cache/generated/ and run `ontoform eval --arm generated --record`"
+        ));
         assert_eq!(error.exit_code(), 2);
         assert_eq!(calls, 0);
     }
@@ -611,21 +614,24 @@ async fn report_has_required_fields() {
     }
 }
 
+/// The fixed sentences of AC9's paragraph.
+const LIMITS_FIXED: [&str; 4] = [
+    "This benchmark is small: 44 questions, 10–13 per quadrant",
+    "may have seen the public ACME benchmark and its reference ontology in training",
+    "Decisions 02.17 to 02.22 were designed after the schema arm's LQHS diagnosis of \
+     2026-12-22, which summarises the LQHS questions and compares replies with their gold \
+     results; `extract` itself never reads the questions or gold SQL (item 02, Decision 02.2)",
+    "Decisions 02.23 to 02.25 and 02.27 to 02.30 (descriptions required, value meanings \
+     that differ from their codes, a meaning for every sampled code, an attribute for every \
+     sampled column) were added after seeing the first recorded ACME draft and before any \
+     `eval` of the generated arm (item 02, Decision 02.26)",
+];
+
 /// AC9: the Limits paragraph has every statement; its one slot follows the draft's header,
 /// or says the draft was not read.
 #[tokio::test]
 async fn report_states_limits() {
-    let fixed = [
-        "This benchmark is small: 44 questions, 10–13 per quadrant",
-        "may have seen the public ACME benchmark and its reference ontology in training",
-        "Decisions 02.17 to 02.22 were designed after the schema arm's LQHS diagnosis of \
-         2026-12-22, which summarises the LQHS questions and compares replies with their gold \
-         results; `extract` itself never reads the questions or gold SQL (item 02, Decision 02.2)",
-        "Decisions 02.23 to 02.25 and 02.27 to 02.30 (descriptions required, value meanings \
-         that differ from their codes, a meaning for every sampled code, an attribute for every \
-         sampled column) were added after seeing the first recorded ACME draft and before any \
-         `eval` of the generated arm (item 02, Decision 02.26)",
-    ];
+    let fixed = LIMITS_FIXED;
     let cases = [
         (
             "# sample-values: yes; threshold 50; columns A.B, C.D",
@@ -928,7 +934,17 @@ async fn single_arm_json_is_comparison_json() {
     assert!(markdown.contains(TOKEN_STATEMENT));
     assert!(markdown.contains("| generated | `bench/cache/generated` |"));
     assert!(markdown.contains("Built with `--sample-values`: yes (threshold 50;"));
-    assert!(markdown.contains("Decisions 02.23 to 02.25 and 02.27 to 02.30"));
+    let bytes = arms[0]["context_bytes"].as_u64().unwrap();
+    assert_eq!(bytes, all["arms"][1]["context_bytes"].as_u64().unwrap());
+    assert!(markdown.contains(&format!(
+        "| generated | `bench/cache/generated` | {} | {bytes} |",
+        arms[0]["recorded"].as_str().unwrap()
+    )));
+    let limits = all["limits"].as_str().unwrap();
+    assert!(markdown.contains(&format!("## Limits\n\n{limits}\n")));
+    for sentence in LIMITS_FIXED {
+        assert!(markdown.contains(sentence), "{sentence}");
+    }
 
     // Without the draft: --arm reference (both formats) and --arm schema --format json.
     std::fs::remove_file(temp.path().join(DRAFT_PATH)).unwrap();
@@ -955,8 +971,19 @@ async fn single_arm_json_is_comparison_json() {
     ] {
         let text = stdout(&ontoform(&args));
         assert!(text.contains(TOKEN_STATEMENT), "{args:?}");
-        assert!(text.contains("context_bytes") || text.contains("Context bytes"));
-        assert!(text.contains("Decisions 02.17 to 02.22"));
+        let arm = if args.contains(&"reference") { 2 } else { 0 };
+        let bytes = all["arms"][arm]["context_bytes"].as_u64().unwrap();
+        assert!(
+            text.contains(&format!("\"context_bytes\": {bytes},"))
+                || text.contains(&format!(
+                    "` | {} | {bytes} |",
+                    all["arms"][arm]["recorded"].as_str().unwrap()
+                )),
+            "{args:?}"
+        );
+        for sentence in LIMITS_FIXED {
+            assert!(text.contains(sentence), "{sentence}");
+        }
         assert!(text.contains(NO_GENERATED_ARM));
         if args.contains(&"json") {
             let json = parse(&text);
@@ -1031,4 +1058,74 @@ async fn schema_arm_matches_baseline() {
         assert!(report.contains(&row), "item 00's report lacks:\n{row}");
     }
     assert_eq!(std::fs::read(&run_toml).unwrap(), before);
+}
+
+/// Replies that answer every question with its first scoring query.
+fn all_correct_replies() -> HashMap<String, String> {
+    use ontoform::bench::{load_overrides, scoring_queries};
+    let questions = load_questions(&acme_dir()).unwrap();
+    let overrides = load_overrides(&acme_dir(), &questions).unwrap();
+    questions
+        .iter()
+        .map(|q| {
+            (
+                q.prompt.clone(),
+                format!("```sql\n{}\n```", scoring_queries(q, &overrides)[0].sql),
+            )
+        })
+        .collect()
+}
+
+/// AC4 in the report: with arms that reply differently, each difference is labelled "real"
+/// only when its intervals are apart, in pair order, with the sign of first − second.
+#[tokio::test]
+async fn report_labels_differences() {
+    use ontoform::bench::{NOT_REAL, REAL};
+    let temp = common::copy_bench_with_generated();
+    // schema and reference: half the questions right; generated: all of them.
+    for (arm, replies) in [
+        (Arm::Schema, common::mock_replies(&acme_dir())),
+        (Arm::Generated, all_correct_replies()),
+        (Arm::Reference, common::mock_replies(&acme_dir())),
+    ] {
+        let executor = common::CountingExecutor::new(replies, "x");
+        run_with(&record_config(temp.path(), &[arm], Some(1)), &executor)
+            .await
+            .unwrap();
+    }
+    let result = replay(temp.path(), &Arm::ALL).await.0.unwrap();
+    let json = json_of(&result);
+    let diffs = json["differences"].as_array().unwrap();
+    assert_eq!(diffs.len(), 15);
+    let overall: Vec<(&str, &str, f64, bool, &str)> = diffs[..3]
+        .iter()
+        .map(|d| {
+            assert_eq!(d["set"], "Overall");
+            (
+                d["arm"].as_str().unwrap(),
+                d["baseline"].as_str().unwrap(),
+                d["percentage_points"].as_f64().unwrap(),
+                d["real"].as_bool().unwrap(),
+                d["verdict"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        overall,
+        [
+            ("generated", "schema", 50.0, true, REAL),
+            ("reference", "schema", 0.0, false, NOT_REAL),
+            ("reference", "generated", -50.0, true, REAL),
+        ]
+    );
+    let markdown = ontoform::bench::render_eval_markdown(&result);
+    assert!(markdown.contains("| Overall | generated − schema | +50.0 | real |"));
+    assert!(
+        markdown.contains("| Overall | reference − schema | +0.0 | not real (intervals overlap) |")
+    );
+    assert!(markdown.contains("| Overall | reference − generated | -50.0 | real |"));
+    // Every row of the table agrees with its interval rule.
+    for d in diffs {
+        assert_eq!(d["real"].as_bool().unwrap(), d["verdict"] == REAL);
+    }
 }

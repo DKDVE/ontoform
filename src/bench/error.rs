@@ -202,7 +202,10 @@ pub enum BenchError {
 
     /// An arm's input differs from the one its cache was recorded with (spec 03, plan
     /// decision D3).
-    #[error("arm `{arm}`: the arm's input changed since it was recorded; re-record it")]
+    #[error(
+        "arm `{arm}`: the arm's input changed since it was recorded; re-record it: delete \
+         bench/cache/{arm}/ and run `ontoform eval --arm {arm} --record`"
+    )]
     InputChanged {
         /// The arm.
         arm: String,

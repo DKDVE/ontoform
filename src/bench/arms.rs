@@ -100,11 +100,11 @@ pub struct ArmInputSummary {
 
 impl ArmInput {
     /// The input without its context text.
-    pub fn summary(&self) -> ArmInputSummary {
+    pub fn into_summary(self) -> ArmInputSummary {
         ArmInputSummary {
             arm: self.arm,
-            sha256: self.sha256.clone(),
-            detail: self.detail.clone(),
+            sha256: self.sha256,
+            detail: self.detail,
         }
     }
 }
@@ -151,12 +151,17 @@ fn generated_input(bench_dir: &Path) -> Result<ArmInput, BenchError> {
     })?;
     let sampling = read_draft_sampling(&text)?;
 
+    // `check` runs on the same text that is hashed and sent, read once.
+    let fails = |e: crate::check::CheckError| BenchError::DraftFailsCheck {
+        path: display.clone(),
+        message: e.to_string(),
+    };
+    let parsed = crate::ontology::parse(&text)
+        .map_err(|e| fails(crate::check::CheckError::ontology(&path, e)))?;
     let ddl_path = bench_dir.join("acme").join(DDL_PATH);
-    let (parsed, schema) =
-        crate::check::load(&path, &ddl_path).map_err(|e| BenchError::DraftFailsCheck {
-            path: display.clone(),
-            message: e.to_string(),
-        })?;
+    let ddl = std::fs::read_to_string(&ddl_path).map_err(|e| BenchError::io(&ddl_path, e))?;
+    let schema = crate::schema::parse_ddl(&ddl)
+        .map_err(|e| fails(crate::check::CheckError::ddl(&ddl_path, &e)))?;
     let diagnostics = crate::check::check(&parsed, &schema);
     if crate::check::exit_code(&diagnostics, false) != 0 {
         let first: Vec<String> = diagnostics
