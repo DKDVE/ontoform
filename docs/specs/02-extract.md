@@ -1,6 +1,6 @@
 # 02 — `extract` via dag-agent
 
-**Status:** In progress
+**Status:** Ready to merge
 **Backlog item:** 02 · **Depends on:** 01
 
 Sources cited below. A `path:line` without a prefix is in this repository, on the item 00
@@ -302,31 +302,31 @@ error.
 
 ## Acceptance criteria
 
-- [ ] AC1 — `ontoform extract` on the ACME DDL with `--sample-values bench/acme/data` (02.21) and
+- [x] AC1 — `ontoform extract` on the ACME DDL with `--sample-values bench/acme/data` (02.21) and
   the committed cache, no API key set and an inner executor that fails on any call, writes an
   `ontology.toml` byte-identical to the committed expected draft, whose header lists exactly
   `Agreement_Party_Role.Party_Role_Code` and `Policy_Amount.Amount_Type_Code` as sampled (02.18,
   02.20).
   (checked by: `tests/extract.rs::acme_draft_replays_offline`)
-- [ ] AC2 — The draft written in AC1 passes `ontoform check` against the ACME DDL with exit
+- [x] AC2 — The draft written in AC1 passes `ontoform check` against the ACME DDL with exit
   code 0. (checked by: `tests/extract.rs::acme_draft_passes_check`)
-- [ ] AC3 — The pipeline has exactly the five nodes of 02.1, in that dependency order, and each
+- [x] AC3 — The pipeline has exactly the five nodes of 02.1, in that dependency order, and each
   node's recorded prompt contains the DDL, the docs, the sampled values when `--sample-values`
   is given (02.17), and the output of every earlier node (02.12).
   (checked by: `tests/extract.rs::pipeline_has_five_nodes`)
-- [ ] AC4 — Every model call `extract` makes goes through dag-agent's `ResponseCache`: with an
+- [x] AC4 — Every model call `extract` makes goes through dag-agent's `ResponseCache`: with an
   inner executor that fails on any call, a full replay of the committed cache still succeeds.
   (checked by: `tests/extract.rs::no_call_bypasses_cache`)
-- [ ] AC5 — When a draft fails `check` with any error other than `missing-key` on a concept whose
+- [x] AC5 — When a draft fails `check` with any error other than `missing-key` on a concept whose
   table has no primary key (02.15), its errors are sent back to the model, at most 3 times
   (02.4), each attempt through the cache; after the third failed repair `extract` exits with
   code 1, prints the last attempt's diagnostics on stderr and writes no file.
   (checked by: `tests/extract.rs::invalid_draft_is_repaired_then_refused`, with a mock executor
   that returns invalid output)
-- [ ] AC6 — Converting the same JSON answer to TOML 100 times, and converting a copy of it with
+- [x] AC6 — Converting the same JSON answer to TOML 100 times, and converting a copy of it with
   its object keys in another order, gives byte-identical TOML.
   (checked by: `tests/extract.rs::json_to_toml_is_deterministic`)
-- [ ] AC7 — Leak check (02.2): `extract` refuses, with exit code 2, any `--docs` file whose
+- [x] AC7 — Leak check (02.2): `extract` refuses, with exit code 2, any `--docs` file whose
   SHA-256 equals that of `bench/acme/`'s reference ontology, R2RML mapping or question file; and
   in the committed ACME cache, the text ontoform supplies to each node (prompt templates,
   preamble, DDL, docs and sampled values; not the earlier nodes' outputs passed on under 02.12,
@@ -336,54 +336,54 @@ error.
   (case-insensitively) in the DDL, the `--docs` inputs or the sampled values, or any `rr:template`
   or `rr:tableName` value of the R2RML mapping.
   (checked by: `tests/extract.rs::leak_check`)
-- [ ] AC8 — The draft's header comment gives the ontoform version, the exact model version and
+- [x] AC8 — The draft's header comment gives the ontoform version, the exact model version and
   the SHA-256 of the cache file, whether `--sample-values` was used and, if so, its threshold and
   sampled columns (02.18), and nothing that depends on the machine or the clock.
   (checked by: `tests/extract.rs::header_names_version_model_cache`)
-- [ ] AC9 — A model name the deny-list classes as an alias (02.11), such as `openai:auto`, is
+- [x] AC9 — A model name the deny-list classes as an alias (02.11), such as `openai:auto`, is
   refused with exit code 2 before any call, unless `--allow-alias` is given; the test refuses
   `openai:auto`, `openai:latest` and a name ending in `-latest`, and accepts an exact version name.
   (checked by: `tests/extract.rs::refuses_alias_model`)
-- [ ] AC10 — `extract` is in the default build, and the stripped release binary is measured with
+- [x] AC10 — `extract` is in the default build, and the stripped release binary is measured with
   default features and with `--no-default-features`, both sizes recorded in this spec.
   (checked by: `tests/extract.rs::extract_in_default_build` and the build step that records
   binary size)
-- [ ] AC11 — A node context longer than the configured limit (default 65,536 bytes, 02.13)
+- [x] AC11 — A node context longer than the configured limit (default 65,536 bytes, 02.13)
   fails the run with an error that
   names the node, before that node's model call; no call is made for that node or any later
   node. The test makes the third node's (metrics) context too long and checks that the inner
   executor saw no call for the metrics, rules or reviewer nodes.
   (checked by: `tests/extract.rs::oversized_context_fails`)
-- [ ] AC12 — The live run that recorded the committed ACME cache is recorded in this spec with the
+- [x] AC12 — The live run that recorded the committed ACME cache is recorded in this spec with the
   exact model version, the provider's temperature setting, the date, the number of live runs (1),
   the number of model calls, the cache file, the wall-clock time, and the `--sample-values`
   directory and threshold used (02.21).
   (checked by: `tests/extract.rs::spec_record_matches_cache`, which checks the model, call count
   and cache file against the committed cache)
-- [ ] AC13 — Running `extract` from a different working directory, with the DDL, the `--docs`
+- [x] AC13 — Running `extract` from a different working directory, with the DDL, the `--docs`
   files and the sampled data moved together under a different root directory and `--docs` given in
   a different order, produces the same cache keys and the same draft: no prompt contains a file
   path, and docs appear in the prompt in bytewise order of their paths (02.10), which the test
   checks. (checked by: `tests/extract.rs::machine_independent`)
-- [ ] AC14 — In every draft, each concept whose table has a primary key has a `key` equal to that
+- [x] AC14 — In every draft, each concept whose table has a primary key has a `key` equal to that
   primary key, in the DDL's column order (02.14); a fixture DDL with a composite primary key
   checks the multi-column case. (checked by: `tests/extract.rs::draft_writes_ddl_keys`)
-- [ ] AC15 — With a fixture DDL in which one table has no primary key, `extract` writes that
+- [x] AC15 — With a fixture DDL in which one table has no primary key, `extract` writes that
   table's concept with no `key` and a `# TODO: choose a key` comment directly above it, prints the
   table's name on stderr, makes no repair attempt for its `missing-key` error, and exits 0; `check`
   on the draft then reports `error[missing-key]` for it (02.15).
   (checked by: `tests/extract.rs::table_without_primary_key`)
-- [ ] AC16 — A reviewer output containing a concept, relationship, metric or rule id that is absent
+- [x] AC16 — A reviewer output containing a concept, relationship, metric or rule id that is absent
   from its input fails that attempt and is sent back through the repair loop, counting toward the
   limit of 3 (02.16); a reviewer output that only corrects or removes entries is accepted, except
   that with sampling on, removing an attribute 02.28 protects, or changing its `column` or its
   concept's `table`, is a problem (02.28, AC23). (checked by:
   `tests/extract.rs::reviewer_cannot_add`, with a mock executor)
-- [ ] AC17 — Without `--sample-values`, `extract` opens no data file, and no recorded prompt
+- [x] AC17 — Without `--sample-values`, `extract` opens no data file, and no recorded prompt
   contains a value from the fixture's data, whose values are distinctive strings that occur in
   no DDL or template text (02.17).
   (checked by: `tests/extract.rs::no_data_without_sample_values`)
-- [ ] AC18 — With `--sample-values` on a fixture directory whose DDL writes types in lower case
+- [x] AC18 — With `--sample-values` on a fixture directory whose DDL writes types in lower case
   (`varchar`, `char`) and whose CSV files have stems in another case than the table names, exactly
   these columns have their distinct non-empty values in every node's prompt, in bytewise order
   (02.17, 02.20): a text column with 3 distinct values in more rows than that, and a text column
@@ -407,7 +407,7 @@ error.
   prompt caused by sampled values fails with the node-naming error of AC11, naming the first node
   (concepts).
   (checked by: `tests/extract.rs::sample_values_under_threshold`)
-- [ ] AC19 — Every node's prompt contains the instruction to choose business-meaningful attribute
+- [x] AC19 — Every node's prompt contains the instruction to choose business-meaningful attribute
   names rather than copies of column names (02.19). No prompt template or preamble contains, as a
   whole identifier (ASCII case ignored), a multi-word table or column name defined in the ACME
   DDL, such as `Company_Claim_Number` or `Agreement_Party_Role`; one-word names such as `Claim` or
@@ -415,7 +415,7 @@ error.
   schema, not the `Company_Claim_Number` example above, which comes from a benchmark failure;
   putting it in the prompt would tune the draft to the benchmark (item 03, Non-goals).
   (checked by: `tests/extract.rs::prompt_asks_for_business_names`)
-- [ ] AC20 — With sampling on, a mock reply whose `values` holds a key that was not sampled is sent
+- [x] AC20 — With sampling on, a mock reply whose `values` holds a key that was not sampled is sent
   back through the repair loop with an error naming the attribute and the key. A reply that puts
   `values` on an attribute whose column was not sampled at all (an integer column, or a text column
   at the threshold) is handled the same way, every key counting as not sampled; if such a key is
@@ -428,7 +428,7 @@ error.
   off, a mock reply that contains `values` gives a draft with no `values` and makes no repair
   attempt (02.22).
   (checked by: `tests/extract.rs::unsampled_values_are_repaired_or_dropped`)
-- [ ] AC21 — A mock reviewer reply that leaves out the description of a concept, an attribute, a
+- [x] AC21 — A mock reviewer reply that leaves out the description of a concept, an attribute, a
   relationship and a metric, or gives one of only whitespace, is sent back through the repair loop
   with one problem per entry in the wording of 02.23; a rule without a description, and an answer
   without the top-level `description`, are not problems. A reply that fixes them at attempt 2
@@ -437,7 +437,7 @@ error.
   the mock's cache, as AC5 does.
   (checked by: `tests/extract.rs::missing_descriptions_are_repaired_then_refused`, with a mock
   executor)
-- [ ] AC22 — With sampling on, a mock reviewer reply whose `values` give a code itself as its
+- [x] AC22 — With sampling on, a mock reviewer reply whose `values` give a code itself as its
   meaning, including with other case or surrounding spaces (` ag ` for code `AG`), is sent back
   through the repair loop with the problem of 02.24 naming the attribute and the code; a meaning
   that differs is accepted. A reply that still echoes a code after the third repair is refused with
@@ -451,7 +451,7 @@ error.
   whole identifier with case kept (02.26).
   (checked by: `tests/extract.rs::echoed_meanings_are_repaired_then_refused`, with a mock
   executor)
-- [ ] AC23 — With sampling on, a mock reviewer reply that gives a sampled column's attribute
+- [x] AC23 — With sampling on, a mock reviewer reply that gives a sampled column's attribute
   meanings for only some of its sampled codes, and one that leaves out its `values` entirely, is
   sent back through the repair loop with one problem per missing code in the wording of 02.27; a
   reply that gives every code a meaning is accepted. A reply that removes such an attribute, or its
@@ -466,14 +466,14 @@ error.
   key is not dropped to let it through (02.27, 02.25); through the library and through the binary
   replaying the mock's cache. With sampling off, none of these is a problem.
   (checked by: `tests/extract.rs::sampled_codes_need_meanings`, with a mock executor)
-- [ ] AC24 — With sampling on, a mock reviewer reply whose meaning for a sampled code is only
+- [x] AC24 — With sampling on, a mock reviewer reply whose meaning for a sampled code is only
   whitespace (`" "`, a tab) is sent back with the problem of 02.29 only (not 02.27's); still blank
   after the third repair, the run is refused with exit code 1 and no file, through the library and
   through the binary replaying the mock's cache. A blank meaning for a key that was not sampled
   gets only 02.22's problem, as does an unsampled key that echoes itself on a sampled column's
   attribute. With sampling off, a blank meaning causes no repair (02.22).
   (checked by: `tests/extract.rs::blank_meanings_are_echoes`, with a mock executor)
-- [ ] AC25 — With sampling on, a mock `concepts` answer that gives no attribute for a sampled
+- [x] AC25 — With sampling on, a mock `concepts` answer that gives no attribute for a sampled
   column is sent back to the `concepts` node with the problem of 02.30 naming that column as the
   DDL spells it, one per missing column in DDL order, counting toward that node's 3 repairs; an
   answer that covers every sampled column, also with table or column names in other ASCII case,
