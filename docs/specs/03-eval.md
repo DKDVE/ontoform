@@ -240,4 +240,268 @@ Next to the `generated` row, the person records whether its draft was built with
 
 ## How
 
-_Left empty until Status is `Approved`._
+Plan written 2026-12-25. `path:line` citations without a prefix are to `main` at `1d55b1d`
+(item 02 merged), not to the item 00 branch named in the header; `dag-agent:` citations are to
+dag-agent 0.1.1 as in the header.
+
+### Answer to the plan-stage question
+
+1. **Bootstrap (Open question 1).** Item 00's function, unchanged: `bootstrap_ci`
+   (`src/bench/stats.rs:52`) draws the questions with replacement, then each drawn question's runs
+   with replacement, 10,000 resamples, seed `20261222` (`src/bench/stats.rs:5`), and takes the
+   250th and 9,751st sorted resample means. So runs of one question are never treated as
+   independent questions, and the `schema` arm's intervals equal item 00's (AC5). The same call,
+   with the same seed, is made for every arm and every set (overall, each quadrant), so each
+   interval depends only on that arm's and set's replies.
+
+### Plan decisions (proposed; the person accepts or changes them with the plan)
+
+None changes an acceptance criterion; each settles how one is met.
+
+- **D1 — What each arm's `context` holds.** The node spec, preamble and `inputs` are item 00's
+  (`src/bench/prompt.rs:23`, `node_spec`); only the value of the `context` input differs:
+  - `schema`: the DDL text, as today (`src/bench/run.rs:441`).
+  - `generated`: the bytes of `bench/generated/acme-ontology.toml`, header included, and nothing
+    else. The What lists "the ontology that `ontoform extract` generated" as the arm's context;
+    the draft names every table and column it covers, so the DDL is not added. (Adding the DDL
+    would make this arm "schema + ontology"; if the person wants that, it is a change to this
+    decision before the build, not a later re-recording.)
+  - `reference`: `### Reference ontology (Turtle)\n\n` + `insurance.ttl` + `\n\n### R2RML
+    mapping\n\n` + the R2RML file, both read as bytes and checked as UTF-8, nothing trimmed. The
+    labels name no path, so the prompt does not depend on where `bench/` is.
+  The preamble already says "the `context` section describes the database", which holds for all
+  three, so its hash, and therefore the `schema` arm's cache keys, stay unchanged (AC5).
+- **D2 — One configuration for all arms.** Each arm keeps its own `run.toml` in its cache
+  directory (item 00's format, `src/bench/run.rs:130`). An arm recorded afresh while another
+  arm's `run.toml` exists copies `model`, `runs`, `query_instruction_limit` and `clock` from it;
+  `--model`, `--runs` or `--query-instruction-limit` that differ are refused with exit code 2, as
+  on a resume. If two existing `run.toml` files disagree on any of `model`, `runs`, `node_id`,
+  `preamble_hash`, `max_tokens`, `query_instruction_limit`, `sqlite_version`, `clock` or
+  `temperature`, every `eval` run that includes either arm is refused with exit code 2 naming both
+  files and the field. Copying `clock` means SQLite's pinned "now" (item 00, build decision B2) is
+  the `schema` arm's recording date, `2026-12-22`, for all three arms, so "same scoring" (AC1)
+  includes the same "now". The report's dates (AC3) are still each arm's own `ts` dates.
+- **D3 — The arm's input is pinned.** `RunToml` gains an optional `context_sha256` (SHA-256 of
+  the arm's `context` value), written for `generated` and `reference`, omitted for `schema` so
+  its committed `run.toml` is unchanged. On replay or resume, a different hash is refused with
+  exit code 2 ("the arm's input changed; re-record it", naming the arm) instead of surfacing as
+  220 cache misses. This is how AC6's "the file changes only when a person commits a new draft,
+  and the arm is re-recorded in the same commit" is enforced.
+- **D4 — Which draft.** `bench/generated/acme-ontology.toml` is a byte copy of
+  `tests/fixtures/extract/acme/expected.toml` at `1d55b1d` (18,820 bytes; recorded with
+  `openai:gpt-oss-120b`, `--sample-values`, columns `Policy_Amount.Amount_Type_Code,
+  Agreement_Party_Role.Party_Role_Code`). It passes `ontoform check --ddl
+  bench/acme/DDL/ACME_small.ddl` with exit code 0 and no diagnostics (run 2026-12-25). A
+  `bench/generated/README.md` names its source commit. Nothing reads item 02's fixture at run
+  time.
+- **D5 — Report selection.** `ontoform eval` with no `--arm` runs all three arms and prints the
+  comparison report. `--arm <one>` runs one arm and prints item 00's per-arm report
+  (`src/bench/report.rs:77`), which for `schema` stays byte-identical to
+  `bench/results/schema/report.md` (item 00's AC6 and its `verify.sh` step keep passing);
+  `generated` and `reference` add one "Arm input" section. `--format json` prints the JSON form
+  of whatever ran. Committed expected reports: `bench/results/eval/report.md` and
+  `bench/results/eval/report.json`.
+- **D6 — Token counts.** dag-agent 0.1.1's cache entries hold no token usage
+  (`dag-agent:src/replay/mod.rs:39-73`: key, node ID, response, `ts`, components, upstream,
+  `served_by`, tools hash, tool calls) and `NodeResponse` has none either
+  (`dag-agent:src/engine/mod.rs:67`). So every report says "token counts: not returned
+  (dag-agent 0.1.1 records none)" and gives bytes only (03.5).
+- **D7 — "Real" means strictly apart.** Two intervals overlap when `a.lower ≤ b.upper` and
+  `b.lower ≤ a.upper`; touching endpoints count as overlap. The report labels each pairwise
+  difference "real" or "not real (intervals overlap)".
+
+### Design
+
+**Arms (`src/bench/prompt.rs`, new `src/bench/arms.rs`).** `Arm` gains `Generated` and
+`Reference` (`as_str` `generated`, `reference`) and `Arm::ALL` in the order schema, generated,
+reference, which is also the order of calls and of every report table. `arms.rs` builds each
+arm's input once per run:
+
+```rust
+pub struct ArmInput { pub arm: Arm, pub context: String, pub sha256: String, pub detail: ArmDetail }
+pub enum ArmDetail {
+    Schema,
+    Generated { path: String, sampling: DraftSampling },
+    Reference { files: Vec<String> },
+}
+pub enum DraftSampling { No, Yes { threshold: usize, columns: Vec<String> } }
+pub fn arm_input(arm: Arm, bench_dir: &Path, ddl: &str) -> Result<ArmInput, BenchError>;
+pub fn read_draft_sampling(draft: &str) -> Result<DraftSampling, BenchError>;
+```
+
+- `Generated` reads `bench/generated/acme-ontology.toml`; a missing file is `DraftMissing` (exit
+  2). `read_draft_sampling` looks only at the leading `#` comment lines for the one starting
+  `# sample-values: ` (item 02's header, `src/extract/toml_out.rs:19`, `:24`): `no`, or `yes;
+  threshold <N>; columns <T.C>, <T.C>` or `... columns (none)`. No such line is
+  `DraftWithoutSampling` (exit 2, AC14); any other text after the prefix is `DraftHeader` (exit
+  2). The columns are kept exactly as written (AC14). Then the draft must pass `check` against the
+  vendored DDL with `check::load`, `check::check` and `check::exit_code(&diagnostics, false) == 0`
+  (`src/check/mod.rs:83`, `:65`, `:95`); otherwise `DraftFailsCheck` (exit 2) with the first diagnostics.
+  `eval` does not depend on the `extract` feature: the header is parsed in `bench`, and a test
+  built with both features checks that it reads every form `extract::header` writes.
+- `Reference` reads the two files named in D1 from `bench/acme/` (already covered by
+  `SHA256SUMS`, so `verify_checksums` vouches for them).
+- `Schema` never opens `bench/generated/` (AC14: `--arm schema` never reads the draft).
+
+**One run over several arms (`src/bench/run.rs`).** A new `run_eval(&EvalConfig, factory) ->
+Result<EvalResult, BenchError>`; `EvalConfig` is `RunConfig` with `arms: Vec<Arm>` in place of
+`arm`. `run_arm` stays, as a wrapper over `run_eval` with one arm, so item 00's tests are
+untouched. Order, with every refusal before the first call of any arm:
+1. `verify_checksums`; read every existing `run.toml` under `bench/cache/*/` for the three arms;
+   refuse cache files without `run.toml` per arm (as today); check D2's agreement.
+2. Resolve each selected arm's `RunToml` (`resolve_run`, `src/bench/run.rs:310`, extended with
+   D2's copying and D3's `context_sha256`), check the model string (00.12, AC12).
+3. Load questions, overrides, the database (one, with the shared clock) and gold results once.
+4. Build each selected arm's `ArmInput`, then every question's prompt bytes per arm with the
+   existing `context_bytes` (`src/bench/prompt.rs:89`); the first one over the limit is
+   `ContextTooLarge` naming the arm (exit 2, AC8), before any arm's call.
+5. Write the `run.toml` of each arm recorded afresh (temporary file and rename, as today).
+6. For each arm, each question, each run: item 00's loop unchanged (`src/bench/run.rs:469`):
+   fresh `CachedExecutor` over `RecordCutOff` over the factory's executor, one file per run, the
+   first error stops everything with arm, question and run named, and no report is written
+   (03.10, AC13). A resume calls only runs whose file is missing.
+
+`ArmResult` (`src/bench/run.rs:220`) gains `context_bytes` (bytes of the `context` value),
+`largest_prompt_bytes` (largest preamble + user message over the 44 questions, what the limit is
+checked against) and `input: ArmInput` without the context text. `EvalResult` holds the
+`ArmResult`s in `Arm::ALL` order plus the shared items (overrides, unloaded CSVs, B1 columns,
+duplicated prompts), which item 00 already computes.
+
+**Statistics (`src/bench/stats.rs`).** Add `pub fn intervals_overlap(a: Interval, b: Interval) ->
+bool` (D7). No other change.
+
+**Comparison report (new `src/bench/compare.rs`).** `render_eval_markdown(&EvalResult) -> String`
+and `render_eval_json(&EvalResult) -> String`, from the same rows so the two cannot disagree. Fixed
+order, no wall-clock field, percentages `{:.1}`; JSON through `serde_json::to_string_pretty` on
+`#[derive(Serialize)]` structs (field order fixed; fractions as `f64`, which `serde_json` prints
+the same on every platform), with a trailing newline. Sections:
+1. Shared settings: model, "model name as requested; the provider-reported name is not available
+   in dag-agent 0.1.1" (03.9), temperature, runs per question, SQLite version and instruction
+   limit, bootstrap seed and resamples, the token-count statement (D6).
+2. Arms: arm, cache directory (`bench/cache/<arm>`), recorded date or range (from `ts`), context
+   bytes, largest prompt bytes, input SHA-256.
+3. Results: per set (Overall, LQLS, HQLS, LQHS, HQHS), one row per arm: questions, replies,
+   `correct`, `wrong`, `invalid`, `no_answer` (with `cut_off` / `no_sql`), accuracy, mean
+   accuracy (95% CI). Every arm and every set is printed, whatever it shows.
+4. Differences: per set, generated − schema, reference − schema, reference − generated, in
+   percentage points, each labelled "real" or "not real (intervals overlap)" (03.3, D7).
+5. Generated arm input: path, SHA-256, and "built with `--sample-values`: yes (threshold N;
+   columns …)" or "no" (03.11, AC14).
+6. Reference arm input: the two files with their SHA-256.
+7. Limits: the fixed paragraph of AC9 (a constant with one slot that names either "the DDL alone"
+   or "the DDL and sampled values of <columns>", from 5).
+8. Item 00's lists, once: overridden questions, prompts written twice, CSV files not loaded, B1
+   columns; then per arm, replies over the instruction limit and invalid replies by reason.
+9. Summary: one row per arm in exactly the columns of this spec's Results table (Arm, Model,
+   Temperature, Date, Runs, Cache, Context bytes, Overall, LQLS, HQLS, LQHS, HQHS), so the person
+   copies it into Results (AC11) and the test compares the two.
+
+**CLI (`src/main.rs`).** `--arm` (`src/main.rs:297`) becomes optional with values `schema`,
+`generated`, `reference`; absent means all three. New `--format markdown|json` (default
+`markdown`). Other flags and exit codes are item 00's. The live executor is still built only with
+`--record`.
+
+### Files and public API
+
+New: `src/bench/arms.rs`, `src/bench/compare.rs`, `tests/eval.rs`, `bench/generated/acme-ontology.toml`,
+`bench/generated/README.md`. After the person's recording (step 9): `bench/cache/generated/**`,
+`bench/cache/reference/**`, `bench/results/eval/report.md`, `bench/results/eval/report.json`.
+Changed: `Cargo.toml` (`eval` adds `"dep:serde_json"`; `[[test]] name = "eval"`,
+`required-features = ["eval"]`), `src/bench/{mod,prompt,run,stats,report,error}.rs`,
+`src/main.rs`, `.claude/scripts/verify.sh` (step 9: replay step), `tests/common/mod.rs` (a
+`copy_bench_with_generated` helper that also copies `bench/generated/`).
+
+Public API additions (feature `eval`, all `///`-documented): `bench::Arm::{Generated, Reference,
+ALL}`, `bench::{ArmInput, ArmDetail, DraftSampling, arm_input, read_draft_sampling}`,
+`bench::{EvalConfig, EvalResult, run_eval}`, `bench::intervals_overlap`,
+`bench::{render_eval_markdown, render_eval_json}`, `bench::DRAFT_PATH`
+(`"generated/acme-ontology.toml"`), new fields `ArmResult::{context_bytes, largest_prompt_bytes,
+input}` and `RunToml::context_sha256`, new `BenchError` variants `DraftMissing`,
+`DraftWithoutSampling`, `DraftHeader`, `DraftFailsCheck`, `ArmsDisagree`, `InputChanged` (all
+exit code 2). Unchanged signatures: `run_arm`, `render_report`, `bootstrap_ci`.
+
+### Dependencies, binary size, build time
+
+No new crate. `serde_json` (already compiled in the default build for `extract`) becomes part of
+the `eval` feature too. Step 1 builds the stripped release binary with `--features eval` on
+`main` and step 8 again on the branch, and both numbers are recorded here; build time is not
+expected to change and is not re-measured unless the size changes by more than 1%.
+
+### Cache and determinism
+
+- Every call goes through `CachedExecutor` over `ResponseCache`, one file per run under
+  `bench/cache/<arm>/<question>/run-NN.jsonl` (X1), with `ReplayOnly` behind it unless
+  `--record` is given (item 00's code path, reused, AC10).
+- The `schema` arm's node ID, preamble, inputs, model and `max_tokens` are unchanged (D1), so its
+  220 committed files replay as they are and its `run.toml` is not rewritten (D3) — AC5.
+- The two new arms' caches are written only by the person's `--record` run (step 9). Their keys
+  hash the context (D1), so a changed draft or reference file is refused up front (D3), not
+  replayed against stale replies.
+- The comparison report holds no replay-time value: dates come from `ts`, the bootstrap seed is
+  fixed, arms and questions are in fixed order, and the JSON field order is the struct order.
+- `check` on the draft (AC6) is item 01's offline `check`; it calls no model.
+
+### Test plan
+
+All in `tests/eval.rs` (`#[tokio::test]` for async ones) unless noted. "Mock recording" means a
+temporary copy of `bench/acme/` and `bench/generated/` recorded with `CountingExecutor`
+(`tests/common/mod.rs:40`) answering from `mock_replies`, so these tests need no key and no
+committed new caches.
+
+| Test | Checks |
+|---|---|
+| `arms_differ_only_in_context` | AC1: after a mock recording of all three arms, the three `run.toml` files agree on every D2 field; the node specs are equal; for every question the three user messages are equal once the `context` section is removed; `RunContext.document` is `None`. A fresh arm with `--model` or `--runs` different from an existing arm's exits 2 with 0 calls. After step 9, also over the committed `run.toml` files |
+| `reports_replay_offline` | AC2: ignored until step 9; then `eval` (all arms) through the binary with `OPENAI_API_KEY` unset prints Markdown and JSON equal byte for byte to `bench/results/eval/report.{md,json}`. Before step 9 a mock-recorded copy is replayed twice with `FailingExecutor::always` and the two outputs are compared |
+| `report_has_required_fields` | AC3: on a mock recording, the Markdown and the parsed JSON each have, per arm and set, the four counts, accuracy and interval, context bytes, the token statement, model, temperature, date, runs, cache directory and the 03.9 statement; removing any one renderer line fails a named assertion |
+| `bootstrap_and_real_difference_rule` | AC4: the same replies give the same intervals twice and the report prints seed 20261222; constructed intervals (0.10–0.20 vs 0.30–0.40) are "real", overlapping (0.10–0.30 vs 0.25–0.40) and touching (0.10–0.25 vs 0.25–0.40) are "not real" |
+| `schema_arm_matches_baseline` | AC5: the comparison report's schema rows (counts and intervals) equal those of `bench/results/schema/report.md`, replayed from the committed schema caches with `ReplayOnly`; `bench/cache/schema/run.toml` is byte-unchanged after an `eval` run |
+| `generated_arm_uses_checked_draft` | AC6: the report's SHA-256 equals the file's; `check::load` + `check::check` + `exit_code` gives 0; the arm replays from a temp bench dir that contains no `tests/` tree; a draft that fails `check` exits 2 with 0 calls; changing one byte of the draft after recording exits 2 (`InputChanged`) with 0 calls |
+| `reference_context_is_complete` | AC7: the built context contains `insurance.ttl` and the R2RML file as byte substrings, and the largest of the 44 reference prompts is ≤ 65,536 bytes |
+| `oversized_context_fails` | AC8: `--context-limit` just below the generated arm's largest prompt; library: `ContextTooLarge` naming `generated`, 0 calls (also for the `schema` arm that comes first); binary: exit 2, `generated` on stderr |
+| `report_states_limits` | AC9: the paragraph is present with all its statements, once with a sampled draft (columns named) and once with a `sample-values: no` draft ("the DDL alone") |
+| `no_call_bypasses_cache` | AC10: a full replay of a mock recording with `FailingExecutor::always` succeeds; after step 9, also of the committed caches |
+| `spec_results_match_replay` | AC11: ignored until step 9; then each row of this spec's Results table equals the report's Summary row |
+| `refuses_alias_model` | AC12: `--record --model openai:latest` (and `auto`, `x-latest`) through library (0 calls) and binary (exit 2, model on stderr, no `cache/generated/` created) |
+| `failed_call_stops_and_resumes` | AC13: `FailingExecutor` on call k inside the `generated` arm: error names arm, question and run, no report; then `CountingExecutor` is called exactly for the missing runs |
+| `report_states_sampled_values` | AC14: drafts with `yes; threshold 50; columns A.B, C.D`, `yes; …; columns (none)` and `no` are reported as written; a draft without the line exits 2 with 0 calls in a run with `generated`; `--arm schema` succeeds with the draft file deleted |
+| unit `src/bench/arms.rs` | `read_draft_sampling` on each form, a malformed line, the line after the first non-comment line (ignored → missing); round trip against `extract::header` under `#[cfg(feature = "extract")]` |
+| unit `src/bench/stats.rs` | `intervals_overlap` is symmetric (proptest) |
+| unit `src/bench/run.rs` | D2: disagreeing `run.toml` files name both files and the field |
+
+### Steps (one commit each)
+
+1. On `feat/03-eval` from `main`: measure the stripped `--features eval` release binary on `main`
+   and record it here; `Cargo.toml` (`serde_json` in `eval`, `[[test]] eval`); copy the draft to
+   `bench/generated/` with its README (D4); empty `tests/eval.rs`.
+2. `Arm::{Generated, Reference}` and `arms.rs`: draft header, `check`, reference context. AC7,
+   AC14 (header part), unit tests.
+3. `RunToml::context_sha256`, D2 agreement and copying, D3 refusal, new error variants. AC12.
+4. `run_eval` (all refusals before any call), `run_arm` as a wrapper. AC1 (mock), AC6, AC8,
+   AC10 (mock), AC13.
+5. `intervals_overlap`. AC4.
+6. `compare.rs`: Markdown and JSON; per-arm report's "Arm input" section. AC3, AC9, AC14,
+   AC2 (mock).
+7. CLI: optional `--arm`, `--format`; binary tests. `schema_arm_matches_baseline` (AC5).
+8. Measure the stripped `--features eval` release binary again and record both numbers here;
+   `/verify`; rust-reviewer.
+9. **Stop for the person.** With the provider environment item 00's recording used, they run:
+   `cargo run --release --features eval -- eval --arm generated --record` and
+   `cargo run --release --features eval -- eval --arm reference --record` (model, runs, limit and
+   clock come from `bench/cache/schema/run.toml`, D2), then
+   `cargo run --release --features eval -- eval > bench/results/eval/report.md` and
+   `cargo run --release --features eval -- eval --format json > bench/results/eval/report.json`,
+   commit the caches and both reports, and copy the report's Summary rows into Results, whatever
+   they show. Then: un-ignore `reports_replay_offline` and `spec_results_match_replay`, extend
+   AC1's and AC10's tests to the committed files, and add an "offline replay (eval)" step to
+   `verify.sh` comparing both formats. Until then AC2 and AC11 are not met, and AC1 and AC10 are
+   met on mock recordings only.
+
+### For the person
+
+- D1: the `generated` arm gets the draft alone, not draft + DDL, following the What. Say so now if
+  you want the DDL added; it changes the arm's cache keys.
+- D2: the two new arms score with SQLite's "now" pinned to `2026-12-22`, the `schema` arm's date,
+  not their own recording date.
+- Item 00's AC11 caps `bench/cache/` at 10,000,000 bytes; it holds 310,862 bytes today. The two
+  new arms add 440 files of the same kind, so about 0.6 MB more is expected; `cache_within_size_limit`
+  keeps checking.
