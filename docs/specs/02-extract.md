@@ -1503,8 +1503,26 @@ step 8 (`e65d870`). The amendment's steps follow; each still starts with its fai
 Filled in by the person after step 9; read by `spec_record_matches_cache`.
 
 <!-- recording:start -->
-Waiting for the new recording (step 15).
+- model: openai:gpt-oss-120b
+- temperature: not set (provider default; dag-agent 0.1.1 sends none)
+- date: 2026-12-25
+- live runs: 1
+- model calls: 5
+- cache: tests/fixtures/extract/acme/cache.jsonl
+- wall-clock: 77 s
+- sample-values: bench/acme/data, threshold 50
 <!-- recording:end -->
+
+Filled in 2026-12-25 from the committed cache (`ec61b4b`: 5 lines, every `components.model`
+`openai:gpt-oss-120b`, every `ts` 2026-12-25; SHA-256 `0266859a…a702de`, as the draft's
+`cache-sha256` line) and the run's stderr summary (`extract: 5 model calls, 5 live, 77 s`), at the
+person's request. The 5 calls are one per node: no node needed a repair. The draft gives all 13
+concepts a description, `AG = "Agent"`, `PH = "Policyholder"` and `Year = "Annual amount"`.
+
+Observation for item 03 (recorded at the person's request; the draft is not changed): the
+description of the rule `policy_amount_type_code_valid` reads "Restricts policy amount types to
+those defined in the sampled values.", which describes how `extract` was run rather than the
+business rule. Item 03 may note it when it reports the generated arm.
 
 #### First recording (evidence, commit `e65d870`)
 
