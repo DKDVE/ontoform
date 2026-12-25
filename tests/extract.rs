@@ -1069,6 +1069,20 @@ async fn reviewer_cannot_add() {
     assert!(problems_seen(&scripted).is_empty());
     assert!(extraction.draft.contains("A support ticket."));
     assert!(!extraction.draft.contains("[[metrics]]"));
+
+    // With sampling on, an attribute of a sampled column may not be removed or moved (02.28);
+    // with sampling off, removing it is accepted.
+    let (_temp, _config, scripted, result) =
+        run_reviewer(true, &[no_site(), mini_reviewer()]).await;
+    result.expect("repaired");
+    assert_eq!(problems_seen(&scripted), [REMOVED_SITE]);
+    let (_temp, _config, scripted, result) = run_reviewer(false, &[no_site()]).await;
+    result.expect("accepted");
+    assert!(problems_seen(&scripted).is_empty());
+    let (_temp, _config, scripted, result) =
+        run_reviewer(true, &[status_on_ref_number(), mini_reviewer()]).await;
+    result.expect("repaired");
+    assert_eq!(problems_seen(&scripted), [CHANGED_STATUS]);
 }
 
 /// P4: an attribute absent from the reviewer's input, as the pair (concept, attribute), is an
@@ -1742,8 +1756,83 @@ async fn sampled_codes_need_meanings() {
         &[&unsampled_status("zqst-OPEN"), &missing("zqst-open")],
     );
 
+    // Protected attributes (02.28).
+    let (_temp, _config, scripted, result) =
+        run_reviewer(true, &[no_site(), mini_reviewer()]).await;
+    result.expect("repaired");
+    assert_eq!(problems_seen(&scripted), [REMOVED_SITE]);
+    let no_visit = edited(
+        &mini_reviewer(),
+        &[(VISIT_REVIEWED, ""), (VISIT_AGENT_REVIEWED, "")],
+    );
+    let (_temp, _config, scripted, result) = run_reviewer(true, &[no_visit, mini_reviewer()]).await;
+    result.expect("repaired");
+    assert_eq!(
+        problems_seen(&scripted),
+        [format!(
+            "{REMOVED_SITE}\nreviewer removed attribute `agent_ref` of concept `visit`, whose column was sampled"
+        )]
+    );
+    let (_temp, _config, scripted, result) =
+        run_reviewer(true, &[status_on_ref_number(), mini_reviewer()]).await;
+    result.expect("repaired");
+    assert_eq!(problems_seen(&scripted), [CHANGED_STATUS]);
+    let untabled = edited(
+        &mini_reviewer(),
+        &[(
+            "{\"name\": \"visit\", \"table\": \"Visit\", ",
+            "{\"name\": \"visit\", ",
+        )],
+    );
+    let (_temp, _config, scripted, result) = run_reviewer(true, &[untabled, mini_reviewer()]).await;
+    result.expect("repaired");
+    let problems = problems_seen(&scripted);
+    for attribute in ["site", "agent_ref"] {
+        let line = format!("reviewer changed the column or table of attribute `{attribute}` of concept `visit`, whose column was sampled");
+        assert!(problems[0].lines().any(|l| l == line), "{}", problems[0]);
+    }
+
+    // Accepted: removing an attribute of a column that was not sampled, and writing a protected
+    // column in other ASCII case.
+    let no_order_status = edited(
+        &mini_reviewer(),
+        &[(
+            ",\n    {\"name\": \"status\", \"column\": \"Ord_Status\", \"description\": \"Where the order stands.\"}",
+            "",
+        )],
+    );
+    let lower = edited(
+        &mini_reviewer(),
+        &[("\"column\": \"Status_Code\"", "\"column\": \"status_code\"")],
+    );
+    for reply in [no_order_status, lower] {
+        let (_temp, config, scripted, result) = run_reviewer(true, &[reply]).await;
+        result.expect("accepted");
+        assert!(problems_seen(&scripted).is_empty());
+        assert!(config.output.exists());
+    }
+
+    // Two copies of `visit` under one table, merged by the reviewer: accepted.
+    let visit_concepts = "{\"name\": \"visit\", \"table\": \"Visit\", \"attributes\": [\n    {\"name\": \"site\", \"column\": \"Visit_Site\"},\n    {\"name\": \"agent_ref\", \"column\": \"Agent_Ref\"}]}";
+    let copies = edited(
+        &mini_concepts(),
+        &[(
+            visit_concepts,
+            "{\"name\": \"visit\", \"table\": \"Visit\", \"attributes\": [{\"name\": \"site\", \"column\": \"Visit_Site\"}]},\n  {\"name\": \"visit\", \"table\": \"Visit\", \"attributes\": [{\"name\": \"agent_ref\", \"column\": \"Agent_Ref\"}]}",
+        )],
+    );
+    let (_temp, config, scripted, result) = run_concepts(true, &[copies]).await;
+    result.expect("accepted");
+    assert!(concepts_repairs(&scripted).is_empty());
+    assert!(problems_seen(&scripted).is_empty());
+    assert!(config.output.exists());
+
+    // The removal kept to the last repair: refused.
+    let (_temp, config, _scripted, result) = run_reviewer(true, &[no_site()]).await;
+    assert_refused(&result, &config, &[REMOVED_SITE]);
+
     // Sampling off: none of these is a problem.
-    for reply in [only_open, no_site_values] {
+    for reply in [only_open, no_site_values, no_site(), status_on_ref_number()] {
         let (_temp, _config, scripted, result) = run_reviewer(false, &[reply]).await;
         result.expect("accepted");
         assert!(problems_seen(&scripted).is_empty());
@@ -1862,6 +1951,23 @@ async fn concepts_repeats_are_repaired() {
     result.expect("accepted");
     assert!(concepts_repairs(&scripted).is_empty());
 
+    // A repeat and a missing sampled column: the P8 error, then the P6 error.
+    let both = edited(
+        &mini_concepts(),
+        &[(
+            "\n    {\"name\": \"site\", \"column\": \"Visit_Site\"},",
+            "\n    {\"name\": \"agent_ref\", \"column\": \"Visit_No\"},",
+        )],
+    );
+    let (_temp, _config, scripted, result) = run_concepts(true, &[both, mini_concepts()]).await;
+    result.expect("repaired");
+    assert_eq!(
+        concepts_repairs(&scripted),
+        [repair_line(
+            "item 3 of \"concepts\" has attribute 2 with the same name as attribute 1 of item 3; sampled column `Visit.Visit_Site` has no attribute"
+        )]
+    );
+
     // The model's text never reaches the `repair` line.
     let probe = concepts_with("{\"name\": \"zq-leak-probe\", \"table\": \"Agent\"},\n  {\"name\": \"zq-leak-probe\", \"table\": \"Visit\"}");
     let (_temp, _config, scripted, result) = run_concepts(true, &[probe, mini_concepts()]).await;
@@ -1906,4 +2012,174 @@ async fn concepts_repeats_are_repaired() {
         cli.stderr
     );
     assert!(!cli.output_exists);
+}
+
+/// 02.28's line for `visit.site`.
+const REMOVED_SITE: &str =
+    "reviewer removed attribute `site` of concept `visit`, whose column was sampled";
+/// 02.28's line for `ticket.status` on another column.
+const CHANGED_STATUS: &str = "reviewer changed the column or table of attribute `status` of concept `ticket`, whose column was sampled";
+/// The `visit` concept of `mini_reviewer()`, with the comma before the next concept.
+const VISIT_REVIEWED: &str = "  {\"name\": \"visit\", \"table\": \"Visit\", \"description\": \"A visit to a site.\", \"attributes\": [\n    {\"name\": \"site\", \"column\": \"Visit_Site\", \"values\": {\"zqs-1\": \"North\", \"zqs-2\": \"South\"}, \"description\": \"Where the visit took place.\"},\n    {\"name\": \"agent_ref\", \"column\": \"Agent_Ref\", \"values\": {\"zqa-1\": \"First\", \"zqa-2\": \"Second\"}, \"description\": \"Who made the visit.\"}]},\n";
+/// The `visit_agent` relationship of `mini_reviewer()`, with the comma after it.
+const VISIT_AGENT_REVIEWED: &str = "  {\"name\": \"visit_agent\", \"from\": \"visit\", \"to\": \"agent\", \"cardinality\": \"many-to-one\",\n   \"join\": [{\"from\": \"Agent_Ref\", \"to\": \"Agent_Ref\"}], \"description\": \"The agent who made the visit.\"},\n";
+
+/// `mini_reviewer()` without the attribute `visit.site`.
+fn no_site() -> String {
+    edited(
+        &mini_reviewer(),
+        &[(
+            "\n    {\"name\": \"site\", \"column\": \"Visit_Site\", \"values\": {\"zqs-1\": \"North\", \"zqs-2\": \"South\"}, \"description\": \"Where the visit took place.\"},",
+            "",
+        )],
+    )
+}
+
+/// `mini_reviewer()` with `ticket.status` on `Ref_Number` and without `values`.
+fn status_on_ref_number() -> String {
+    edited(
+        &mini_reviewer(),
+        &[(
+            &format!("\"column\": \"Status_Code\",\n      \"values\": {{{STATUS_VALUES}}},"),
+            "\"column\": \"Ref_Number\",",
+        )],
+    )
+}
+
+/// 02.30's line for a column, as the `repair` section of attempt 1 quotes it.
+fn uncovered(columns: &[&str]) -> String {
+    let errors: Vec<String> = columns
+        .iter()
+        .map(|c| format!("sampled column `{c}` has no attribute"))
+        .collect();
+    repair_line(&errors.join("; "))
+}
+
+/// AC25 (02.30, P6): with sampling on, every sampled column needs an attribute in the
+/// `concepts` answer, else that node is repaired; names are compared with ASCII case ignored
+/// and written as the DDL spells them.
+#[tokio::test]
+async fn sampled_columns_need_attributes() {
+    let site_first = "\n    {\"name\": \"site\", \"column\": \"Visit_Site\"},";
+    let wide = "\n    {\"name\": \"wide\", \"column\": \"Wide_Code\"},";
+    let no_site = edited(&mini_concepts(), &[(site_first, "")]);
+    let no_site_wide = edited(&mini_concepts(), &[(site_first, ""), (wide, "")]);
+    let visit_table = "{\"name\": \"visit\", \"table\": \"Visit\", ";
+    let no_table = edited(&mini_concepts(), &[(visit_table, "{\"name\": \"visit\", ")]);
+    let upper_no_site = edited(
+        &no_site,
+        &[(visit_table, "{\"name\": \"visit\", \"table\": \"VISIT\", ")],
+    );
+    let cases = [
+        (no_site.clone(), uncovered(&["Visit.Visit_Site"])),
+        (
+            no_site_wide,
+            uncovered(&["Ticket_Log.Wide_Code", "Visit.Visit_Site"]),
+        ),
+        (
+            no_table,
+            uncovered(&["Visit.Visit_Site", "Visit.Agent_Ref"]),
+        ),
+        (upper_no_site, uncovered(&["Visit.Visit_Site"])),
+        (
+            edited(&no_site, &[("\"name\": \"agent\"", "\"nom\": \"agent\"")]),
+            repair_line("item 2 of \"concepts\" has no string \"name\""),
+        ),
+    ];
+    for (bad, repair) in cases {
+        let (_temp, config, scripted, result) = run_concepts(true, &[bad, mini_concepts()]).await;
+        result.expect("repaired");
+        assert_eq!(concepts_repairs(&scripted), [repair]);
+        assert!(config.output.exists());
+    }
+
+    // Other ASCII case: covered.
+    let case = edited(
+        &mini_concepts(),
+        &[
+            (visit_table, "{\"name\": \"visit\", \"table\": \"VISIT\", "),
+            ("\"column\": \"Visit_Site\"", "\"column\": \"visit_site\""),
+        ],
+    );
+    let (_temp, _config, scripted, result) = run_concepts(true, &[case]).await;
+    result.expect("accepted");
+    assert!(concepts_repairs(&scripted).is_empty());
+
+    // Never fixed: refused before any later node, through the library and the binary.
+    let (_temp, config, scripted, result) =
+        run_concepts(true, std::slice::from_ref(&no_site)).await;
+    match &result {
+        Err(
+            error @ ExtractError::NotJson {
+                node,
+                attempt,
+                message,
+            },
+        ) => {
+            assert_eq!(node, "concepts");
+            assert_eq!(*attempt, 3);
+            assert_eq!(
+                message,
+                "sampled column `Visit.Visit_Site` has no attribute"
+            );
+            assert_eq!(error.exit_code(), 1);
+        }
+        other => panic!("expected NotJson, got {other:?}"),
+    }
+    assert!(scripted.nodes_seen().iter().all(|(n, _)| n == "concepts"));
+    assert_eq!(scripted.nodes_seen().len(), 4);
+    assert!(!config.output.exists());
+    let cli = replay_cli(&config);
+    assert_eq!(cli.code, 1, "{}", cli.stderr);
+    assert!(
+        cli.stderr
+            .contains("sampled column `Visit.Visit_Site` has no attribute"),
+        "{}",
+        cli.stderr
+    );
+    assert!(!cli.output_exists);
+
+    // Threshold 4: `Wide_Code` is not sampled, so it needs no attribute.
+    let no_wide = edited(&mini_concepts(), &[(wide, "")]);
+    let temp = tempfile::tempdir().expect("temp dir");
+    let mut config = mini_config(temp.path(), &[], true);
+    config.sample_threshold = 4;
+    let reviewer = edited(
+        &mini_reviewer(),
+        &[(
+            &format!(
+                "\n    {{\"name\": \"wide\", \"column\": \"Wide_Code\", \"values\": {{{}}}, \"description\": \"A broad grouping.\"}},",
+                wide_values()
+            ),
+            "",
+        )],
+    );
+    let mut answers = mini_answers(reviewer);
+    answers[0].2 = no_wide;
+    let scripted = Scripted::new(answers);
+    run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect("accepted");
+    assert!(concepts_repairs(&scripted).is_empty());
+
+    // Sampling off: no repair.
+    let temp = tempfile::tempdir().expect("temp dir");
+    let config = mini_config(temp.path(), &[], false);
+    let mut answers = mini_answers(self::no_site());
+    answers[0].2 = no_site;
+    let scripted = Scripted::new(answers);
+    run_extract(&config, Box::new(scripted.clone()))
+        .await
+        .expect("accepted");
+    assert!(concepts_repairs(&scripted).is_empty());
+
+    // The fixed wording names no ACME table, column or sampled code.
+    let template = ontoform::extract::quality::NO_ATTRIBUTE_FOR_SAMPLED;
+    let names = acme_multiword_names();
+    for word in identifiers(template) {
+        assert!(!names.contains(&word), "`{word}`");
+    }
+    for word in identifiers_kept(template) {
+        assert!(!["AG", "PH", "Year"].contains(&word), "`{word}`");
+    }
 }

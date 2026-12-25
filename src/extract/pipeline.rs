@@ -18,7 +18,9 @@ use super::error::ExtractError;
 use super::prompt::{
     message_within, node_spec, preamble, render_docs, render_sampled, run_context,
 };
-use super::quality::{description_problems, meaning_problems};
+use super::quality::{
+    description_problems, meaning_problems, protected_problems, uncovered_columns,
+};
 use super::toml_out::{header, to_toml};
 use super::{Prepared, MAX_REPAIRS, NODE_IDS};
 use crate::check::{check, Code, Severity};
@@ -255,7 +257,10 @@ pub async fn extract(
         for attempt in 0..=MAX_REPAIRS {
             let sections = [base.as_slice(), repair.as_slice()].concat();
             let reply = run.call(node, attempt, &preamble, sections).await?;
-            let read = read_names(node, &reply).and_then(|(names, errors)| {
+            let read = read_names(node, &reply).and_then(|(names, mut errors)| {
+                if let (0, Some(sampling)) = (index, &prepared.sampling) {
+                    errors.extend(uncovered_columns(&names.attributes, sampling));
+                }
                 if errors.is_empty() {
                     Ok(names)
                 } else {
@@ -475,6 +480,15 @@ fn answer_problems(
 ) -> Vec<Problem> {
     let mut problems = scope_problems(answer, earlier);
     if let Some(sampling) = &prepared.sampling {
+        let attributes = earlier
+            .first()
+            .map(|e| e.attributes.as_slice())
+            .unwrap_or_default();
+        problems.extend(
+            protected_problems(answer, attributes, sampling)
+                .into_iter()
+                .map(Problem::Other),
+        );
         for (ci, concept) in answer.concepts.iter().enumerate() {
             for (ai, attribute) in concept.attributes.iter().enumerate() {
                 let sampled = concept
@@ -569,7 +583,7 @@ fn scope_problems(answer: &ReviewerAnswer, earlier: &[EarlierNames]) -> Vec<Prob
         for attribute in &concept.attributes {
             let given = attributes
                 .iter()
-                .any(|(c, a)| *c == concept.name && *a == attribute.name);
+                .any(|a| a.concept == concept.name && a.name == attribute.name);
             if !given {
                 problems.push(Problem::Other(format!(
                     "reviewer added attribute `{}` to concept `{}`, which no earlier node proposed",

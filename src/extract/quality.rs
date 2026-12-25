@@ -8,8 +8,8 @@
 
 use std::collections::BTreeMap;
 
-use super::answer::ReviewerAnswer;
-use super::sample::SampledColumn;
+use super::answer::{EarlierAttribute, ReviewerAnswer};
+use super::sample::{SampledColumn, Sampling};
 
 /// 02.23: a concept without a description.
 pub const NO_CONCEPT_DESCRIPTION: &str = "concept `<c>` has no description";
@@ -35,9 +35,12 @@ concept `<c>`, whose column was sampled";
 pub const BLANK_MEANING: &str =
     "attribute `<a>` of concept `<c>`: meaning for code `<code>` is blank; say what it means";
 
-/// The templates of 02.23, 02.24 and 02.27 to 02.29, for the wording checks of AC19, AC22 and
-/// AC7.
-pub const TEMPLATES: [&str; 9] = [
+/// 02.30 (P6): a sampled column without an attribute in the `concepts` answer.
+pub const NO_ATTRIBUTE_FOR_SAMPLED: &str = "sampled column `<table>.<column>` has no attribute";
+
+/// The templates of 02.23, 02.24 and 02.27 to 02.30, for the wording checks of AC19, AC22,
+/// AC25 and AC7.
+pub const TEMPLATES: [&str; 10] = [
     NO_CONCEPT_DESCRIPTION,
     NO_ATTRIBUTE_DESCRIPTION,
     NO_RELATIONSHIP_DESCRIPTION,
@@ -47,6 +50,7 @@ pub const TEMPLATES: [&str; 9] = [
     REMOVED_SAMPLED,
     MOVED_SAMPLED,
     BLANK_MEANING,
+    NO_ATTRIBUTE_FOR_SAMPLED,
 ];
 
 /// Fills `template` in one pass: each occurrence of a placeholder of `values` (for example
@@ -141,6 +145,80 @@ pub fn meaning_problems(
     problems
 }
 
+/// Whether an attribute of the `concepts` answer is protected (02.28): its concept's table and
+/// its column are strings that name a sampled column, ASCII case ignored (answer 11).
+pub fn is_protected(attribute: &EarlierAttribute, sampling: &Sampling) -> bool {
+    match (&attribute.table, &attribute.column) {
+        (Some(table), Some(column)) => sampling.column(table, column).is_some(),
+        _ => false,
+    }
+}
+
+/// 02.28: for each protected attribute of the `concepts` answer, in that answer's order, the
+/// reviewer's first concept of the same name must hold an attribute of the same name, the
+/// concept keeping its table and one such attribute keeping its column (ASCII case ignored).
+pub fn protected_problems(
+    answer: &ReviewerAnswer,
+    earlier: &[EarlierAttribute],
+    sampling: &Sampling,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    for protected in earlier.iter().filter(|a| is_protected(a, sampling)) {
+        let names = [
+            ("<a>", protected.name.as_str()),
+            ("<c>", protected.concept.as_str()),
+        ];
+        let concept = answer.concepts.iter().find(|c| c.name == protected.concept);
+        let kept: Vec<_> = concept
+            .map(|c| {
+                c.attributes
+                    .iter()
+                    .filter(|a| a.name == protected.name)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let Some(concept) = concept.filter(|_| !kept.is_empty()) else {
+            problems.push(fill(REMOVED_SAMPLED, &names));
+            continue;
+        };
+        let same = |x: Option<&str>, y: Option<&str>| match (x, y) {
+            (Some(x), Some(y)) => x.eq_ignore_ascii_case(y),
+            _ => false,
+        };
+        let table_kept = same(concept.table.as_deref(), protected.table.as_deref());
+        let column_kept = kept
+            .iter()
+            .any(|a| same(Some(&a.column), protected.column.as_deref()));
+        if !(table_kept && column_kept) {
+            problems.push(fill(MOVED_SAMPLED, &names));
+        }
+    }
+    problems
+}
+
+/// 02.30 (P6): each sampled column, in DDL order, that no attribute of the `concepts` answer
+/// covers, as the DDL spells it.
+pub fn uncovered_columns(earlier: &[EarlierAttribute], sampling: &Sampling) -> Vec<String> {
+    sampling
+        .columns
+        .iter()
+        .filter(|column| {
+            !earlier.iter().any(|a| match (&a.table, &a.column) {
+                (Some(t), Some(c)) => {
+                    t.eq_ignore_ascii_case(&column.table) && c.eq_ignore_ascii_case(&column.column)
+                }
+                _ => false,
+            })
+        })
+        .map(|column| {
+            fill(
+                NO_ATTRIBUTE_FOR_SAMPLED,
+                &[("<table>", &column.table), ("<column>", &column.column)],
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,6 +235,13 @@ mod tests {
             "attribute `a` of concept `c`: meaning for code `<code>` repeats the code; say what it means"
         );
         assert_eq!(fill("é<e>ü", &[("<e>", "ß")]), "éßü");
+        assert_eq!(
+            fill(
+                NO_ATTRIBUTE_FOR_SAMPLED,
+                &[("<table>", "<column>"), ("<column>", "<table>")]
+            ),
+            "sampled column `<column>.<table>` has no attribute"
+        );
     }
 
     fn column(values: &[&str]) -> SampledColumn {

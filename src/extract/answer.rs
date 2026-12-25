@@ -134,13 +134,27 @@ pub struct Rule {
 }
 
 /// The names an earlier node's answer gives: its entries' names and, for `concepts`, each
-/// attribute as the pair (concept name, attribute name).
+/// attribute with its concept's name and, where they are strings, its concept's table and its
+/// own column (answer 11).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EarlierNames {
     /// The entries' names, in answer order.
     pub names: Vec<String>,
-    /// For the `concepts` node: every (concept, attribute) pair.
-    pub attributes: Vec<(String, String)>,
+    /// For the `concepts` node: every attribute, in answer order.
+    pub attributes: Vec<EarlierAttribute>,
+}
+
+/// An attribute of the `concepts` answer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EarlierAttribute {
+    /// Its concept's name.
+    pub concept: String,
+    /// Its own name.
+    pub name: String,
+    /// Its concept's `table`, if a JSON string.
+    pub table: Option<String>,
+    /// Its `column`, if a JSON string.
+    pub column: Option<String>,
 }
 
 /// Unwraps a reply that is one fenced code block, ```` ```json ```` or ```` ``` ````; any
@@ -237,9 +251,15 @@ pub fn read_names(node: &str, reply: &str) -> Result<(EarlierNames, Vec<String>)
                                 "item {n} of \"{node}\" has attribute {a} with no string \"name\""
                             )
                         })?;
-                names
-                    .attributes
-                    .push((name.to_owned(), attribute_name.to_owned()));
+                names.attributes.push(EarlierAttribute {
+                    concept: name.to_owned(),
+                    name: attribute_name.to_owned(),
+                    table: read.table.map(str::to_owned),
+                    column: attribute
+                        .get("column")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                });
                 read.attributes.push(attribute_name);
             }
         }
@@ -317,7 +337,23 @@ mod tests {
         .unwrap();
         assert!(repeats.is_empty());
         assert_eq!(names.names, ["a", "b"]);
-        assert_eq!(names.attributes, [("a".to_owned(), "x".to_owned())]);
+        assert_eq!(
+            names.attributes,
+            [EarlierAttribute {
+                concept: "a".into(),
+                name: "x".into(),
+                table: None,
+                column: None,
+            }]
+        );
+        let (names, _) = read_names(
+            "concepts",
+            r#"{"concepts": [{"name": "a", "table": "T", "attributes": [{"name": "x", "column": "C"}, {"name": "y", "column": 1}]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(names.attributes[0].table.as_deref(), Some("T"));
+        assert_eq!(names.attributes[0].column.as_deref(), Some("C"));
+        assert_eq!(names.attributes[1].column, None);
         let error = |node: &str, text: &str| read_names(node, text).unwrap_err();
         assert_eq!(
             error("metrics", r#"{"metrics": [{"label": "zq"}]}"#),
