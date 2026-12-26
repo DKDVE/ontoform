@@ -52,6 +52,28 @@ step "no LLM crates without features" no_llm_in_default_build
 # shellcheck disable=SC2086
 step "cargo test check (no default features)" cargo test $flags --no-default-features --test check --quiet
 
+# Spec 05, AC8: no RDF crate in the normal dependencies of any shipped build; oxttl and
+# oxrdf are dev-dependencies only. And `export`, which is in every build, passes its tests in
+# the build without features.
+no_rdf_in_builds() {
+  local tree found=0 name features
+  for features in "" "--no-default-features" "--no-default-features --features mcp"; do
+    # No $flags: `cargo tree` rejects the documented --ignore-rust-version.
+    # shellcheck disable=SC2086
+    tree=$(cargo tree -e normal $features --prefix none) || return 1
+    for name in oxttl oxrdf oxrdfio rio_api rio_turtle 'sophia[a-z_-]*'; do
+      if printf '%s\n' "$tree" | grep -q "^$name v"; then
+        printf 'the build with "%s" depends on %s\n' "${features:-default features}" "$name"
+        found=1
+      fi
+    done
+  done
+  return "$found"
+}
+step "no RDF crates in the shipped builds" no_rdf_in_builds
+# shellcheck disable=SC2086
+step "cargo test export (no default features)" cargo test $flags --no-default-features --test export --quiet
+
 # Spec 04, AC5: the serve code path (`mcp` alone) has nothing that can call an LLM or query a
 # database, and the serve tests pass in that build.
 no_llm_in_mcp_build() {
@@ -152,4 +174,4 @@ replay_eval() {
 }
 step "offline replay (eval)" replay_eval
 
-printf '\nverify: all checks passed (fmt, clippy, tests, check build, serve build, MSRV, codes, replay)\n'
+printf '\nverify: all checks passed (fmt, clippy, tests, check build, export build, serve build, MSRV, codes, replay)\n'
