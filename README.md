@@ -15,9 +15,10 @@ more accurate.
 </div>
 
 > [!NOTE]
-> **Early development.** `ontoform check` and the schema-only arm of `ontoform eval` work; the
-> other commands are still specs. ontoform is being built spec-first: every feature's what, why
-> and acceptance criteria are written and approved before any code. Follow along in [`docs/specs/`](docs/specs/README.md).
+> **Early development.** `ontoform extract`, `check` and `eval` work, and the
+> [first results](#first-results) are in; `serve`, `export` and `diff` are still specs. ontoform is
+> built spec-first: every feature's what, why and acceptance criteria are written and approved
+> before any code. Follow along in [`docs/specs/`](docs/specs/README.md).
 
 ---
 
@@ -56,16 +57,16 @@ flowchart LR
     O --> V["ontoform eval<br/><sub>accuracy, replayable</sub>"]
 ```
 
-## Planned commands
+## Commands
 
-| Command | What it will do |
-|---|---|
-| `ontoform extract` | Draft an ontology (concepts, relationships, metrics, rules) as TOML from a schema and docs, using [dag-agent](https://crates.io/crates/dag-agent). Every LLM call is cached, so any draft can be replayed exactly. |
-| `ontoform check` | Validate the ontology against the schema: unknown columns, missing keys, broken relationships. Deterministic, never calls an LLM, and ready for CI. |
-| `ontoform diff` | Show what changed between two versions in business terms, for example a metric's filter or a relationship's cardinality, not just changed lines. |
-| `ontoform export` | Write the ontology as RDF/OWL (Turtle), with an R2RML mapping to the tables. |
-| `ontoform serve` | Serve the ontology to agents such as Claude over MCP: search concepts, explain metrics, find join paths. |
-| `ontoform eval` | Measure agent accuracy on the ACME Insurance benchmark three ways. |
+| | Command | What it does |
+|---|---|---|
+| ✅ | `ontoform extract` | Draft an ontology (concepts, relationships, metrics, rules) as TOML from a schema and docs, using [dag-agent](https://crates.io/crates/dag-agent). Every LLM call is cached, so any draft can be replayed exactly. |
+| ✅ | `ontoform check` | Validate the ontology against the schema: unknown columns, missing keys, broken relationships. Deterministic, never calls an LLM, and ready for CI. |
+| 🔜 | `ontoform diff` | Show what changed between two versions in business terms, for example a metric's filter or a relationship's cardinality, not just changed lines. |
+| 🔜 | `ontoform export` | Write the ontology as RDF/OWL (Turtle), with an R2RML mapping to the tables. |
+| 🔜 | `ontoform serve` | Serve the ontology to agents such as Claude over MCP: search concepts, explain metrics, find join paths. |
+| ✅ | `ontoform eval` | Measure agent accuracy on the ACME Insurance benchmark three ways, offline from committed recordings. |
 
 A GitHub Action will run `check` and post the `diff` as a comment on every pull request that
 changes the ontology.
@@ -207,13 +208,61 @@ giving it three kinds of context:
 | **Generated** | The ontology `ontoform extract` produced |
 | **Reference** | The benchmark's hand-built OWL ontology and R2RML mapping |
 
-Answers are scored by running the agent's SQL and comparing results with the gold answers, never
-by comparing SQL text. Results will be reported overall and per benchmark quadrant, with
-confidence intervals, and including any place where the generated ontology does *worse*.
+Answers are scored by running the agent's SQL against a read-only SQLite copy of the benchmark
+data and comparing results with the gold answers, never by comparing SQL text. Results are
+reported overall and per benchmark quadrant, with 95% confidence intervals, including every place
+where the generated ontology does *worse*. A difference counts as real only when the intervals
+don't overlap, a rule fixed before any recording.
 
-**Every number will be replayable.** Each LLM response is recorded in a committed cache, one file
-per run, so anyone can re-run the whole evaluation offline, with no API key, and get the same
-numbers.
+**Every number is replayable.** Each LLM response is recorded in a committed cache, one file per
+run, so anyone can re-run the whole evaluation offline, with no API key, and get the same report
+byte for byte:
+
+```bash
+cargo run --release --features eval -- eval
+```
+
+### First results
+
+Model `openai:gpt-oss-120b` (the name as requested; temperature not set), 44 questions × 5 runs
+per arm. The schema arm was recorded on 2026-12-22, the other two on 2026-12-25. The quadrants
+cross question complexity with schema complexity: **LQ**/**HQ** = low/high question complexity,
+**LS**/**HS** = low/high schema complexity.
+
+| Arm | Context | Overall (95% CI) | LQLS | HQLS | LQHS | HQHS | Cache |
+|---|---:|---|---:|---:|---:|---:|---|
+| Schema only | 6,154 B | 36.8% (24.5–49.5%) | 55.4% | 45.5% | 4.0% | 36.0% | [`bench/cache/schema/`](bench/cache/schema/) |
+| Generated | 18,494 B | 43.6% (31.4–56.4%) | 47.7% | 70.9% | 24.0% | 28.0% | [`bench/cache/generated/`](bench/cache/generated/) |
+| Reference | 56,493 B | 39.1% (28.6–50.5%) | 55.4% | 54.5% | 18.0% | 22.0% | [`bench/cache/reference/`](bench/cache/reference/) |
+
+Full report with every interval: [`bench/results/eval/report.md`](bench/results/eval/report.md).
+
+**What this shows.** The generated ontology scored 6.8 points higher than the schema alone. It
+gained most where meaning matters: high-complexity questions on the simple tables (+25.5 points)
+and simple questions on the complex tables (+20.0 points, from 4% to 24%). The baseline's main
+failure there was guessing role names like `'Agent'` where the data stores codes like `AG`;
+the generated ontology carries `AG = "Agent"`.
+
+**What it doesn't show.**
+- **No difference is real yet.** All 15 differences between arms have overlapping intervals.
+  With 10 to 13 questions per quadrant, only very large effects can show.
+- **The generated ontology did worse in two quadrants:** −7.7 points on simple questions over
+  simple tables, and −8.0 on complex questions over complex tables.
+- **The reference arm is not an upper bound.** The benchmark's published R2RML mapping describes
+  its hosted database, not the SQLite copy queried here: every table name carries a prefix, and
+  some mapped tables and columns don't exist in the copy. 89 of its 220 SQL replies failed to
+  run. See the [diagnosis](bench/results/eval/diagnosis.md). The fair comparison is generated
+  against schema.
+- **39 of 660 replies hit the 2,048-token output limit,** more often with longer contexts
+  (schema 6, generated 18, reference 15).
+- **The model the provider actually served isn't recorded,** the schema arm was recorded three
+  days before the others, and the model may have seen this public benchmark in training.
+- **The generated ontology isn't blind.** It was built with sampled values from two code columns,
+  and some of `extract`'s quality rules were added after seeing its first draft, before any
+  evaluation. The report states both.
+
+Next: a schema-plus-ontology arm, a reference mapping that fits the SQLite copy, and a test of the
+output-token limit ([08–10](docs/specs/README.md)).
 
 ## Principles
 
@@ -228,14 +277,18 @@ numbers.
 
 | | Item | Spec |
 |---|---|---|
-| 🔜 | ACME harness and schema-only baseline | [00](docs/specs/00-acme-harness.md) |
-| 🔜 | Ontology model (TOML) and `check` | [01](docs/specs/01-ontology-model-check.md) |
-| 🔜 | `extract` via dag-agent | [02](docs/specs/02-extract.md) |
-| 🔜 | `eval`: baseline vs. generated vs. reference | [03](docs/specs/03-eval.md) |
+| ✅ | ACME harness and schema-only baseline | [00](docs/specs/00-acme-harness.md) |
+| ✅ | Ontology model (TOML) and `check` | [01](docs/specs/01-ontology-model-check.md) |
+| ✅ | `extract` via dag-agent | [02](docs/specs/02-extract.md) |
+| ✅ | `eval`: baseline vs. generated vs. reference | [03](docs/specs/03-eval.md) |
 | 🔜 | `serve` over MCP | [04](docs/specs/04-serve-mcp.md) |
 | 🔜 | `export` to RDF/OWL | [05](docs/specs/05-export-turtle.md) |
 | 🔜 | `diff` and a GitHub Action | [06](docs/specs/06-diff-github-action.md) |
 | 🔜 | Publish 0.1 | [07](docs/specs/07-publish-0-1.md) |
+| 🔜 | Schema plus ontology arm | [backlog](docs/specs/BACKLOG.md) |
+| 🔜 | Reference arm mapped to the SQLite copy | [backlog](docs/specs/BACKLOG.md) |
+| 🔜 | Output-token limit | [backlog](docs/specs/BACKLOG.md) |
+| 🔜 | Eval cache hygiene | [backlog](docs/specs/BACKLOG.md) |
 
 ## How it's built
 
@@ -246,5 +299,5 @@ review history are all in [`docs/specs/`](docs/specs/README.md).
 
 ## License
 
-ontoform is MIT-licensed; see [LICENSE](LICENSE). The ACME Insurance benchmark data, once vendored
-under `bench/acme/`, keeps its own Apache-2.0 licence and notice.
+ontoform is MIT-licensed; see [LICENSE](LICENSE). The ACME Insurance benchmark data, vendored under
+`bench/acme/`, keeps its own Apache-2.0 licence and notice.
