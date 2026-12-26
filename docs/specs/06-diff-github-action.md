@@ -525,12 +525,14 @@ so they need the person's decision** (Questions for the person).
     item per change in the same words, nested items for the fields of a "changed" entry. Every
     name, value and code is a CommonMark code span with a backtick fence longer than any run of
     backticks it contains, a space of padding on each side when the text starts or ends with a
-    backtick, and newlines turned into spaces, so nothing from the file is rendered
+    backtick or a space (CommonMark strips one such space from each side, so the text renders
+    as written), and newlines turned into spaces, so nothing from the file is rendered
     as Markdown or HTML, and an `@name` in a description never notifies anyone.
   - **json**: JSON Lines, one object per change, keys in this order: `change` (P2), `name` (the
     entry's name, the code for a value change, absent for `ontology-changed`), `concept` (attributes and values),
     `attribute` (values), `old_name` (renamed), `fields` (changed: an array of `{"field", "old",
-    "new"}`; a value whose meaning changed has one field `meaning`; a value added or removed
+    "new"}`, plus an optional `"note"` string, present only for P7's reference that keeps an old
+    name; a value whose meaning changed has one field `meaning`; a value added or removed
     also has one field `meaning`, with `old` or `new` `null`, so the reviewer sees what the code
     means). Old and new values are
     `null` (absent), a string, an array of strings (`key`, `grain`), an array of
@@ -564,11 +566,11 @@ so they need the person's decision** (Questions for the person).
   request's comments (`gh api --paginate`, so more than 30 comments still finds it), edits the first one by `github-actions[bot]` that starts with the marker,
   and creates one only if there is none, so pushes update one comment (AC7). The marker names the
   ontology path, so two uses of the Action on two ontologies keep two comments; a path containing
-  `--` is refused by step 1 with a message, so it cannot end the HTML comment.
+  `--` or a newline is refused by step 1 with a message, so it cannot end the HTML comment.
   **Untrusted text in the log.** The `check` output, the text diff and `diff`'s stderr hold names
   and descriptions written by the pull request's author, possibly from a fork. They are printed
-  between `::stop-commands::<token>` and `::<token>::`, with a token from `$RANDOM` and the run's
-  id, so no line of theirs is read as a workflow command. On `diff` exit 2 its stderr is printed
+  between `::stop-commands::<token>` and `::<token>::`, with a token of 16 bytes from `/dev/urandom` in
+  hex, so no line of theirs is read as a workflow command. On `diff` exit 2 its stderr is printed
   in full that way, followed by one fixed `::error::ontoform diff failed; see the lines above`.
 - **P11 — Scripts, not inline shell.** The logic of P10 steps 1 and 3 is in
   `action/resolve.sh` and `action/run.sh`, called as `bash "$GITHUB_ACTION_PATH/action/…"`, so
@@ -586,12 +588,12 @@ so they need the person's decision** (Questions for the person).
   --no-default-features`, a step that reads `version` from `Cargo.toml`, and `uses: ./` with
   `version`, `ontology: examples/acme/ontology.toml` and `ddl: bench/acme/DDL/ACME_small.ddl`.
   The gate workflow `ci.yml` is not changed (12.8).
-- **P14 — A new ontology file.** When the ontology does not exist at `base-ref` (Answer 1), the
-  Action diffs against an empty file, so the comment lists every concept, relationship, metric
-  and rule as added and the metadata as changed; `diff` itself still needs two files (06.1).
 - **P13 — Shared workflow-text helpers.** `top_level_block`, `uses_lines` and `is_pinned` move
   unchanged from `tests/ci.rs` to `tests/workflow_text/mod.rs`, used by `tests/ci.rs` and
   `tests/action.rs`. Item 12's tests keep their names and assertions.
+- **P14 — A new ontology file.** When the ontology does not exist at `base-ref` (Answer 1), the
+  Action diffs against an empty file, so the comment lists every concept, relationship, metric
+  and rule as added and the metadata as changed; `diff` itself still needs two files (06.1).
 
 ### Design
 
@@ -706,7 +708,7 @@ the scripts. All tests are synchronous `#[test]`s and need no network.
 | `matching_is_per_kind` | AC9: the four cases, exit codes and messages. |
 | `references_follow_renames` | AC10: the four cases. |
 | `action_yml_shape_pins_and_permissions` | AC6, reading the files: `runs: using: composite`; the inputs are exactly the six, with the defaults and `required` of AC6; every `uses:` outside this repository is pinned (`is_pinned`); every `run:` step has `shell: bash`; every `run:` is one line (`run: bash "$GITHUB_ACTION_PATH/action/…"`, no `run: |` block, P11) and no line holds `${{ inputs.` outside an `env:` mapping (P10); the install line is `cargo install --locked ontoform --version "$VERSION" --no-default-features`; the example workflow's `permissions:` block is exactly the two lines. Plus a rejects-bad-variants test as item 12's P3 does. |
-| `action_scripts_behave` | AC6, running the scripts with stubs: missing `base-ref` outside a pull request fails with the message; no `version` at ref `main` fails with the 06.11 message and at ref `v0.1.0` resolves `0.1.0`; a bad `version` fails; a matching `ontoform` on `PATH` skips the install; `deny-warnings: true` passes `--deny-warnings`; stub `diff` exit 1 succeeds and exit 2 fails with its stderr in a `::error::` line; `comment: false`, a fork, and a non-PR event make no `gh` comment call; with an existing marked comment the stub `gh` sees one edit and no create, and with none, one create; a 404 for the base file diffs against an empty file; `check` failing still posts the comment and then fails. |
+| `action_scripts_behave` | AC6, running the scripts with stubs: missing `base-ref` outside a pull request fails with the message; no `version` at ref `main` fails with the 06.11 message and at ref `v0.1.0` resolves `0.1.0`; a bad `version` fails; a matching `ontoform` on `PATH` skips the install; `deny-warnings: true` passes `--deny-warnings`; stub `diff` exit 1 succeeds and exit 2 fails with its stderr printed between `::stop-commands::` markers followed by the fixed `::error::` line, and the `check` output and text diff are wrapped the same way; an ontology path containing `--` or a newline is refused; `comment: false`, a fork, and a non-PR event make no `gh` comment call; with an existing marked comment the stub `gh` sees one edit and no create, and with none, one create; a 404 for the base file diffs against an empty file; `check` failing still posts the comment and then fails. |
 | `own_workflow_pinned` | Answer 11: every `uses:` of `.github/workflows/ontology-diff.yml` except `./` is pinned; its `permissions:` block is exactly the two lines; it installs with `--path .`. |
 
 Unit tests in `src/diff/`: P4's four steps for each kind; P5 and P6; P7's mapping for `from`,
@@ -776,7 +778,9 @@ Each step is one commit; tests first where the step has behaviour.
     3. From a fork of this repository, against the same base: a change that fails `check`.
        Expected: the run fails, and its log shows the "no comment from a fork" notice and no
        comment call.
-    The person links the three runs in this spec; Claude then ticks AC7 and sets
+    The test pull requests are closed without merging. A run from a first-time contributor's
+    fork may wait for a maintainer's approval before it starts. The person links the three runs
+    in this spec; Claude then ticks AC7 and sets
     `Ready to merge`.
 
 ### Plan risks
