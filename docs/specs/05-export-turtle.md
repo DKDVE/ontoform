@@ -72,7 +72,8 @@ Further decisions for this item (2026-12-22, fourth round):
 - **05.11 — Output.** `export --out-dir <dir>` (default `export/`) writes `ontology.ttl` and
   `mapping.r2rml.ttl`; nothing is written to stdout.
 - **05.12 — Local names.** Names are percent-encoded as IRI path segments. Several key values are
-  each percent-encoded and joined with `/`: `{base}{concept}/{k1}/{k2}`.
+  each percent-encoded and joined with `/`: `{base}concept/{concept}/{k1}/{k2}` (decided by the
+  person, 2026-12-26).
 
 Further decisions for this item (2026-12-22, fifth round: code values, after item 01's Decision
 01.18):
@@ -145,7 +146,8 @@ relationship.
   the IRIs of 05.13; the totals equal the numbers in the fixture, and an attribute without
   `values` mints no scheme. The attribute's `owl:DatatypeProperty` has exactly one `ofm:values`
   whose object is its scheme (05.14); an attribute without `values` has none. A fixture with an
-  empty key is refused with `error[invalid-values]` and writes nothing (05.15, AC7).
+  empty code is refused with `error[invalid-values]` and writes nothing (05.15, AC7; "empty
+  code" decided by the person, 2026-12-26).
   (checked by: `tests/export.rs::values_as_skos`)
 - [ ] AC4 — In the R2RML document every concept with a table has one `rr:TriplesMap` whose logical
   table is that table, with exactly one `rr:subjectMap` whose template is
@@ -228,7 +230,8 @@ relationship.
    with or without a language tag), fixed for byte-stable output (AC2).
 4. Resolved 2026-12-22 by 05.15. An empty code (raised 2026-12-22 by the spec review; not plan
    stage, as it decides an IRI that `export` publishes). Under 05.13 a value with an empty code
-   would get the IRI `{base}{concept}/{attribute}/values/` and an empty `skos:notation`. If item
+   would get the IRI `{base}attribute/{concept}/{attribute}/values/` (aligned with P1,
+   2026-12-26) and an empty `skos:notation`. If item
    01's Open question 6 is decided as proposed (an empty key is `error[invalid-values]`),
    `export` refuses such a file (AC7) and this case cannot occur. If it is decided otherwise,
    proposal: an empty code is percent-encoded like any other, giving the IRI above, with
@@ -273,8 +276,8 @@ IRI character classes from RFC 3987 §2.2.
    belongs to. 05.7 and AC4 first wrote `{base}{concept}/…` and 05.13
    `{base}{concept}/{attribute}/values…`; P1 read them as `{base}concept/{concept}/…` and
    `{base}attribute/{concept}/{attribute}/values…`, and the person changed 05.7, 05.13 and AC4
-   to these forms (2026-12-26; AC9 refers to 05.13's IRIs). 05.12's example still has the
-   first form (see "For the person"):
+   to these forms (2026-12-26; AC9 refers to 05.13's IRIs), and 05.12's example likewise
+   (2026-12-26):
 
    | Term | IRI |
    |---|---|
@@ -301,8 +304,8 @@ IRI character classes from RFC 3987 §2.2.
 ### Plan decisions
 
 Proposed with the plan and accepted by the person on 2026-12-26 ("Decisions of the person").
-P1 and P7's `ofm:concept` changed approved text (05.7, 05.10, 05.13, AC3, AC4), by the person's
-decision; the others change no acceptance criterion.
+P1 and P7's `ofm:concept` changed approved text (05.7, 05.10, 05.12, 05.13, AC3, AC4, AC9), by the
+person's decision; the others change no acceptance criterion.
 
 - **P1 — Kind segments** (Answer 3).
 - **P2 — Percent-encoding (05.12).** A name or code becomes one path segment by the rule R2RML
@@ -609,19 +612,9 @@ Settled on 2026-12-26:
 1. P1 accepted. 05.7, 05.13 and AC4 changed to the kind-prefixed forms: subject IRIs
    `{base}concept/{concept}/{k1}/…` and value schemes
    `{base}attribute/{concept}/{attribute}/values…`, each marked as decided by the person.
+   05.12's example changed to match, marked the same way.
 2. `ofm:concept` added now: each exported metric names the concept it belongs to. Added to
    05.10's list of terms and to AC3's checks; P6, P7 and P9 updated to match.
 3. P4, P4a, P5 and P6 accepted as written.
-
-### For the person
-
-1. **05.12's example.** 05.12 still gives the subject IRI as `{base}{concept}/{k1}/{k2}`,
-   while 05.7 and AC4 now give `{base}concept/{concept}/{k1}/{k2}`. Changing a Decision's
-   wording needs your authorisation. **Recommended:** change it to
-   `{base}concept/{concept}/{k1}/{k2}`, marked as decided by the person. The plan follows 05.7
-   and AC4.
-2. **"Empty key" in AC9.** AC9's last sentence, "a fixture with an empty key is refused with
-   `error[invalid-values]`", means an empty `values` code. P4a now refuses an empty `key` entry
-   with a different error, so the two can be confused. The test row names the fixture
-   `empty-code.toml`. **Recommended:** reword it to "an empty code", marked as decided by the
-   person.
+4. AC9's "a fixture with an empty key" changed to "an empty code", marked as decided by the
+   person, so it is not confused with P4a's empty `key` entry.
