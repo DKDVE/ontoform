@@ -9,6 +9,8 @@ mod error;
 #[allow(dead_code)]
 mod iri;
 #[allow(dead_code)]
+mod owl;
+#[allow(dead_code)]
 mod turtle;
 
 pub use error::ExportError;
