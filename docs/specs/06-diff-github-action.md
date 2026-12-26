@@ -213,8 +213,12 @@ Further decision for this item (2026-12-23, ninth round):
 - [ ] AC4 — `diff` exits 0 when there are no changes and 1 when there are; it exits 2 if either
   input is missing or fails to parse, or if an entry's `renamed_from` names nothing in the old
   file and the old file has no entry under its current name either, with an error message naming
-  that entry (06.12). Names are looked up within the entry's kind and, for an attribute, within
-  its concept (06.21, 06.24). A stale `renamed_from` never makes it exit 2.
+  that entry (06.12). It also exits 2 if two new entries of one kind, or two attributes of one
+  concept, have the same `renamed_from` naming an old entry (plan decision P5), or if either file
+  uses a name twice within one kind, or an attribute name twice within one concept (P6), with a
+  message naming them (decided by the person, 2026-12-26). Names are looked up within the
+  entry's kind and, for an attribute, within its concept (06.21, 06.24). A stale `renamed_from` never makes it exit 2. A file that declares
+  a format other than 1 counts as failing to parse (decided by the person, 2026-12-26).
   (checked by: `tests/diff.rs::exit_codes`)
 - [ ] AC5 — `diff` writes text by default, and Markdown and JSON with `--format markdown` and
   `--format json`; each is byte-identical across 100 runs on the same inputs and uses LF line
@@ -443,11 +447,10 @@ documentation; they have no `path:line`.
 
 ### Plan decisions
 
-P1 to P4 and P7 to P18 change no acceptance criterion (P10's `base-ref` default is a reading of
-AC6 for the person to confirm, under "Decisions of the person"). P5 and P6 add exit-2 cases that AC4
-does not list; the person accepted both on 2026-12-26, and the matching AC4 wording is proposed
-under "Decisions of the person" for the person to apply. P15 to P18 are the person's decisions
-of 2026-12-26.
+P1 to P4 and P7 to P18 change no acceptance criterion; P10's `base-ref` default is the reading
+of 06.18 and AC6 that the person accepted (Decisions of the person, second round). P5 and P6 add
+exit-2 cases; the person accepted both and changed AC4 to list them (2026-12-26). P15 to P18 are
+the person's decisions of 2026-12-26.
 
 - **P1 — Module and build.** `diff` is a new library module `src/diff/` with no Cargo feature,
   like `check` and `export`, so it is in the `--no-default-features` build the Action installs
@@ -502,7 +505,7 @@ of 2026-12-26.
 - **P6 — Duplicate names and unreadable formats (accepted by the person, 2026-12-26).** Matching by name needs
   names that are unique within a kind (and attributes within a concept). `check` reports a
   duplicate as an error (`duplicate-name`, `src/check/free.rs:159`), but `diff` does not run
-  `check`. Proposal: a duplicate name within a kind in either file makes `diff` exit 2 with
+  `check`. A duplicate name within a kind in either file makes `diff` exit 2 with
   `` <file>: <kind> name `<name>` is used more than once; run `ontoform check` ``. A concept and a
   metric sharing a name do not conflict for `diff` (06.21). A file of another format
   (`Parsed::Unsupported`, `src/ontology/model.rs:26`) also exits 2, as AC4's "fails to parse".
@@ -649,7 +652,7 @@ of 2026-12-26.
   ontology.toml`). The README states: "Pinning the Action by commit SHA requires the `version`
   input." The example pins this Action by SHA and sets `version`; until item 07 tags the first
   release there is no release commit, so the example holds the placeholder
-  `DKDVE/ontoform@0000000000000000000000000000000000000000 # v0.1.0` with a comment line saying
+  `DKDVE/ontoform@<40 zeros> # v0.1.0` (a placeholder of 40 zeros) with a comment line saying
   to replace it with the release commit (Plan risks), and `is_pinned` is applied to every
   `uses:` of the example, this one included. `tests/action.rs::readme_and_example` checks that
   the example has a non-empty `ddl:`, that in that `bash` block the `ontoform check` line comes
@@ -864,7 +867,8 @@ Added by this plan; the approved Risks section is not reworded.
   default.
 - **The example's placeholder SHA.** Until item 07's first release, the example workflow pins
   this Action to 40 zeros (P18), which a copied workflow cannot run. Item 07 replaces it with the
-  release commit; the comment line in the example says so.
+  release commit, and a test there fails if a 40-zero SHA remains anywhere in the repository
+  (item 07, Open question 5); the comment line in the example says so.
 - **A binary already on `PATH` is trusted.** Answer 3 skips the install for anyone whose `PATH`
   has an `ontoform` printing the requested version, not only for this repository. On a
   self-hosted runner, a local build of that version with other features or patches is used. The
@@ -898,7 +902,8 @@ Settled on 2026-12-26:
 
 **How they fit the approved text.** Items 2 to 5 change no acceptance criterion and no
 decision: AC6 and AC7 already require the six inputs, `check` with `ddl`, no comment from a
-fork and the exit codes; P15 to P18 add to them. Points for the person:
+fork and the exit codes; P15 to P18 add to them. Points raised for the person, all settled in
+the second round below:
 
 - **AC4 and P5/P6 (item 1).** AC4 lists when `diff` exits 2, and item 1 adds two cases. Claude
   does not change approved wording, so this is proposed for the person to apply: after "…with an
@@ -906,16 +911,18 @@ fork and the exit codes; P15 to P18 add to them. Points for the person:
   kind, or two attributes of one concept, have the same `renamed_from` naming an old entry (plan
   decision P5), or if either file uses a name twice within one kind, or an attribute name twice
   within one concept (P6), with a message naming them." `exit_codes` checks these cases either
-  way.
+  way. (Settled 2026-12-26, second round, item 1: applied to AC4.)
 - **AC4 and P6's other case.** P6 also exits 2 on a file of another format
   (`Parsed::Unsupported`); the plan treats this as AC4's "fails to parse", so the proposed
   wording above does not repeat it. If the person wants it stated, append "A file that declares
-  a format other than 1 counts as failing to parse."
+  a format other than 1 counts as failing to parse." (Settled 2026-12-26, second round, item 1:
+  appended to AC4.)
 - **`base-ref`'s default (06.18, AC6).** The plan reads "the pull request's base branch" as the
   commit of that branch named by the event, `${{ github.event.pull_request.base.sha }}`, not the
   branch name `github.base_ref` (P10 step 1), and `action_yml_shape_pins_and_permissions` checks
   that literal default. This is a reading for the person to confirm; with the branch name
-  instead, a re-run after the base moves can compare against a different commit.
+  instead, a re-run after the base moves can compare against a different commit. (Settled
+  2026-12-26, second round, item 4: the base commit is accepted.)
 - **Where `check` comes before `diff` (item 4).** The plan reads "the example workflow … runs
   `ontoform check` with the DDL before `ontoform diff`" as: the example gives the Action `ddl:`,
   and the Action runs `check --ddl` before `diff` (P10 step 3), said in a comment line of the
@@ -923,6 +930,7 @@ fork and the exit codes; P15 to P18 add to them. Points for the person:
   hand in that order (P18). The example has no separate `check` step of its own, which would need
   a second install of ontoform. If the person wants an explicit `run: ontoform check …` step in
   the example before the Action, P18 changes to add it; no criterion changes either way.
+  (Settled 2026-12-26, second round, item 3: no separate step.)
 - **"Still exits by the diff's result" (item 2).** P15 reads it as: a fork's run ends as any
   other pull request's does, so a `check` failure still fails it, as AC7 requires ("`check`
   still fails an invalid ontology"), and only `diff`'s exit 2 among `diff`'s results fails it.
@@ -930,4 +938,19 @@ fork and the exit codes; P15 to P18 add to them. Points for the person:
   would then be "On a pull request from a fork, no comment is attempted, the diff is written to
   the job summary, and the run's result is `diff`'s alone (exit 0 or 1 succeeds, 2 fails)." P15
   is written for the first reading, which `action_scripts_behave` tests and Step 14's third run
-  checks on GitHub.
+  checks on GitHub. (Settled 2026-12-26, second round, item 2: this reading is correct; AC7
+  stays as written.)
+
+Settled on 2026-12-26, second round (these settle the points above):
+
+1. AC4 changed by the person: the sentence on P5 and P6 inserted after "…with an error message
+   naming that entry (06.12).", and "A file that declares a format other than 1 counts as failing
+   to parse." appended, both marked as decided by the person.
+2. Forks: the plan's reading is correct. A fork's run ends like any other pull request's, so a
+   failed `check` still fails it; only the comment is skipped (P15). AC7 stays as written.
+3. Check before diff: the Action running `check --ddl` itself is accepted; the example has no
+   separate `check` step (P18 as written).
+4. `base-ref`: the base commit, `${{ github.event.pull_request.base.sha }}`, is accepted as the
+   reading of 06.18 (P10 step 1).
+5. The example's placeholder SHA (Plan risks) is now item 07's Open question 5: the release
+   replaces it, and a test fails if a 40-zero SHA remains anywhere in the repository.

@@ -166,6 +166,13 @@ Further decisions for this item (2026-12-22, second round):
    by the person, during item 12's build: if `tests/ci.rs` is excluded from the package, its
    `[[test]]` entry in `Cargo.toml` must go too or be made conditional; the plan checks
    `cargo package` on 1.97.1.
+5. (plan stage) Added 2026-12-26 by the person, from item 06's plan (P18): until the first
+   release, item 06's example workflow `examples/github-action/ontology-diff.yml` pins the Action
+   to a placeholder of 40 zeros. The release replaces it with the release commit, and a test
+   fails if a 40-zero SHA remains anywhere in the repository. Added by Claude when recording the
+   question: the plan answers how the test avoids matching its own source, and which release
+   step makes the replacement, since the release commit's SHA is known only once that commit
+   exists.
 
 ## How
 
