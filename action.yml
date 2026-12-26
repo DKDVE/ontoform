@@ -1,0 +1,84 @@
+# The ontoform Action (spec 06): checks an ontology.toml against its DDL, compares it with the
+# version at the pull request's base, and posts the changes as one comment on the pull request.
+#
+# Every value from the inputs or the event reaches the scripts through `env:`, never through
+# an expression inside `run:` (plan decision P17). Every action this one uses is pinned to a
+# full commit SHA, with its version as a comment.
+name: ontoform diff
+description: Check an ontology.toml and comment what changed in it, in business terms, on the pull request.
+author: ontoform
+
+inputs:
+  version:
+    description: >-
+      The ontoform version to install, such as 0.1.0. Defaults to the version of the Action's
+      release tag; required when the Action is pinned by commit SHA or used at a branch.
+    required: false
+    default: ""
+  ontology:
+    description: The path of the ontology file, relative to the repository root.
+    required: false
+    default: ontology.toml
+  ddl:
+    description: The path of the DDL that `ontoform check` validates the ontology against.
+    required: true
+  base-ref:
+    description: >-
+      The commit, branch or tag to compare with. Defaults to the pull request's base commit;
+      required outside a pull request.
+    required: false
+    default: ${{ github.event.pull_request.base.sha }}
+  deny-warnings:
+    description: Fail on any warning of `ontoform check` (passes --deny-warnings).
+    required: false
+    default: "false"
+  comment:
+    description: Post or update one comment holding the diff on the pull request.
+    required: false
+    default: "true"
+
+outputs:
+  diff-json:
+    description: The path of the diff as JSON Lines (`ontoform diff --format json`).
+    value: ${{ steps.run.outputs.diff-json }}
+
+runs:
+  using: composite
+  steps:
+    - id: resolve
+      shell: bash
+      env:
+        ONTOFORM_VERSION: ${{ inputs.version }}
+        ONTOFORM_ACTION_REF: ${{ github.action_ref }}
+        ONTOFORM_ONTOLOGY: ${{ inputs.ontology }}
+        ONTOFORM_BASE_REF: ${{ inputs.base-ref }}
+      run: bash "$GITHUB_ACTION_PATH/action/resolve.sh"
+    - id: cache
+      if: steps.resolve.outputs.installed != 'true'
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ~/.cargo/bin/ontoform
+        key: ontoform-${{ steps.resolve.outputs.version }}-nodefault-${{ runner.os }}-${{ runner.arch }}
+    - if: steps.resolve.outputs.installed != 'true' && steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ steps.resolve.outputs.version }}
+      run: cargo install --locked ontoform --version "$VERSION" --no-default-features
+    - if: steps.resolve.outputs.installed != 'true' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ~/.cargo/bin/ontoform
+        key: ontoform-${{ steps.resolve.outputs.version }}-nodefault-${{ runner.os }}-${{ runner.arch }}
+    - id: run
+      shell: bash
+      env:
+        ONTOFORM_ONTOLOGY: ${{ inputs.ontology }}
+        ONTOFORM_DDL: ${{ inputs.ddl }}
+        ONTOFORM_BASE_REF: ${{ inputs.base-ref }}
+        ONTOFORM_DENY_WARNINGS: ${{ inputs.deny-warnings }}
+        ONTOFORM_COMMENT: ${{ inputs.comment }}
+        ONTOFORM_EVENT_NAME: ${{ github.event_name }}
+        ONTOFORM_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        ONTOFORM_PR_NUMBER: ${{ github.event.pull_request.number }}
+        GH_TOKEN: ${{ github.token }}
+      run: bash "$GITHUB_ACTION_PATH/action/run.sh"

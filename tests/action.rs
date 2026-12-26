@@ -1,1 +1,962 @@
-//! Spec 06.
+//! Spec 06: the composite Action, its scripts and the workflows that use it. Needs no feature.
+//!
+//! The YAML files are read as text with line checks, as `tests/ci.rs` does (plan, Answer 5);
+//! each check has a test that it rejects a broken variant. The scripts are run with stub
+//! `ontoform` and `gh` executables (P11), so no test needs the network or GitHub.
+
+mod workflow_text;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use workflow_text::{is_pinned, top_level_block, uses_lines};
+
+/// The Action.
+const ACTION: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/action.yml");
+/// This repository's workflow that runs the Action (P12).
+const OWN_WORKFLOW: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/.github/workflows/ontology-diff.yml"
+);
+/// The documented example workflow (P18).
+const EXAMPLE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/examples/github-action/ontology-diff.yml"
+);
+/// The README (P18).
+const README: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/README.md");
+
+/// The six inputs, in order, with the `default:` each must have (`None`: `required: true` and
+/// no default) (AC6, 06.16 to 06.18, P10).
+const INPUTS: [(&str, Option<&str>); 6] = [
+    ("version", Some("\"\"")),
+    ("ontology", Some("ontology.toml")),
+    ("ddl", None),
+    (
+        "base-ref",
+        Some("${{ github.event.pull_request.base.sha }}"),
+    ),
+    ("deny-warnings", Some("\"false\"")),
+    ("comment", Some("\"true\"")),
+];
+
+/// The only `run:` lines `action.yml` may have (P11, P17).
+const ALLOWED_RUNS: [&str; 3] = [
+    "run: bash \"$GITHUB_ACTION_PATH/action/resolve.sh\"",
+    "run: cargo install --locked ontoform --version \"$VERSION\" --no-default-features",
+    "run: bash \"$GITHUB_ACTION_PATH/action/run.sh\"",
+];
+
+/// The exact `permissions:` block of every workflow that runs the Action (AC6, 12.8).
+const PERMISSIONS: [&str; 3] = ["permissions:", "  contents: read", "  pull-requests: write"];
+
+/// The sentence the README must hold (P18).
+const SHA_SENTENCE: &str = "Pinning the Action by commit SHA requires the `version` input.";
+
+/// The file at `path`; panics with the path if it cannot be read.
+fn read(path: &str) -> String {
+    std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {path}: {e}"))
+}
+
+/// The number of leading spaces.
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+/// The inputs of `action.yml`: each name with the lines of its block, trimmed.
+fn inputs(text: &str) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    for line in top_level_block(text, "inputs").iter().skip(1) {
+        if indent(line) == 2 {
+            let name = line.trim().trim_end_matches(':').to_string();
+            out.push((name, Vec::new()));
+        } else if let Some((_, lines)) = out.last_mut() {
+            lines.push(line.trim().to_string());
+        }
+    }
+    out
+}
+
+/// The steps under `runs:`, each as its lines.
+fn steps(text: &str) -> Vec<Vec<String>> {
+    let mut out: Vec<Vec<String>> = Vec::new();
+    let mut inside = false;
+    for line in top_level_block(text, "runs") {
+        if line.trim() == "steps:" {
+            inside = true;
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        if line.trim_start().starts_with("- ") && indent(&line) == 4 {
+            out.push(Vec::new());
+        }
+        if let Some(step) = out.last_mut() {
+            step.push(line);
+        }
+    }
+    out
+}
+
+/// AC6: composite, the six inputs with their defaults, a shell on every `run:`, and only the
+/// allowed one-line `run:`s.
+fn check_action_shape(text: &str) -> Result<(), String> {
+    let runs = top_level_block(text, "runs");
+    if runs.get(1).map(|l| l.trim()) != Some("using: composite") {
+        return Err(format!("runs: is not `using: composite`: {runs:?}"));
+    }
+    let found = inputs(text);
+    let names: Vec<&str> = found.iter().map(|(n, _)| n.as_str()).collect();
+    let expected: Vec<&str> = INPUTS.iter().map(|(n, _)| *n).collect();
+    if names != expected {
+        return Err(format!("inputs are {names:?}, expected {expected:?}"));
+    }
+    for ((name, lines), (_, default)) in found.iter().zip(INPUTS) {
+        let defaults: Vec<&String> = lines.iter().filter(|l| l.starts_with("default:")).collect();
+        let required = lines.iter().any(|l| l == "required: true");
+        match default {
+            Some(value) => {
+                let want = format!("default: {value}");
+                if defaults.len() != 1 || *defaults[0] != want || required {
+                    return Err(format!("input {name}: expected `{want}` and not required"));
+                }
+            }
+            None => {
+                if !defaults.is_empty() || !required {
+                    return Err(format!("input {name}: expected required with no default"));
+                }
+            }
+        }
+    }
+    let steps = steps(text);
+    if steps.is_empty() {
+        return Err("action.yml has no steps".to_string());
+    }
+    for step in &steps {
+        let run: Vec<&String> = step
+            .iter()
+            .filter(|l| l.replace('"', "").contains("run:"))
+            .collect();
+        if run.is_empty() {
+            continue;
+        }
+        if !step.iter().any(|l| l.trim() == "shell: bash") {
+            return Err(format!("a run: step has no `shell: bash`: {step:?}"));
+        }
+        for line in run {
+            let trimmed = line.trim().trim_start_matches("- ");
+            if !ALLOWED_RUNS.contains(&trimmed) {
+                return Err(format!("run: line not allowed: `{line}`"));
+            }
+        }
+    }
+    let total_runs = text
+        .lines()
+        .filter(|l| l.replace('"', "").contains("run:"))
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .count();
+    let step_runs: usize = steps
+        .iter()
+        .map(|s| {
+            s.iter()
+                .filter(|l| l.replace('"', "").contains("run:"))
+                .count()
+        })
+        .sum();
+    if total_runs != step_runs {
+        return Err("a run: outside runs.steps".to_string());
+    }
+    Ok(())
+}
+
+/// AC6 and Answer 11: every `uses:` outside this repository is pinned to a full SHA.
+fn check_pinned(text: &str) -> Result<(), String> {
+    let unpinned: Vec<&str> = uses_lines(text)
+        .into_iter()
+        .filter(|line| {
+            let value = line.replace('"', "");
+            let value = value.split("uses:").nth(1).unwrap_or("").trim();
+            value != "./" && !is_pinned(line)
+        })
+        .collect();
+    if unpinned.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("not pinned to a SHA with a version: {unpinned:?}"))
+    }
+}
+
+/// AC6, 12.8: the `permissions:` block is exactly `contents: read` and `pull-requests: write`,
+/// and nothing else declares permissions.
+fn check_permissions(text: &str) -> Result<(), String> {
+    let block = top_level_block(text, "permissions");
+    if block != PERMISSIONS {
+        return Err(format!("the permissions: block is {block:?}"));
+    }
+    let declared = text.lines().filter(|l| l.contains("permissions")).count();
+    if declared != 1 {
+        return Err(format!("permissions declared {declared} times"));
+    }
+    Ok(())
+}
+
+/// P17: no `run:` value or block, in any YAML form, contains `${{`.
+fn check_no_expressions_in_run(text: &str) -> Result<(), String> {
+    let lines: Vec<&str> = text.lines().collect();
+    for (i, line) in lines.iter().enumerate() {
+        let plain = line.replace(['"', '\''], "");
+        if plain.trim_start().starts_with('#') {
+            continue;
+        }
+        let Some(column) = plain.find("run:") else {
+            continue;
+        };
+        // `runs:` and other keys merely ending in `run` are not `run:`.
+        let before = plain[..column].chars().last();
+        if !matches!(before, None | Some(' ' | '{' | '-' | ',')) {
+            continue;
+        }
+        if plain[column..].contains("${{") {
+            return Err(format!("line {}: an expression in run: `{line}`", i + 1));
+        }
+        for (j, next) in lines.iter().enumerate().skip(i + 1) {
+            if !next.trim().is_empty() && indent(next) <= column {
+                break;
+            }
+            if next.contains("${{") {
+                return Err(format!(
+                    "line {}: an expression in the run: block of line {}",
+                    j + 1,
+                    i + 1
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The `ONTOFORM_*` and `GH_TOKEN` variables a script reads.
+fn script_variables(script: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for word in script.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+        if (word.starts_with("ONTOFORM_") || word == "GH_TOKEN") && !found.iter().any(|f| f == word)
+        {
+            found.push(word.to_string());
+        }
+    }
+    found
+}
+
+/// P17: each step of `action.yml` that calls a script has an `env:` block naming every variable
+/// the script reads; the scripts read no `INPUT_*` variable and not the event file.
+fn check_env_covers_scripts(action: &str, scripts: &[(&str, String)]) -> Result<(), String> {
+    for (name, script) in scripts {
+        if script.contains("INPUT_") || script.contains("GITHUB_EVENT_PATH") {
+            return Err(format!("{name} reads INPUT_* or GITHUB_EVENT_PATH"));
+        }
+        let call = format!("action/{name}\"");
+        let steps = steps(action);
+        let Some(step) = steps.iter().find(|s| s.iter().any(|l| l.contains(&call))) else {
+            return Err(format!("no step calls {name}"));
+        };
+        let env: Vec<String> = step
+            .iter()
+            .skip_while(|l| l.trim() != "env:")
+            .skip(1)
+            .take_while(|l| indent(l) > 6)
+            .filter_map(|l| l.trim().split_once(':').map(|(k, _)| k.to_string()))
+            .collect();
+        for variable in script_variables(script) {
+            if !env.contains(&variable) {
+                return Err(format!(
+                    "{name} reads {variable}, which its step's env: does not set"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The scripts, by file name.
+fn scripts() -> Vec<(&'static str, String)> {
+    ["resolve.sh", "run.sh"]
+        .into_iter()
+        .map(|name| {
+            let path = format!("{}/action/{name}", env!("CARGO_MANIFEST_DIR"));
+            (name, read(&path))
+        })
+        .collect()
+}
+
+/// AC6, read from the files.
+#[test]
+fn action_yml_shape_pins_and_permissions() {
+    let action = read(ACTION);
+    if let Err(e) = check_action_shape(&action) {
+        panic!("{ACTION}: {e}");
+    }
+    if let Err(e) = check_pinned(&action) {
+        panic!("{ACTION}: {e}");
+    }
+    assert!(
+        !uses_lines(&action).is_empty(),
+        "the Action uses actions/cache"
+    );
+    let example = read(EXAMPLE);
+    if let Err(e) = check_permissions(&example) {
+        panic!("{EXAMPLE}: {e}");
+    }
+    if let Err(e) = check_pinned(&example) {
+        panic!("{EXAMPLE}: {e}");
+    }
+}
+
+/// Each check above rejects a file that breaks its rule (item 12's P3).
+#[test]
+fn checks_reject_bad_variants() {
+    let action = read(ACTION);
+    assert_eq!(check_action_shape(&action), Ok(()));
+    let bad_shapes = [
+        ("node", action.replace("using: composite", "using: node20")),
+        (
+            "extra input",
+            action.replace("inputs:\n", "inputs:\n  token:\n    default: x\n"),
+        ),
+        (
+            "ddl with a default",
+            action.replace(
+                "    required: true\n",
+                "    required: true\n    default: schema.sql\n",
+            ),
+        ),
+        (
+            "base-ref default",
+            action.replace(
+                "default: ${{ github.event.pull_request.base.sha }}",
+                "default: ${{ github.base_ref }}",
+            ),
+        ),
+        (
+            "comment default",
+            action.replace("default: \"true\"", "default: \"false\""),
+        ),
+        ("no shell", action.replacen("      shell: bash\n", "", 1)),
+        (
+            "block run",
+            action.replace(
+                "run: bash \"$GITHUB_ACTION_PATH/action/run.sh\"",
+                "run: |\n        bash \"$GITHUB_ACTION_PATH/action/run.sh\"",
+            ),
+        ),
+        (
+            "other install",
+            action.replace("--no-default-features", "--features eval"),
+        ),
+    ];
+    for (what, bad) in bad_shapes {
+        assert_ne!(bad, action, "{what}: the variant changes nothing");
+        assert!(check_action_shape(&bad).is_err(), "{what}");
+    }
+
+    let sha = "caa296126883cff596d87d8935842f9db880ef25";
+    assert_eq!(check_pinned(&action), Ok(()));
+    let by_tag = action.replace(&format!("@{sha} # v5.1.0"), "@v5");
+    assert!(check_pinned(&by_tag).is_err(), "by tag");
+    assert_eq!(check_pinned("      - uses: ./\n"), Ok(()));
+    assert!(
+        check_pinned("      - { uses: a/b@v1 }\n").is_err(),
+        "flow form"
+    );
+
+    let example = read(EXAMPLE);
+    assert_eq!(check_permissions(&example), Ok(()));
+    for (what, bad) in [
+        (
+            "write-all",
+            example.replace(
+                "permissions:\n  contents: read\n  pull-requests: write\n",
+                "permissions: write-all\n",
+            ),
+        ),
+        (
+            "issues",
+            example.replace(
+                "  pull-requests: write\n",
+                "  pull-requests: write\n  issues: write\n",
+            ),
+        ),
+        (
+            "job permissions",
+            example.replace(
+                "    runs-on: ubuntu-24.04\n",
+                "    runs-on: ubuntu-24.04\n    permissions: write-all\n",
+            ),
+        ),
+    ] {
+        assert_ne!(bad, example, "{what}");
+        assert!(check_permissions(&bad).is_err(), "{what}");
+    }
+
+    assert_eq!(check_no_expressions_in_run(&action), Ok(()));
+    for bad in [
+        "      - run: echo ${{ inputs.ontology }}\n",
+        "      - run: |\n          echo ok\n          echo ${{ inputs.ontology }}\n",
+        "      - run: |-\n          echo ${{ github.head_ref }}\n",
+        "      - run: >\n          echo ${{ github.head_ref }}\n",
+        "      - run: >-\n          echo ${{ github.head_ref }}\n",
+        "      - \"run\": echo ${{ github.head_ref }}\n",
+        "      - { run: echo ${{ github.head_ref }} }\n",
+        "      - shell: bash\n        run: |\n          echo ${{ github.head_ref }}\n",
+    ] {
+        let text = format!("steps:\n{bad}");
+        assert!(check_no_expressions_in_run(&text).is_err(), "{bad}");
+    }
+    let fine = "steps:\n      - run: echo hi\n        env:\n          X: ${{ inputs.x }}\n";
+    assert_eq!(check_no_expressions_in_run(fine), Ok(()));
+
+    let scripts = scripts();
+    assert_eq!(check_env_covers_scripts(&action, &scripts), Ok(()));
+    let missing = action.replace("        ONTOFORM_DDL: ${{ inputs.ddl }}\n", "");
+    assert!(
+        check_env_covers_scripts(&missing, &scripts).is_err(),
+        "env without ONTOFORM_DDL"
+    );
+    let reads_input = vec![("run.sh", format!("{}\necho \"$INPUT_DDL\"\n", scripts[1].1))];
+    assert!(
+        check_env_covers_scripts(&action, &reads_input).is_err(),
+        "INPUT_"
+    );
+    let reads_event = vec![("run.sh", "jq . \"$GITHUB_EVENT_PATH\"\n".to_string())];
+    assert!(
+        check_env_covers_scripts(&action, &reads_event).is_err(),
+        "event file"
+    );
+
+    let readme = read(README);
+    assert_eq!(check_readme(&readme, &example), Ok(()));
+    let swapped = readme.replace(
+        "ontoform check ontology.toml --ddl schema.sql\nontoform diff base.toml ontology.toml\n",
+        "ontoform diff base.toml ontology.toml\nontoform check ontology.toml --ddl schema.sql\n",
+    );
+    assert_ne!(swapped, readme);
+    assert!(
+        check_readme(&swapped, &example).is_err(),
+        "diff before check"
+    );
+    let no_sentence = readme.replace(SHA_SENTENCE, "");
+    assert!(
+        check_readme(&no_sentence, &example).is_err(),
+        "no SHA sentence"
+    );
+    let no_ddl = example.replace("          ddl: schema.sql\n", "");
+    assert!(check_readme(&readme, &no_ddl).is_err(), "no ddl:");
+}
+
+/// P16: no workflow of this repository and no example uses `pull_request_target`.
+#[test]
+fn no_pull_request_target() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut seen = 0;
+    for dir in [".github/workflows", "examples/github-action"] {
+        for entry in std::fs::read_dir(root.join(dir)).unwrap_or_else(|e| panic!("{dir}: {e}")) {
+            let path = entry.unwrap_or_else(|e| panic!("{e}")).path();
+            let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{e}"));
+            assert!(
+                !text.contains("pull_request_target"),
+                "{} names pull_request_target",
+                path.display()
+            );
+            seen += 1;
+        }
+    }
+    assert!(
+        seen >= 3,
+        "expected ci.yml, ontology-diff.yml and the example"
+    );
+}
+
+/// P17, on the three files.
+#[test]
+fn no_expressions_in_run() {
+    for path in [ACTION, OWN_WORKFLOW, EXAMPLE] {
+        if let Err(e) = check_no_expressions_in_run(&read(path)) {
+            panic!("{path}: {e}");
+        }
+    }
+    if let Err(e) = check_env_covers_scripts(&read(ACTION), &scripts()) {
+        panic!("{ACTION}: {e}");
+    }
+}
+
+/// P18: the example gives `ddl:`; the README's first `bash` block under its heading runs
+/// `ontoform check` before `ontoform diff`, and the README holds the SHA-pin sentence.
+fn check_readme(readme: &str, example: &str) -> Result<(), String> {
+    let ddl = example
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("ddl:"))
+        .map(str::trim)
+        .unwrap_or("");
+    if ddl.is_empty() {
+        return Err("the example has no non-empty ddl:".to_string());
+    }
+    let Some((_, section)) = readme.split_once("\n## Pull request diffs\n") else {
+        return Err("the README has no `## Pull request diffs` heading".to_string());
+    };
+    let section = section.split("\n## ").next().unwrap_or(section);
+    let Some((_, block)) = section.split_once("```bash\n") else {
+        return Err("no bash block under the heading".to_string());
+    };
+    let block = block.split("```").next().unwrap_or(block);
+    let check = block.lines().position(|l| l.starts_with("ontoform check "));
+    let diff = block.lines().position(|l| l.starts_with("ontoform diff "));
+    match (check, diff) {
+        (Some(c), Some(d)) if c < d => {}
+        _ => return Err(format!("check must come before diff in:\n{block}")),
+    }
+    if !readme.contains(SHA_SENTENCE) {
+        return Err("the README lacks the SHA-pin sentence".to_string());
+    }
+    Ok(())
+}
+
+/// P18.
+#[test]
+fn readme_and_example() {
+    if let Err(e) = check_readme(&read(README), &read(EXAMPLE)) {
+        panic!("{e}");
+    }
+}
+
+/// Answer 11 and P12: this repository's workflow.
+#[test]
+fn own_workflow_pinned() {
+    let text = read(OWN_WORKFLOW);
+    if let Err(e) = check_pinned(&text) {
+        panic!("{OWN_WORKFLOW}: {e}");
+    }
+    if let Err(e) = check_permissions(&text) {
+        panic!("{OWN_WORKFLOW}: {e}");
+    }
+    let installs: Vec<&str> = text
+        .lines()
+        .filter(|l| l.contains("cargo install"))
+        .collect();
+    assert_eq!(
+        installs.iter().map(|l| l.trim()).collect::<Vec<_>>(),
+        ["- run: cargo install --locked --path . --no-default-features"],
+        "{OWN_WORKFLOW}"
+    );
+    assert!(
+        text.lines().any(|l| l.trim() == "- uses: ./"),
+        "{OWN_WORKFLOW} must use this repository's Action"
+    );
+}
+
+/// The stub `ontoform`: logs every call, prints canned output, exits as told.
+const STUB_ONTOFORM: &str = r#"#!/usr/bin/env bash
+printf 'ontoform %s\n' "$*" >>"$STUB_LOG"
+case $1 in
+  --version) printf 'ontoform %s\n' "${STUB_VERSION:-9.9.9}" ;;
+  check)
+    printf 'check output\n::warning::from the author\n'
+    exit "${STUB_CHECK:-0}"
+    ;;
+  diff)
+    cp -- "$2" "$STUB_DIR/base-seen.toml"
+    code=${STUB_DIFF:-1}
+    if [ "$code" = 2 ]; then
+      printf 'error: rule `x`: ::error::from the author\n' >&2
+      exit 2
+    fi
+    case "$*" in
+      *json*) [ "$code" = 1 ] && printf '{"change":"rule-added","name":"r"}\n' ;;
+      *markdown*)
+        if [ "$code" = 1 ]; then
+          printf '**1 change to the ontology**\n\n- rule `r` added\n'
+          if [ -n "${STUB_BIG:-}" ]; then
+            for i in $(seq 1 2000); do printf -- '- rule `padding-%040d` added\n' "$i"; done
+          fi
+        fi
+        ;;
+      *) [ "$code" = 1 ] && printf 'rule `r` added\n::error::from the author\n' ;;
+    esac
+    exit "$code"
+    ;;
+esac
+"#;
+
+/// The stub `gh`: logs every call; serves the base file, the comment listing and the posts.
+const STUB_GH: &str = r#"#!/usr/bin/env bash
+printf 'gh %s\n' "$*" >>"$STUB_LOG"
+case "$*" in
+  *--paginate*) printf '%b' "${STUB_COMMENTS:-}" ;;
+  *"-X PATCH"* | *"-X POST"*)
+    for a in "$@"; do
+      case $a in body=@*) cp -- "${a#body=@}" "$STUB_DIR/posted.md" ;; esac
+    done
+    if [ -n "${STUB_POST_FAIL:-}" ]; then
+      echo 'gh: Resource not accessible by integration (HTTP 403)' >&2
+      exit 1
+    fi
+    ;;
+  *contents*)
+    if [ -n "${STUB_BASE_404:-}" ]; then
+      echo 'gh: Not Found (HTTP 404)' >&2
+      exit 1
+    fi
+    printf 'name = "base"\n'
+    ;;
+  *) exit 3 ;;
+esac
+"#;
+
+/// What one run of a script gave.
+struct Outcome {
+    code: i32,
+    stdout: String,
+    /// Every stub call, one per line.
+    log: String,
+    /// `$GITHUB_OUTPUT`.
+    output: String,
+    /// `$GITHUB_STEP_SUMMARY`.
+    summary: String,
+    /// The body the stub `gh` was asked to post, if any.
+    posted: Option<String>,
+    /// The base file `diff` was given.
+    base_seen: Option<String>,
+}
+
+impl Outcome {
+    /// The `gh` calls that post or edit a comment, or list comments.
+    fn comment_calls(&self) -> Vec<&str> {
+        self.log
+            .lines()
+            .filter(|l| l.starts_with("gh ") && (l.contains("comments")))
+            .collect()
+    }
+}
+
+/// Runs `action/<script>` with the stubs first on `PATH` and `env` set.
+fn run_script(script: &str, env: &[(&str, &str)]) -> Outcome {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let root: PathBuf = dir.path().to_path_buf();
+    let bin = root.join("bin");
+    let runner = root.join("runner");
+    for d in [&bin, &runner] {
+        std::fs::create_dir_all(d).unwrap_or_else(|e| panic!("{e}"));
+    }
+    for (name, text) in [("ontoform", STUB_ONTOFORM), ("gh", STUB_GH)] {
+        let path = bin.join(name);
+        std::fs::write(&path, text).unwrap_or_else(|e| panic!("{e}"));
+        let status = Command::new("chmod")
+            .arg("+x")
+            .arg(&path)
+            .status()
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(status.success());
+    }
+    let file = |name: &str| root.join(name);
+    let system_path = std::env::var("PATH").unwrap_or_default();
+    let output = Command::new("bash")
+        .arg(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("action")
+                .join(script),
+        )
+        .env_clear()
+        .env("PATH", format!("{}:{system_path}", bin.display()))
+        .env("STUB_LOG", file("log"))
+        .env("STUB_DIR", &root)
+        .env("RUNNER_TEMP", &runner)
+        .env("GITHUB_OUTPUT", file("output"))
+        .env("GITHUB_STEP_SUMMARY", file("summary"))
+        .env("GITHUB_REPOSITORY", "owner/repo")
+        .envs(env.iter().copied())
+        .output()
+        .unwrap_or_else(|e| panic!("running {script}: {e}"));
+    let text = |name: &str| std::fs::read_to_string(file(name)).ok();
+    Outcome {
+        code: output.status.code().unwrap_or(-1),
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        log: text("log").unwrap_or_default(),
+        output: text("output").unwrap_or_default(),
+        summary: text("summary").unwrap_or_default(),
+        posted: text("posted.md"),
+        base_seen: text("base-seen.toml"),
+    }
+}
+
+/// The environment of `run.sh` on a pull request from this repository, with `extra` on top.
+fn pr_env<'a>(extra: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+    let mut env = vec![
+        ("ONTOFORM_ONTOLOGY", "ontology.toml"),
+        ("ONTOFORM_DDL", "schema.sql"),
+        ("ONTOFORM_BASE_REF", "0123abc"),
+        ("ONTOFORM_DENY_WARNINGS", "false"),
+        ("ONTOFORM_COMMENT", "true"),
+        ("ONTOFORM_EVENT_NAME", "pull_request"),
+        ("ONTOFORM_HEAD_REPO", "owner/repo"),
+        ("ONTOFORM_PR_NUMBER", "7"),
+        ("GH_TOKEN", "token"),
+    ];
+    for (key, value) in extra {
+        env.retain(|(k, _)| k != key);
+        env.push((key, value));
+    }
+    env
+}
+
+/// Every text between `::stop-commands::<token>` and `::<token>::`, with a fresh 32-hex token.
+fn wrapped(stdout: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut lines = stdout.lines();
+    while let Some(line) = lines.next() {
+        if let Some(token) = line.strip_prefix("::stop-commands::") {
+            assert_eq!(token.len(), 32, "{line}");
+            assert!(token.bytes().all(|b| b.is_ascii_hexdigit()), "{line}");
+            let end = format!("::{token}::");
+            let inside: Vec<&str> = lines.by_ref().take_while(|l| *l != end).collect();
+            out.push(inside.join("\n"));
+        }
+    }
+    out
+}
+
+/// AC6 and P10 to P18, running the scripts.
+#[test]
+fn action_scripts_behave() {
+    // resolve.sh: version, base-ref and path rules.
+    let resolve = |env: &[(&str, &str)]| {
+        let mut all = vec![
+            ("ONTOFORM_VERSION", ""),
+            ("ONTOFORM_ACTION_REF", "main"),
+            ("ONTOFORM_ONTOLOGY", "ontology.toml"),
+            ("ONTOFORM_BASE_REF", "0123abc"),
+        ];
+        for (k, v) in env {
+            all.retain(|(key, _)| key != k);
+            all.push((k, v));
+        }
+        run_script("resolve.sh", &all)
+    };
+    let o = resolve(&[]);
+    assert_eq!(o.code, 1);
+    assert!(
+        o.stdout.contains(
+            "the `version` input is required when the Action is not used at a release tag \
+             (it was used at `main`)"
+        ),
+        "{}",
+        o.stdout
+    );
+    let o = resolve(&[("ONTOFORM_ACTION_REF", "v0.1.0")]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    assert_eq!(o.output, "version=0.1.0\ninstalled=false\n");
+    let o = resolve(&[("ONTOFORM_ACTION_REF", "v0.2.0-rc.1")]);
+    assert_eq!(o.output, "version=0.2.0-rc.1\ninstalled=false\n");
+    for bad in ["1.2", "v0.1.0", "0.1.0; rm -rf /", "latest"] {
+        let o = resolve(&[("ONTOFORM_VERSION", bad)]);
+        assert_eq!(o.code, 1, "{bad}");
+        assert!(
+            o.stdout.contains("must be a version"),
+            "{bad}: {}",
+            o.stdout
+        );
+    }
+    // A matching ontoform on PATH skips the install; another version does not.
+    let o = resolve(&[("ONTOFORM_VERSION", "9.9.9")]);
+    assert_eq!(o.output, "version=9.9.9\ninstalled=true\n");
+    let o = resolve(&[("ONTOFORM_VERSION", "0.1.0")]);
+    assert_eq!(o.output, "version=0.1.0\ninstalled=false\n");
+    let o = resolve(&[("ONTOFORM_VERSION", "0.1.0"), ("ONTOFORM_BASE_REF", "")]);
+    assert_eq!(o.code, 1);
+    assert!(
+        o.stdout
+            .contains("the `base-ref` input is required outside a pull request"),
+        "{}",
+        o.stdout
+    );
+    for path in ["a--b.toml", "a\nb.toml"] {
+        let o = resolve(&[("ONTOFORM_VERSION", "0.1.0"), ("ONTOFORM_ONTOLOGY", path)]);
+        assert_eq!(o.code, 1, "{path:?}");
+        assert!(o.stdout.contains("must not contain"), "{}", o.stdout);
+    }
+
+    // run.sh on a pull request from this repository, with changes and no comment yet.
+    let o = run_script("run.sh", &pr_env(&[]));
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let calls: Vec<&str> = o.log.lines().collect();
+    let check = calls.iter().position(|l| l.starts_with("ontoform check"));
+    let diff = calls.iter().position(|l| l.starts_with("ontoform diff"));
+    assert!(
+        matches!((check, diff), (Some(c), Some(d)) if c < d),
+        "{}",
+        o.log
+    );
+    assert!(o
+        .log
+        .contains("ontoform check ontology.toml --ddl schema.sql\n"));
+    assert!(!o.log.contains("--deny-warnings"));
+    assert!(o.log.contains("--format json"));
+    assert!(o.log.contains("--format markdown"));
+    assert!(o
+        .log
+        .contains("repos/owner/repo/contents/ontology.toml?ref=0123abc"));
+    assert_eq!(o.base_seen.as_deref(), Some("name = \"base\"\n"));
+    let posts: Vec<&str> = o.comment_calls();
+    assert_eq!(posts.len(), 2, "{posts:?}");
+    assert!(posts[0].contains("--paginate repos/owner/repo/issues/7/comments"));
+    assert!(posts[1].contains("-X POST repos/owner/repo/issues/7/comments"));
+    let body = o.posted.unwrap_or_default();
+    assert!(body.starts_with("<!-- ontoform-diff: ontology.toml -->\n`ontoform check` passed.\n"));
+    assert!(body.contains("- rule `r` added\n"), "{body}");
+    assert!(o.summary.contains("- rule `r` added\n"));
+    assert!(!o.summary.contains("<!--"), "the summary has no marker");
+    assert!(o.output.contains("diff-json="), "{}", o.output);
+    // The author's text is inside stop-commands markers.
+    let inside = wrapped(&o.stdout);
+    assert!(
+        inside
+            .iter()
+            .any(|t| t.contains("::warning::from the author")),
+        "{inside:?}"
+    );
+    assert!(
+        inside
+            .iter()
+            .any(|t| t.contains("::error::from the author")),
+        "{inside:?}"
+    );
+    let outside: String = o
+        .stdout
+        .lines()
+        .filter(|l| l.contains("from the author"))
+        .count()
+        .to_string();
+    assert_eq!(
+        outside, "2",
+        "the author's lines appear only once each:\n{}",
+        o.stdout
+    );
+
+    // deny-warnings.
+    let o = run_script("run.sh", &pr_env(&[("ONTOFORM_DENY_WARNINGS", "true")]));
+    assert!(o
+        .log
+        .contains("ontoform check ontology.toml --ddl schema.sql --deny-warnings\n"));
+
+    // No change: success, and the comment says so.
+    let o = run_script("run.sh", &pr_env(&[("STUB_DIFF", "0")]));
+    assert_eq!(o.code, 0);
+    assert!(o
+        .posted
+        .unwrap_or_default()
+        .contains("No changes to the ontology."));
+
+    // diff exit 2: its stderr wrapped, then the fixed error line; the run fails.
+    let o = run_script("run.sh", &pr_env(&[("STUB_DIFF", "2")]));
+    assert_eq!(o.code, 1);
+    let inside = wrapped(&o.stdout);
+    assert!(
+        inside.iter().any(|t| t.contains("error: rule `x`")),
+        "{}",
+        o.stdout
+    );
+    assert!(o
+        .stdout
+        .lines()
+        .any(|l| l == "::error::ontoform diff failed; see the lines above"));
+
+    // check failing: the comment is still posted, then the run fails.
+    let o = run_script("run.sh", &pr_env(&[("STUB_CHECK", "1")]));
+    assert_eq!(o.code, 1);
+    let body = o.posted.unwrap_or_default();
+    assert!(body.contains("`ontoform check` failed"), "{body}");
+    assert!(body.contains("- rule `r` added"));
+
+    // comment: false, a push with an explicit base, and a fork make no comment call.
+    for (what, extra, notice) in [
+        ("comment false", vec![("ONTOFORM_COMMENT", "false")], "`comment` is not true"),
+        (
+            "push",
+            vec![("ONTOFORM_EVENT_NAME", "push"), ("ONTOFORM_PR_NUMBER", "")],
+            "not a pull request",
+        ),
+        (
+            "fork",
+            vec![("ONTOFORM_HEAD_REPO", "someone/repo")],
+            "::notice::ontoform: pull request from a fork, the diff is in the job summary instead of a comment",
+        ),
+    ] {
+        let o = run_script("run.sh", &pr_env(&extra));
+        assert_eq!(o.code, 0, "{what}: {}", o.stdout);
+        assert!(o.comment_calls().is_empty(), "{what}: {}", o.log);
+        assert!(o.stdout.contains(notice), "{what}: {}", o.stdout);
+        assert!(o.summary.contains("- rule `r` added"), "{what}: summary {}", o.summary);
+    }
+    // A fork: exit by the result.
+    let fork = ("ONTOFORM_HEAD_REPO", "someone/repo");
+    assert_eq!(
+        run_script("run.sh", &pr_env(&[fork, ("STUB_DIFF", "0")])).code,
+        0
+    );
+    assert_eq!(
+        run_script("run.sh", &pr_env(&[fork, ("STUB_DIFF", "2")])).code,
+        1
+    );
+    let o = run_script("run.sh", &pr_env(&[fork, ("STUB_CHECK", "1")]));
+    assert_eq!(o.code, 1);
+    assert!(o.comment_calls().is_empty());
+
+    // A failed comment call on a pull request from this repository fails the run.
+    let o = run_script("run.sh", &pr_env(&[("STUB_POST_FAIL", "1")]));
+    assert_eq!(o.code, 1, "{}", o.stdout);
+
+    // An existing marked comment by the bot is edited; one by someone else is not.
+    let listing = "1\\tsomeone\\t<!-- ontoform-diff: ontology.toml -->\\n\
+                   2\\tgithub-actions[bot]\\tunrelated\\n\
+                   3\\tgithub-actions[bot]\\t<!-- ontoform-diff: ontology.toml -->\\n\
+                   4\\tgithub-actions[bot]\\t<!-- ontoform-diff: ontology.toml -->\\n";
+    let o = run_script("run.sh", &pr_env(&[("STUB_COMMENTS", listing)]));
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let calls = o.comment_calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert!(
+        calls[1].contains("-X PATCH repos/owner/repo/issues/comments/3"),
+        "{calls:?}"
+    );
+    let other = "1\\tsomeone\\t<!-- ontoform-diff: ontology.toml -->\\n\
+                 2\\tgithub-actions[bot]\\t<!-- ontoform-diff: other.toml -->\\n";
+    let o = run_script("run.sh", &pr_env(&[("STUB_COMMENTS", other)]));
+    let calls = o.comment_calls();
+    assert!(calls[1].contains("-X POST"), "{calls:?}");
+
+    // A 404 for the base file: diff against an empty file.
+    let o = run_script("run.sh", &pr_env(&[("STUB_BASE_404", "1")]));
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    assert_eq!(o.base_seen.as_deref(), Some(""));
+    assert!(o.stdout.contains("does not exist at the base ref"));
+
+    // A path with a space is fetched with the encoded URL; the ref is encoded too.
+    let o = run_script(
+        "run.sh",
+        &pr_env(&[
+            ("ONTOFORM_ONTOLOGY", "./my dir/onto logy.toml"),
+            ("ONTOFORM_BASE_REF", "release/1.0#x"),
+        ]),
+    );
+    assert!(
+        o.log
+            .contains("repos/owner/repo/contents/my%20dir/onto%20logy.toml?ref=release%2F1.0%23x"),
+        "{}",
+        o.log
+    );
+
+    // A body over 60,000 bytes is cut at a line boundary, with a line saying so.
+    let o = run_script("run.sh", &pr_env(&[("STUB_BIG", "1")]));
+    let body = o.posted.unwrap_or_default();
+    assert!(body.len() <= 60_200, "{}", body.len());
+    assert!(body.contains("the full diff is in the run log"));
+    assert!(body.ends_with("_\n"));
+}
