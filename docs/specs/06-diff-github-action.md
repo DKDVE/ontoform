@@ -365,6 +365,11 @@ Further decision for this item (2026-12-23, ninth round):
     whether the job's checkout and the fetch of the ontology at `base-ref` work with that
     permission alone; if they need more, such as `contents: read`, which AC6's example workflow
     already grants alongside `pull-requests: write`, the plan says so for the person to decide.
+11. (plan stage) Added 2026-12-26 by the person, from item 12's plan: item 06's own workflow
+    file (12.8) pins every action by its full commit SHA with the version in a comment, as item
+    12's AC2 requires for the gate workflow, and item 06's tests check it in that file, as
+    `tests/ci.rs::actions_pinned_and_dependabot` does for `.github/workflows/ci.yml`. The plan
+    names the file and the test.
 
 ## How
 
