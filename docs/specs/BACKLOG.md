@@ -288,3 +288,30 @@ To settle in the spec:
   the tool's `description`.
 - Where code matches sort among name and meaning matches, and whether they count toward the cap
   of 25 (item 04, D4).
+
+## 16 — R2RML checked against the data
+
+**Goal:** an independent R2RML engine runs the mapping `export` writes for the generated ACME
+draft (`bench/generated/acme-ontology.toml`) against the vendored ACME data, and the check
+requires that every `rr:TriplesMap` yields at least one triple and that every mapped column
+exists. Added 2026-12-26 by the person: item 03's diagnosis (`bench/results/eval/diagnosis.md`)
+showed that the benchmark's own mapping describes a different database (table prefixes, tables
+outside the 13-table copy, 12 column names in no table), and this proves that ontoform's mapping
+does not. On 2026-12-26 the draft exported with exit 0 and 13 triples maps.
+
+To settle in the spec:
+- Which R2RML engine, how it is pinned, and where it runs: it is not a normal dependency of any
+  build (item 05, AC8), so a test-time or gate-time tool, and what that costs CI's time
+  (`timeout-minutes: 10`, item 12) and a contributor without it installed.
+- Which database the engine reads: the SQLite copy the harness builds from `bench/acme/data/`
+  (item 00), or the CSV files directly, and whether the engine's SQL dialect matches.
+- How "every mapped column exists" is checked: by the engine's own errors, or separately against
+  the table the triples map names, including key columns in `rr:template`s; and how unquoted
+  identifiers are matched (item 05, Plan risks "SQL identifiers in R2RML").
+- What a triples map over a table with no rows in the vendored data counts as, decided before
+  the first run.
+- Whether the triples the engine produces are compared with anything (counts per class against
+  row counts, subject IRIs against the `rr:template` form of 05.7), and whether any of it is
+  committed as an expected result.
+- That the generated draft and its exported mapping are used as committed, unedited, and how a
+  later re-extraction that changes the draft updates the check.

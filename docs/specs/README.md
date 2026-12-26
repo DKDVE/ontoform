@@ -52,3 +52,4 @@ settle are in [BACKLOG.md](BACKLOG.md).
 | 13 | MCP eval arm | — | Not started |
 | 14 | `check`: possible missing relationship | — | Not started |
 | 15 | `search_concepts` matches codes | — | Not started |
+| 16 | R2RML checked against the data | — | Not started |
