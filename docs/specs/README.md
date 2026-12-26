@@ -48,7 +48,7 @@ settle are in [BACKLOG.md](BACKLOG.md).
 | 09 | Reference arm mapped to the SQLite copy | — | Not started |
 | 10 | Output-token limit | — | Not started |
 | 11 | Eval cache hygiene | — | Not started |
-| 12 | CI for this repository | [12-ci.md](12-ci.md) | Ready to merge |
+| 12 | CI for this repository | [12-ci.md](12-ci.md) | Done |
 | 13 | MCP eval arm | — | Not started |
 | 14 | `check`: possible missing relationship | — | Not started |
 | 15 | `search_concepts` matches codes | — | Not started |
