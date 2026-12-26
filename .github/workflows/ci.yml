@@ -21,6 +21,8 @@ jobs:
         with:
           # Every commit and tag, for the "codes stable since the last release" step.
           fetch-depth: 0
+          # The token is not written into .git/config; verify.sh needs no remote (Decision 6).
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable

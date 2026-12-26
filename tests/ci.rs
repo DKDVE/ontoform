@@ -150,8 +150,40 @@ fn check_pinned(text: &str) -> Result<(), String> {
     }
 }
 
-/// AC3: read-only top-level permissions, none per job, and nothing that names a credential.
+/// The checkout step sets `persist-credentials: false`, and nothing else names that option
+/// (spec 12, How, Decisions of the person 6).
+fn check_checkout_keeps_no_token(text: &str) -> Result<(), String> {
+    let named = text.matches("persist-credentials").count();
+    if named != 1 {
+        return Err(format!(
+            "persist-credentials named {named} times, expected once"
+        ));
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let Some(start) = lines
+        .iter()
+        .position(|line| line.contains("actions/checkout@"))
+    else {
+        return Err("the workflow has no actions/checkout step".to_string());
+    };
+    let step = lines[start + 1..]
+        .iter()
+        .take_while(|line| !line.trim_start().starts_with("- "));
+    let mut found = false;
+    for line in step {
+        found |= line.trim() == "persist-credentials: false";
+    }
+    if found {
+        Ok(())
+    } else {
+        Err("the checkout step does not set persist-credentials: false".to_string())
+    }
+}
+
+/// AC3: read-only top-level permissions, none per job, nothing that names a credential, and a
+/// checkout that keeps no token.
 fn check_no_secrets_read_only(text: &str) -> Result<(), String> {
+    check_checkout_keeps_no_token(text)?;
     let permissions = top_level_block(text, "permissions");
     if permissions != ["permissions:", "  contents: read"] {
         return Err(format!("the permissions: block is {permissions:?}"));
@@ -225,6 +257,8 @@ fn checks_reject_bad_workflows() {
          \n\
          jobs:\n  gate:\n    runs-on: ubuntu-24.04\n    steps:\n\
          \x20     - uses: actions/checkout@{sha} # v7.0.1\n\
+         \x20       with:\n\
+         \x20         persist-credentials: false\n\
          \x20     - run: VERIFY_CARGO_FLAGS=--locked {GATE}\n"
     );
     assert_eq!(check_triggers_and_gate(&good), Ok(()));
@@ -382,6 +416,29 @@ fn checks_reject_bad_workflows() {
         "permissions: read-all\n",
     );
     assert!(check_no_secrets_read_only(&read_all).is_err(), "read-all");
+    let keeps_token = good.replace("          persist-credentials: false\n", "");
+    assert_ne!(keeps_token, good);
+    assert!(
+        check_no_secrets_read_only(&keeps_token).is_err(),
+        "no persist-credentials: false"
+    );
+    let true_token = good.replace("persist-credentials: false", "persist-credentials: true");
+    assert!(
+        check_no_secrets_read_only(&true_token).is_err(),
+        "persist-credentials: true"
+    );
+    let other_step = good
+        .replace("          persist-credentials: false\n", "")
+        .replace(
+            &format!("      - run: VERIFY_CARGO_FLAGS=--locked {GATE}\n"),
+            &format!(
+                "      - run: VERIFY_CARGO_FLAGS=--locked {GATE}\n        with:\n          persist-credentials: false\n"
+            ),
+        );
+    assert!(
+        check_no_secrets_read_only(&other_step).is_err(),
+        "persist-credentials: false on another step"
+    );
     let no_permissions = good.replace("permissions:\n  contents: read\n", "");
     assert!(
         check_no_secrets_read_only(&no_permissions).is_err(),
