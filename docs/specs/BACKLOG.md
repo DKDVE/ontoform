@@ -225,3 +225,43 @@ To settle in the spec:
 - What is compared besides accuracy: context bytes or tokens sent, number of tool calls, with
   item 03's interval rule (03.3).
 - Whether it uses the committed `bench/generated/acme-ontology.toml` and its pinned SHA-256.
+
+## 14 — `check`: possible missing relationship
+
+**Goal:** a `check` warning when an attribute's column matches another concept's whole key and
+no relationship joins the two concepts, so a join the ontology leaves out is pointed out rather
+than found by an agent taking a longer route. Added 2026-12-26 by the person after item 04's
+live demo: in `bench/generated/acme-ontology.toml`, `policy_coverage_detail` has the attribute
+`policy_identifier` (column `Policy_Identifier`), which matches `policy`'s key
+(`["Policy_Identifier"]`), but no relationship joins the two. The DDL's foreign key from
+`Policy_Coverage_Detail` on `Policy_Identifier` points to `Policy_Coverage_Part`
+(`bench/acme/DDL/ACME_small.ddl`), a table outside ACME's 13, so `join_path`'s only
+`claim` → `policy` route goes through `policy_amount`.
+
+To settle in the spec:
+- The match rule: column names compared exactly or ignoring case; a composite key matched by
+  attributes of one concept; whether a relationship in either direction, or one through a third
+  concept, silences the warning.
+- Whether it needs the DDL (item 01's `needs_ddl` tag): the rule above reads only the ontology,
+  so `serve` and `export` would run it too (item 01, AC9); a DDL foreign key to another table,
+  as here, could be named in the message.
+- Its code name and severity (a warning, so `--deny-warnings` decides), added to `Code::ALL`,
+  `tests/fixtures/codes.txt` and the README without renaming any code (item 01, AC12).
+- How many warnings it gives on the committed ACME example and generated ontology, so a reader
+  knows the noise before it ships.
+
+## 15 — `search_concepts` matches codes
+
+**Goal:** a `search_concepts` query for a code, such as "AG", finds the concept whose attribute
+has that code, as searches by a code's meaning already do (item 04, Decision 04.8). Added
+2026-12-26 by the person after item 04's live demo: agents ask for codes they see in data or
+questions, and today only the meanings are searched.
+
+To settle in the spec:
+- How a code matches: the whole code or by words, and with case ignored or exactly; codes are
+  short and often common words ("AG", "OPEN"), so how often this adds noise.
+- How the result reports it: a new `matched` kind or the existing `"value"`, and whether the
+  matched value lists the code, the meaning or both; this changes item 04's committed goldens and
+  the tool's `description`.
+- Where code matches sort among name and meaning matches, and whether they count toward the cap
+  of 25 (item 04, D4).
