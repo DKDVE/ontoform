@@ -4,7 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use ontoform::diff::{diff, render_json, render_markdown, render_text, ChangeKind, Diff};
+use ontoform::diff::{
+    diff, render_json, render_markdown, render_text, ChangeKind, Diff, FieldValue,
+};
 use ontoform::ontology::{parse, Ontology, Parsed};
 
 /// The fixture directory of this spec.
@@ -424,6 +426,12 @@ fn exit_codes() {
         r.stderr,
         "error: concepts `d` and `e` both have `renamed_from = \"c\"`\n"
     );
+    let r = run_dir("errors/two-attribute-renames", &[]);
+    assert_eq!((r.code, r.stdout.as_str()), (2, ""));
+    assert_eq!(
+        r.stderr,
+        "error: attributes `a` and `b` of concept `c` both have `renamed_from = \"x\"`\n"
+    );
     // P6: a name used twice within a kind, in either file.
     let r = run_dir("errors/duplicate-name", &[]);
     assert_eq!((r.code, r.stdout.as_str()), (2, ""));
@@ -460,6 +468,24 @@ fn values_shown(d: &Diff) -> Vec<String> {
     values
 }
 
+/// A field value as the JSON of P9 must write it.
+fn expected_json(value: &FieldValue) -> serde_json::Value {
+    use serde_json::{json, Value};
+    match value {
+        FieldValue::Absent => Value::Null,
+        FieldValue::Text(t) => json!(t),
+        FieldValue::List(items) => json!(items),
+        FieldValue::Join(pairs) => Value::Array(
+            pairs
+                .iter()
+                .map(|(from, to)| json!({ "from": from, "to": to }))
+                .collect(),
+        ),
+        FieldValue::Values(map) => json!(map),
+        FieldValue::Malformed(reason) => json!(format!("malformed: {reason}")),
+    }
+}
+
 /// AC5: three formats, deterministic, LF only, old and new values shown, JSON valid.
 #[test]
 fn outputs_are_deterministic_and_json_schema() {
@@ -488,6 +514,9 @@ fn outputs_are_deterministic_and_json_schema() {
             first.stdout.ends_with('\n') && !first.stdout.ends_with("\n\n"),
             "{format}"
         );
+        if format == "json" {
+            continue; // Compared value by value below.
+        }
         for value in &values {
             if value == "(none)" {
                 continue;
@@ -527,6 +556,26 @@ fn outputs_are_deterministic_and_json_schema() {
         with_note += usize::from(line.contains("\"note\":"));
     }
     assert!(with_note > 0, "no line with a note was validated");
+    // Every old and new value, of every shape, is in the JSON as the library has it.
+    let mut shapes = std::collections::HashSet::new();
+    for (line, change) in json.lines().zip(&d.changes) {
+        let value: serde_json::Value =
+            serde_json::from_str(line).unwrap_or_else(|e| panic!("{line}: {e}"));
+        let fields = value["fields"].as_array().cloned().unwrap_or_default();
+        assert_eq!(fields.len(), change.fields.len(), "{line}");
+        for (got, want) in fields.iter().zip(&change.fields) {
+            assert_eq!(got["old"], expected_json(&want.old), "{line}");
+            assert_eq!(got["new"], expected_json(&want.new), "{line}");
+            for v in [&want.old, &want.new] {
+                shapes.insert(std::mem::discriminant(v));
+            }
+        }
+    }
+    assert_eq!(
+        shapes.len(),
+        6,
+        "all-kinds must hold every shape of FieldValue"
+    );
     // The schema rejects what P9 does not allow.
     for bad in [
         r#"{"change":"concept-added"}"#,

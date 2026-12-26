@@ -6,7 +6,7 @@ description = "A small ontology for the diff fixtures."
 [[concepts]]
 name = "claim"
 table = "Claim"
-key = ["Claim_Id"]
+key = ["Claim_Id", "Line"]
 description = "A request for payment under a policy."
 
 [[concepts.attributes]]
@@ -18,6 +18,11 @@ description = "The claim's status."
 [[concepts.attributes]]
 name = "reported"
 column = "Reported_Date"
+
+[[concepts.attributes]]
+name = "kind"
+column = "Kind_Code"
+values = { A = "Auto" }
 
 [[concepts]]
 name = "policy"

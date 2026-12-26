@@ -38,6 +38,10 @@ token=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
 untrusted() {
   printf '::stop-commands::%s\n' "$token"
   cat -- "$1"
+  # A last line without a newline would swallow the end marker.
+  if [ -s "$1" ] && [ "$(tail -c 1 -- "$1" | od -An -c | tr -d ' ')" != '\n' ]; then
+    printf '\n'
+  fi
   printf '::%s::\n' "$token"
 }
 
@@ -82,7 +86,12 @@ ontoform diff "$base" "$ontology" --format json >"$json" 2>"$tmp/ontoform-diff-e
 diff_code=$?
 printf 'diff-json=%s\n' "$json" >>"${GITHUB_OUTPUT:?}"
 printf 'ontoform diff: exit code %s\n' "$diff_code"
-if [ "$diff_code" -eq 2 ]; then
+# Only 0 (no change) and 1 (changes) are results; 2 is an error, anything else a crash.
+diff_failed=false
+if [ "$diff_code" -ne 0 ] && [ "$diff_code" -ne 1 ]; then
+  diff_failed=true
+fi
+if [ "$diff_failed" = true ]; then
   untrusted "$tmp/ontoform-diff-err.txt"
   printf '::error::ontoform diff failed; see the lines above\n'
   : >"$markdown"
@@ -102,8 +111,8 @@ content="$tmp/ontoform-content.md"
   else
     printf '**`ontoform check` failed** (exit code %s); see the run log.\n\n' "$check_code"
   fi
-  if [ "$diff_code" -eq 2 ]; then
-    printf '**`ontoform diff` failed**; see the run log.\n'
+  if [ "$diff_failed" = true ]; then
+    printf '**`ontoform diff` failed** (exit code %s); see the run log.\n' "$diff_code"
   elif [ -s "$markdown" ]; then
     cat -- "$markdown"
   else
@@ -130,7 +139,7 @@ fi
 
 # The comment: only on a pull request from this repository, and only when asked for.
 result=0
-if [ "$check_code" -ne 0 ] || [ "$diff_code" -eq 2 ]; then
+if [ "$check_code" -ne 0 ] || [ "$diff_failed" = true ]; then
   result=1
 fi
 if [ "$comment" != true ]; then

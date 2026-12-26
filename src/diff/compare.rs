@@ -144,11 +144,17 @@ fn concepts<'a>(old: &'a Ontology, new: &'a Ontology, out: &mut Collect) -> Rena
             opt_located(&o.table),
             opt_located(&n.table),
         );
-        let key = |c: &Concept| match &c.key {
-            Some(key) => FieldValue::List(key.value.clone()),
-            None => FieldValue::Absent,
-        };
-        field(&mut fields, "key", key(o), key(n));
+        if key_of(o) != key_of(n) {
+            let list = |k: Option<&[String]>| {
+                k.map_or(FieldValue::Absent, |k| FieldValue::List(k.to_vec()))
+            };
+            fields.push(FieldChange {
+                field: "key",
+                old: list(key_of(o)),
+                new: list(key_of(n)),
+                note: None,
+            });
+        }
         description(&mut fields, &o.description, &n.description);
         out.changed(ChangeKind::ConceptChanged, &n.name.value, fields);
         attributes(o, n, out);
@@ -209,12 +215,24 @@ fn attributes(old: &Concept, new: &Concept, out: &mut Collect) {
             text(&n.column.value),
         );
         description(&mut fields, &o.description, &n.description);
-        let (old_values, new_values) = (values(&o.values), values(&n.values));
-        let malformed = matches!(old_values, FieldValue::Malformed(_))
-            || matches!(new_values, FieldValue::Malformed(_));
-        if malformed {
+        let is_malformed = |v: &Option<Located<Values>>| {
+            matches!(
+                v,
+                Some(Located {
+                    value: Values::Malformed(_),
+                    ..
+                })
+            )
+        };
+        let malformed = is_malformed(&o.values) || is_malformed(&n.values);
+        if malformed && o.values.as_ref().map(|v| &v.value) != n.values.as_ref().map(|v| &v.value) {
             // P3: no per-code changes; the field is compared whole.
-            field(&mut fields, "values", old_values, new_values);
+            fields.push(FieldChange {
+                field: "values",
+                old: values(&o.values),
+                new: values(&n.values),
+                note: None,
+            });
         }
         if let Some(change) = out.changed(ChangeKind::AttributeChanged, attribute, fields) {
             change.concept = Some(concept.to_string());
@@ -233,15 +251,8 @@ fn codes(
     attribute: &str,
     out: &mut Collect,
 ) {
-    let map = |v: &Option<Located<Values>>| -> BTreeMap<String, String> {
-        match v {
-            Some(Located {
-                value: Values::Map(map),
-                ..
-            }) => map.clone(),
-            _ => BTreeMap::new(),
-        }
-    };
+    let empty = BTreeMap::new();
+    let map = |v| code_map(v, &empty);
     let (old, new) = (map(old), map(new));
     let all: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
     for code in all {
@@ -292,7 +303,7 @@ fn attribute_renames(changes: &[Change]) -> BTreeMap<String, BTreeMap<String, St
         .map(|(concept, map)| {
             let old = concept_old_names
                 .get(concept.as_str())
-                .map_or(concept.clone(), |o| (*o).to_string());
+                .map_or_else(|| concept.clone(), |o| (*o).to_string());
             (old, map)
         })
         .collect()
@@ -326,19 +337,19 @@ fn relationships(old: &Ontology, new: &Ontology, concepts: &Renames<'_>, out: &m
             text(&o.cardinality.value),
             text(&n.cardinality.value),
         );
-        let pairs = |r: &Relationship| -> Vec<(String, String)> {
-            r.join
-                .iter()
-                .map(|p| (p.value.from.value.clone(), p.value.to.value.clone()))
-                .collect()
-        };
-        let (old_join, new_join) = (pairs(o), pairs(n));
-        let set = |j: &[(String, String)]| j.iter().cloned().collect::<BTreeSet<_>>();
-        if set(&old_join) != set(&new_join) {
+        if join_set(o) != join_set(n) {
+            let pairs = |r: &Relationship| {
+                FieldValue::Join(
+                    r.join
+                        .iter()
+                        .map(|p| (p.value.from.value.clone(), p.value.to.value.clone()))
+                        .collect(),
+                )
+            };
             fields.push(FieldChange {
                 field: "join",
-                old: FieldValue::Join(old_join),
-                new: FieldValue::Join(new_join),
+                old: pairs(o),
+                new: pairs(n),
                 note: None,
             });
         }
@@ -559,29 +570,63 @@ fn values(value: &Option<Located<Values>>) -> FieldValue {
     }
 }
 
+/// A concept's `key`, borrowed.
+fn key_of(concept: &Concept) -> Option<&[String]> {
+    concept.key.as_ref().map(|k| k.value.as_slice())
+}
+
+/// The codes of well-formed `values`, else `empty`.
+fn code_map<'a>(
+    values: &'a Option<Located<Values>>,
+    empty: &'a BTreeMap<String, String>,
+) -> &'a BTreeMap<String, String> {
+    match values {
+        Some(Located {
+            value: Values::Map(map),
+            ..
+        }) => map,
+        _ => empty,
+    }
+}
+
+/// A relationship's `join` pairs as a set (06.23).
+fn join_set(relationship: &Relationship) -> BTreeSet<(&str, &str)> {
+    relationship
+        .join
+        .iter()
+        .map(|p| (p.value.from.value.as_str(), p.value.to.value.as_str()))
+        .collect()
+}
+
 /// P9's order: metadata; concepts by name, each concept's own changes before its attributes'
 /// and each attribute's before its values'; then relationships, metrics and rules by name;
 /// within one entry, renamed before changed. Names compare as bytes.
 fn sort_key(change: &Change) -> (u8, &str, &str, &str, u8) {
-    let rank = match change.kind.verb() {
-        "renamed" => 0,
-        "changed" | "meaning changed" => 1,
-        "added" => 2,
-        _ => 3,
+    use ChangeKind as K;
+    let (section, rank) = match change.kind {
+        K::OntologyChanged => (0, 1),
+        K::ConceptRenamed | K::AttributeRenamed => (1, 0),
+        K::ConceptChanged | K::AttributeChanged | K::ValueMeaningChanged => (1, 1),
+        K::ConceptAdded | K::AttributeAdded | K::ValueAdded => (1, 2),
+        K::ConceptRemoved | K::AttributeRemoved | K::ValueRemoved => (1, 3),
+        K::RelationshipRenamed => (2, 0),
+        K::RelationshipChanged => (2, 1),
+        K::RelationshipAdded => (2, 2),
+        K::RelationshipRemoved => (2, 3),
+        K::MetricRenamed => (3, 0),
+        K::MetricChanged => (3, 1),
+        K::MetricAdded => (3, 2),
+        K::MetricRemoved => (3, 3),
+        K::RuleRenamed => (4, 0),
+        K::RuleChanged => (4, 1),
+        K::RuleAdded => (4, 2),
+        K::RuleRemoved => (4, 3),
     };
-    let section = match change.kind.entry() {
-        "ontology" => 0,
-        "concept" | "attribute" | "value" => 1,
-        "relationship" => 2,
-        "metric" => 3,
-        _ => 4,
-    };
-    let concept = change.concept.as_deref();
-    let attribute = change.attribute.as_deref();
-    match (change.kind.entry(), concept, attribute) {
-        ("attribute", Some(c), _) => (section, c, &change.name, "", rank),
-        ("value", Some(c), Some(a)) => (section, c, a, &change.name, rank),
-        _ => (section, &change.name, "", "", rank),
+    let name = change.name.as_str();
+    match (change.concept.as_deref(), change.attribute.as_deref()) {
+        (Some(c), Some(a)) => (section, c, a, name, rank),
+        (Some(c), None) => (section, c, name, "", rank),
+        _ => (section, name, "", "", rank),
     }
 }
 

@@ -2,7 +2,8 @@
 //!
 //! The YAML files are read as text with line checks, as `tests/ci.rs` does (plan, Answer 5);
 //! each check has a test that it rejects a broken variant. The scripts are run with stub
-//! `ontoform` and `gh` executables (P11), so no test needs the network or GitHub.
+//! `ontoform` and `gh` executables (P11), so no test needs the network or GitHub. Running the
+//! scripts needs `bash`, `jq`, `od`, `awk` and `chmod` on the host, as on GitHub-hosted runners.
 
 mod workflow_text;
 
@@ -559,15 +560,16 @@ printf 'ontoform %s\n' "$*" >>"$STUB_LOG"
 case $1 in
   --version) printf 'ontoform %s\n' "${STUB_VERSION:-9.9.9}" ;;
   check)
-    printf 'check output\n::warning::from the author\n'
+    # No final newline, as a tool's last line may have none.
+    printf 'check output\n::warning::from the author'
     exit "${STUB_CHECK:-0}"
     ;;
   diff)
     cp -- "$2" "$STUB_DIR/base-seen.toml"
     code=${STUB_DIFF:-1}
-    if [ "$code" = 2 ]; then
+    if [ "$code" != 0 ] && [ "$code" != 1 ]; then
       printf 'error: rule `x`: ::error::from the author\n' >&2
-      exit 2
+      exit "$code"
     fi
     case "$*" in
       *json*) [ "$code" = 1 ] && printf '{"change":"rule-added","name":"r"}\n' ;;
@@ -716,7 +718,24 @@ fn wrapped(stdout: &str) -> Vec<String> {
             assert_eq!(token.len(), 32, "{line}");
             assert!(token.bytes().all(|b| b.is_ascii_hexdigit()), "{line}");
             let end = format!("::{token}::");
-            let inside: Vec<&str> = lines.by_ref().take_while(|l| *l != end).collect();
+            let mut inside = Vec::new();
+            let mut closed = false;
+            for next in lines.by_ref() {
+                if next == end {
+                    closed = true;
+                    break;
+                }
+                // The end marker must stand on its own line, or commands stay stopped.
+                assert!(
+                    !next.starts_with("::stop-commands::") && !next.contains(&end),
+                    "the block opened by `{line}` is not closed on a line of its own:\n{stdout}"
+                );
+                inside.push(next);
+            }
+            assert!(
+                closed,
+                "the block opened by `{line}` is never closed:\n{stdout}"
+            );
             out.push(inside.join("\n"));
         }
     }
@@ -777,7 +796,7 @@ fn action_scripts_behave() {
         "{}",
         o.stdout
     );
-    for path in ["a--b.toml", "a\nb.toml"] {
+    for path in ["a--b.toml", "a\nb.toml", "a\tb.toml", "a\\b.toml"] {
         let o = resolve(&[("ONTOFORM_VERSION", "0.1.0"), ("ONTOFORM_ONTOLOGY", path)]);
         assert_eq!(o.code, 1, "{path:?}");
         assert!(o.stdout.contains("must not contain"), "{}", o.stdout);
@@ -867,6 +886,16 @@ fn action_scripts_behave() {
         .stdout
         .lines()
         .any(|l| l == "::error::ontoform diff failed; see the lines above"));
+
+    // Any other exit code of diff, such as a panic's 101, fails too and never reads as no change.
+    let o = run_script("run.sh", &pr_env(&[("STUB_DIFF", "101")]));
+    assert_eq!(o.code, 1, "{}", o.stdout);
+    let body = o.posted.unwrap_or_default();
+    assert!(
+        body.contains("`ontoform diff` failed** (exit code 101)"),
+        "{body}"
+    );
+    assert!(!body.contains("No changes"), "{body}");
 
     // check failing: the comment is still posted, then the run fails.
     let o = run_script("run.sh", &pr_env(&[("STUB_CHECK", "1")]));

@@ -1,0 +1,12 @@
+[[concepts]]
+name = "c"
+
+[[concepts.attributes]]
+name = "a"
+renamed_from = "x"
+column = "X"
+
+[[concepts.attributes]]
+name = "b"
+renamed_from = "x"
+column = "X"

@@ -6,7 +6,7 @@ description = "Every kind of change."
 [[concepts]]
 name = "claim"
 table = "Claim"
-key = ["Claim_Id"]
+key = ["Line", "Claim_Id"]
 description = "A request for payment under a policy."
 
 [[concepts.attributes]]
@@ -24,6 +24,11 @@ column = "Reported_Date"
 name = "channel"
 column = "Channel_Code"
 
+[[concepts.attributes]]
+name = "kind"
+column = "Kind_Code"
+values = { A = "" }
+
 [[concepts]]
 name = "contract"
 renamed_from = "policy"
@@ -36,7 +41,7 @@ name = "claim_policy"
 from = "claim"
 to = "policy"
 cardinality = "many-to-one"
-join = [{ from = "Policy_Id", to = "Policy_Id" }]
+join = [{ from = "Policy_Id", to = "Contract_Id" }]
 description = "The policy a claim is made under."
 
 [[metrics]]
@@ -45,7 +50,7 @@ concept = "claim"
 aggregation = "count"
 measure = "Claim_Number"
 filter = "Status_Code = 'O'"
-grain = ["status"]
+grain = ["status", "channel"]
 description = "Claims not yet closed, per status."
 
 [[rules]]

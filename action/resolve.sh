@@ -43,8 +43,10 @@ if [ -z "$ontology" ]; then
   fail "the \`ontology\` input is empty"
 fi
 case $ontology in
-  *--* | *$'\n'* | *$'\r'*)
-    fail "the \`ontology\` path must not contain \`--\` or a line break"
+  *--* | *$'\n'* | *$'\r'* | *$'\t'* | *\\*)
+    # `--` or a line break could end the HTML comment of the marker; a tab or a backslash would
+    # not survive the comment listing, so the marked comment would never be found again.
+    fail "the \`ontology\` path must not contain \`--\`, a line break, a tab or a backslash"
     ;;
 esac
 
