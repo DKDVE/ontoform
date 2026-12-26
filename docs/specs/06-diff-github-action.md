@@ -361,7 +361,7 @@ Further decision for this item (2026-12-23, ninth round):
 10. Answered 2026-12-26 by item 12, Decision 12.8: the file grants only `contents: read` and
     `pull-requests: write`. (plan stage) Added 2026-12-26 by the person, from item 12 (Decision 12.8): the repository's
     own CI job of AC7 goes in a workflow file of its own, separate from item 12's gate workflow,
-    whose `permissions:` is only `pull-requests: write`. The plan names that file and checks
+    whose `permissions:` is `contents: read` and `pull-requests: write` (12.8). The plan names that file and checks
     whether the job's checkout and the fetch of the ontology at `base-ref` work with that
     permission alone; if they need more, such as `contents: read`, which AC6's example workflow
     already grants alongside `pull-requests: write`, the plan says so for the person to decide.
