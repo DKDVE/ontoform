@@ -358,7 +358,8 @@ Further decision for this item (2026-12-23, ninth round):
    addition, and 06.21 and AC4 state this exception to 06.12. Proposal: (a), so that
    `renamed_from` follows one rule everywhere and a mistaken one is caught rather than ignored;
    AC9 then gains this fixture with exit 2.
-10. (plan stage) Added 2026-12-26 by the person, from item 12 (Decision 12.8): the repository's
+10. Answered 2026-12-26 by item 12, Decision 12.8: the file grants only `contents: read` and
+    `pull-requests: write`. (plan stage) Added 2026-12-26 by the person, from item 12 (Decision 12.8): the repository's
     own CI job of AC7 goes in a workflow file of its own, separate from item 12's gate workflow,
     whose `permissions:` is only `pull-requests: write`. The plan names that file and checks
     whether the job's checkout and the fetch of the ontology at `base-ref` work with that
