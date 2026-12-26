@@ -954,3 +954,18 @@ Settled on 2026-12-26, second round (these settle the points above):
    reading of 06.18 (P10 step 1).
 5. The example's placeholder SHA (Plan risks) is now item 07's Open question 5: the release
    replaces it, and a test fails if a 40-zero SHA remains anywhere in the repository.
+
+### Measurements
+
+Recorded by the build (Binary size and build time). Machine: WSL2 on Linux 6.6.87.2, Intel(R)
+Core(TM) i5-10300H CPU @ 2.50GHz, 8 logical CPUs; rustc 1.100.1. Model: none, cache: none
+(`diff` makes no LLM call). Each build is a clean `cargo build --release --locked` into an empty
+target directory; the size is the binary after `strip`.
+
+| When | Commit | Build | Stripped release binary | Clean release build |
+|---|---|---|---|---|
+| Before (2026-12-26) | `main` at `9abf9b9` | default (`extract`, `mcp`) | 11,181,440 bytes | 248.3 s |
+| Before (2026-12-26) | `main` at `9abf9b9` | `--no-default-features` | 3,363,424 bytes | 75.1 s |
+
+The "before" builds ran while debug builds of this branch were compiling on the same machine,
+so their times are high by an unknown amount; the sizes do not depend on it.
