@@ -385,7 +385,10 @@ documentation; they have no `path:line`.
 1. **Fetching the base version (Open question 1).** The Action reads the ontology at `base-ref`
    through the REST contents endpoint with the raw media type:
    `gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/<path>?ref=<base-ref>"`,
-   authenticated by the job's `github.token`. It needs only `contents: read`, works whatever the
+   authenticated by the job's `github.token`. Each segment of `<path>` and the ref are
+   percent-encoded (`jq -rn --arg s … '$s|@uri'` per segment, `/` kept between segments), so a
+   path with a space, `?`, `#` or `%` still names the file; `action_scripts_behave` covers a
+   path with a space. It needs only `contents: read`, works whatever the
    checkout's `fetch-depth` or `persist-credentials` (item 12 sets the latter to `false`,
    `.github/workflows/ci.yml:25`), and works on a pull request from a fork. A 404 means the file
    does not exist at `base-ref` (a pull request that adds the ontology); the Action then diffs
@@ -395,8 +398,12 @@ documentation; they have no `path:line`.
    `cargo install --locked ontoform --version <version> --no-default-features`: `check` and
    `diff` are both in the build without features (P1), which item 05 measured at 60.3 s for a
    clean release build against 221.3 s for the default build
-   (`docs/specs/05-export-turtle.md:650-651`; clean release builds on a development machine at
-   `1d8b5ec`, not timings on a GitHub runner). The
+   (`docs/specs/05-export-turtle.md:650-651`: one clean release build each, 2026-12-26, at
+   `1d8b5ec`, on a development machine, model and cache none; item 05 notes that both ran while
+   other builds were compiling, so the times are high by an unknown amount,
+   `docs/specs/05-export-turtle.md:656-657`; they are not timings on a GitHub runner). The flag
+   rests on P1 (`check` and `diff` need no feature); the times only show the default build is the
+   slower one. The
    installed binary is cached with `actions/cache/restore` and `actions/cache/save`, key
    `ontoform-<version>-nodefault-<runner.os>-<runner.arch>`, so only the first run of a version
    on a runner type builds. Both sub-actions are pinned by SHA (AC6).
@@ -436,8 +443,11 @@ documentation; they have no `path:line`.
 
 ### Plan decisions
 
-P1 to P14 change no acceptance criterion. **P5 and P6 add exit-2 cases that AC4 does not list,
-so they need the person's decision** (Questions for the person).
+P1 to P4 and P7 to P18 change no acceptance criterion (P10's `base-ref` default is a reading of
+AC6 for the person to confirm, under "Decisions of the person"). P5 and P6 add exit-2 cases that AC4
+does not list; the person accepted both on 2026-12-26, and the matching AC4 wording is proposed
+under "Decisions of the person" for the person to apply. P15 to P18 are the person's decisions
+of 2026-12-26.
 
 - **P1 — Module and build.** `diff` is a new library module `src/diff/` with no Cargo feature,
   like `check` and `export`, so it is in the `--no-default-features` build the Action installs
@@ -485,13 +495,13 @@ so they need the person's decision** (Questions for the person).
   An attribute with `renamed_from` in an added concept has no old attributes to match, so step 3
   applies (06.24's rule, applied the same way). All errors are collected, sorted and printed
   together on stderr; stdout is then empty.
-- **P5 — Two entries renamed from one (needs the person).** If two new entries of one kind (or
+- **P5 — Two entries renamed from one (accepted by the person, 2026-12-26).** If two new entries of one kind (or
   two attributes of one concept) would both be renamed from the same old entry under P4 step 2,
   `diff` exits 2: `` <kind>s `<a>` and `<b>` both have `renamed_from = "<x>"` ``. 06.2 to 06.15
   do not say which one wins; guessing contradicts 06.2. This adds an exit-2 case to AC4.
-- **P6 — Duplicate names and unreadable formats (needs the person).** Matching by name needs
+- **P6 — Duplicate names and unreadable formats (accepted by the person, 2026-12-26).** Matching by name needs
   names that are unique within a kind (and attributes within a concept). `check` reports a
-  duplicate as an error (`duplicate-name`, `src/check/free.rs:161`), but `diff` does not run
+  duplicate as an error (`duplicate-name`, `src/check/free.rs:159`), but `diff` does not run
   `check`. Proposal: a duplicate name within a kind in either file makes `diff` exit 2 with
   `` <file>: <kind> name `<name>` is used more than once; run `ontoform check` ``. A concept and a
   metric sharing a name do not conflict for `diff` (06.21). A file of another format
@@ -538,9 +548,9 @@ so they need the person's decision** (Questions for the person).
     `null` (absent), a string, an array of strings (`key`, `grain`), an array of
     `{"from", "to"}` (`join`) or an object of code to meaning (`values`, P3). The schema is
     `docs/diff.schema.json` (JSON Schema draft 2020-12), describing one line.
-- **P10 — The Action's steps (`action.yml`, composite, `shell: bash` everywhere).** Inputs reach
-  the scripts through `env:`, never through `${{ }}` inside a `run:` line, so an input cannot
-  inject shell. In order:
+- **P10 — The Action's steps (`action.yml`, composite, `shell: bash` everywhere).** Inputs and
+  every value from the event reach the scripts through `env:`, never through `${{ }}` inside a
+  `run:` (P17), so none can inject shell. In order:
   1. **Resolve** (`action/resolve.sh`): `version` (Answer 3; it must match
      `^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`, else fail); `base-ref` (in `action.yml`, literally
      `default: ${{ github.event.pull_request.base.sha }}`: the commit of the pull request's base
@@ -557,8 +567,9 @@ so they need the person's decision** (Questions for the person).
      the text form also printed to the log. If `diff` exits 2, its stderr is printed in
      the log and the step fails with a one-line `::error::` (below; AC6). If `comment` is `true`, the event is a pull
      request, and its head repository is this repository, the Markdown is posted (below);
-     otherwise a `::notice::` says why no comment is posted (a fork: AC7). The step then fails if
-     `check` failed, so a reviewer gets the diff and the failure together.
+     otherwise no comment is attempted and a `::notice::` says why. The diff goes to the job summary
+     on every run, and on a fork instead of a comment (P15). The step then fails if `check` failed or `diff` exited 2,
+     and otherwise succeeds, so a reviewer gets the diff and the failure together.
   The comment's body is a hidden marker `<!-- ontoform-diff: <ontology path> -->`, a line saying
   whether `check` passed, and the Markdown, or "No changes to the ontology." when `diff` printed
   nothing. Bodies over 60,000 bytes are cut at a line boundary with a line saying the full diff
@@ -588,12 +599,62 @@ so they need the person's decision** (Questions for the person).
   --no-default-features`, a step that reads `version` from `Cargo.toml`, and `uses: ./` with
   `version`, `ontology: examples/acme/ontology.toml` and `ddl: bench/acme/DDL/ACME_small.ddl`.
   The gate workflow `ci.yml` is not changed (12.8).
-- **P13 — Shared workflow-text helpers.** `top_level_block`, `uses_lines` and `is_pinned` move
-  unchanged from `tests/ci.rs` to `tests/workflow_text/mod.rs`, used by `tests/ci.rs` and
-  `tests/action.rs`. Item 12's tests keep their names and assertions.
+- **P13 — Shared workflow-text helpers.** `is_blank_or_comment`, `top_level_block`,
+  `uses_lines` and `is_pinned` move unchanged from `tests/ci.rs` (`:40`, `:47`, `:75`, `:82`) to
+  `tests/workflow_text/mod.rs`, used by `tests/ci.rs` and `tests/action.rs`. The module starts
+  with `#![allow(dead_code)]`, as `tests/common/mod.rs:3` does, so a helper one test crate does
+  not use is no clippy error. Item 12's tests keep their names and assertions.
 - **P14 — A new ontology file.** When the ontology does not exist at `base-ref` (Answer 1), the
   Action diffs against an empty file, so the comment lists every concept, relationship, metric
   and rule as added and the metadata as changed; `diff` itself still needs two files (06.1).
+- **P15 — Forks: the job summary instead of a comment (the person, 2026-12-26).** A pull
+  request whose head repository (`github.event.pull_request.head.repo.full_name`, passed by
+  `env:`) is not `GITHUB_REPOSITORY` gets a token that cannot comment. The Action detects this
+  before any `gh` comment call, makes none, prints `::notice::ontoform: pull request from a fork,
+  the diff is in the job summary instead of a comment`, and appends the same body as the comment
+  (marker excepted) to `$GITHUB_STEP_SUMMARY`. It then exits as on any other pull request: it
+  fails if `check` failed or `diff` exited 2, and otherwise succeeds whether or not there were
+  changes (`diff` exit 0 or 1). A comment call that fails on a pull request that is not from a
+  fork fails the run with `gh`'s message, so a missing permission is never hidden. The Action
+  appends to the job summary on every run, not only on forks and not only on pull requests (an
+  explicit `base-ref` on a push also gets it), so the summary always holds the diff;
+  `action_scripts_behave` checks the summary for a same-repository pull request, a fork and a
+  push.
+- **P16 — No `pull_request_target` (the person, 2026-12-26).** No workflow of this repository
+  and no example uses `pull_request_target`: it runs with a write token on code from a fork.
+  `tests/action.rs::no_pull_request_target` reads every file in `.github/workflows/` and
+  `examples/github-action/` and fails if any contains `pull_request_target`, so a new workflow
+  file is covered without editing the test. The match is on the plain string, so not even a
+  YAML comment there may name it. The README holds no workflow (P18), so it is not scanned. (Item 12's `tests/ci.rs` already checks `ci.yml`.)
+- **P17 — Values from the pull request only through `env:` (the person, 2026-12-26).** Every
+  value that comes from the pull request or its event (head repository, number, base and head
+  refs, the `ontology` and `ddl` paths and every other input) reaches the scripts as an `env:`
+  variable. No `run:` in `action.yml`, `.github/workflows/ontology-diff.yml` or the example
+  workflow contains `${{`, on its own line or in a following `run: |` block.
+  `tests/action.rs::no_expressions_in_run` checks it: for each `run:` key it takes the value
+  and every following line indented deeper than the key, and fails on `${{` in any of them;
+  its rejects-bad-variants part covers `run: echo ${{ … }}`, `run: |`, `run: |-`, `run: >`
+  and `run: >-` with `${{` on a later line, a quoted `"run":` key and the flow form
+  `- { run: … }`, as `uses_lines` does for `uses:` (`tests/ci.rs:75`). The same test checks the
+  other half of the decision: each step of `action.yml` that calls a script has an `env:`
+  block naming every input the script reads, and the scripts read inputs only from those
+  variables (no `INPUT_*` or event-file reads). The Action uses no branch name or pull request title.
+- **P18 — The documented example and the README (the person, 2026-12-26).** The example
+  workflow `examples/github-action/ontology-diff.yml` gives the Action `ddl:` and a comment line
+  saying the Action runs `ontoform check --ddl` before `ontoform diff`; the README's Action
+  section links the example file (it does not embed it, so the workflow exists in one place,
+  which P16's and P17's scans read) and shows the two commands run by hand, in that order, in
+  the first fenced `bash` block under the README heading `## Pull request diffs`
+  (`ontoform check ontology.toml --ddl schema.sql`, then `ontoform diff base.toml
+  ontology.toml`). The README states: "Pinning the Action by commit SHA requires the `version`
+  input." The example pins this Action by SHA and sets `version`; until item 07 tags the first
+  release there is no release commit, so the example holds the placeholder
+  `DKDVE/ontoform@0000000000000000000000000000000000000000 # v0.1.0` with a comment line saying
+  to replace it with the release commit (Plan risks), and `is_pinned` is applied to every
+  `uses:` of the example, this one included. `tests/action.rs::readme_and_example` checks that
+  the example has a non-empty `ddl:`, that in that `bash` block the `ontoform check` line comes
+  before the `ontoform diff` line, and that the README holds that sentence;
+  `action_scripts_behave` checks that `run.sh` calls `check` before `diff`.
 
 ### Design
 
@@ -677,8 +738,9 @@ diff --test action` (the build the Action installs), and the closing summary lin
   `permissions:` exactly `contents: read` and `pull-requests: write`; the README links it and
   says that a SHA pin needs `version` (Answer 3).
 - `README.md`: a short `diff` and Action section, including that the Action posts no comment
-  on a pull request from a fork (approved Risks, "Forks and secrets") and that an `ontoform`
-  already on `PATH` at the requested version is used (Plan risks).
+  on a pull request from a fork and writes the diff to the job summary instead (approved Risks,
+  "Forks and secrets"; P15), that an `ontoform` already on `PATH` at the requested version is
+  used (Plan risks), the `check`-then-`diff` commands, and the SHA-pin sentence (P18).
 - New `tests/diff.rs`, `tests/action.rs`, `tests/workflow_text/mod.rs`; `tests/ci.rs` uses the
   moved helpers (P13).
 - New `tests/fixtures/diff/`: one directory per case with `old.toml` and `new.toml`.
@@ -704,13 +766,16 @@ the scripts. All tests are synchronous `#[test]`s and need no network.
 | `renames_need_renamed_from` | AC2: for a concept and for a relationship, six fixtures each: rename; same change without `renamed_from` (one removal, one addition); unknown name (exit 2, message names the entry); stale (note on stderr, empty stdout, exit 0); both names in the old file (no rename, old entry removed); copied entry (plain addition, the 06.15 note, exit 1). Plus one rename per remaining kind (attribute, metric, rule). |
 | `formatting_only_is_empty` | AC3: the ACME example against a copy with fields and entries reordered, whitespace changed and the two `join` pairs of `coverage_detail` reordered; and `tests/fixtures/diff/order/`, a pair whose metric has a three-item `grain` and a relationship a three-pair `join`, both reversed in `new.toml` (the ACME example's only `grain` has one item, `examples/acme/ontology.toml:102`). Each: empty stdout, exit 0, in all three formats. |
 | `key_order_is_a_change` | AC3: reordered `key`: exactly one "concept changed" with old and new `key`. |
-| `exit_codes` | AC4: 0 for no change; 1 for a change; 2 for a missing file, a file that is not TOML, a file of format 2, and an unknown `renamed_from` (message names the entry), with empty stdout; never 2 for a stale `renamed_from`. If the person accepts P5 and P6, their cases too. |
+| `exit_codes` | AC4: 0 for no change; 1 for a change; 2 for a missing file, a file that is not TOML, a file of format 2, and an unknown `renamed_from` (message names the entry), with empty stdout; never 2 for a stale `renamed_from`. Also P5 (two entries renamed from one) and P6 (a duplicate name in either file), each exit 2 with a message naming them (accepted by the person). |
 | `outputs_are_deterministic_and_json_schema` | AC5: on a fixture pair with at least one change of every kind, each format run 100 times through the binary gives identical bytes, no `\r`, one final `\n`; every "changed" entry shows old and new values in all three (checked by the values' text appearing in each; the fixture's values have no newline, which Markdown turns into a space); every JSON line parses and validates against `docs/diff.schema.json` with boon, and the number of lines equals the number of changes. The fixture includes P7's kept-old-name case, so a line with `"note"` is validated too. Also a value with a backtick, a newline and `@someone` renders inside a code span in Markdown. |
 | `relationships_matched_by_name` | AC8. |
 | `matching_is_per_kind` | AC9: the four cases, exit codes and messages. |
 | `references_follow_renames` | AC10: the four cases. |
-| `action_yml_shape_pins_and_permissions` | AC6, reading the files: `runs: using: composite`; the inputs are exactly the six, with the defaults and `required` of AC6; every `uses:` outside this repository is pinned (`is_pinned`); every `run:` step has `shell: bash`; every `run:` is one line (`run: bash "$GITHUB_ACTION_PATH/action/…"`, no `run: |` block, P11) and no line holds `${{ inputs.` outside an `env:` mapping (P10); the install line is `cargo install --locked ontoform --version "$VERSION" --no-default-features`; the example workflow's `permissions:` block is exactly the two lines. Plus a rejects-bad-variants test as item 12's P3 does. |
-| `action_scripts_behave` | AC6, running the scripts with stubs: missing `base-ref` outside a pull request fails with the message; no `version` at ref `main` fails with the 06.11 message and at ref `v0.1.0` resolves `0.1.0`; a bad `version` fails; a matching `ontoform` on `PATH` skips the install; `deny-warnings: true` passes `--deny-warnings`; stub `diff` exit 1 succeeds and exit 2 fails with its stderr printed between `::stop-commands::` markers followed by the fixed `::error::` line, and the `check` output and text diff are wrapped the same way; an ontology path containing `--` or a newline is refused; `comment: false`, a fork, and a non-PR event make no `gh` comment call; with an existing marked comment the stub `gh` sees one edit and no create, and with none, one create; a 404 for the base file diffs against an empty file; `check` failing still posts the comment and then fails. |
+| `action_yml_shape_pins_and_permissions` | AC6, reading the files: `runs: using: composite`; the inputs are exactly the six, with the defaults and `required` of AC6; every `uses:` outside this repository is pinned (`is_pinned`); every `run:` step has `shell: bash`; every `run:` is one line, either a script call (`run: bash "$GITHUB_ACTION_PATH/action/…"`, P11) or the one inline install line below, with no `run: |` block and no `${{` inside any `run:` (P17, `no_expressions_in_run`); the install line is `cargo install --locked ontoform --version "$VERSION" --no-default-features`; the example workflow's `permissions:` block is exactly the two lines. Plus a rejects-bad-variants test as item 12's P3 does. |
+| `action_scripts_behave` | AC6, running the scripts with stubs: missing `base-ref` outside a pull request fails with the message; no `version` at ref `main` fails with the 06.11 message and at ref `v0.1.0` resolves `0.1.0`; a bad `version` fails; a matching `ontoform` on `PATH` skips the install; `deny-warnings: true` passes `--deny-warnings`; stub `diff` exit 1 succeeds and exit 2 fails with its stderr printed between `::stop-commands::` markers followed by the fixed `::error::` line, and the `check` output and text diff are wrapped the same way; an ontology path containing `--` or a newline is refused; `comment: false`, a fork, and a non-PR event make no `gh` comment call; a fork writes the body to `$GITHUB_STEP_SUMMARY`, prints the P15 notice, and exits 0 for `diff` exit 0 or 1 and non-zero for `check` failing or `diff` exit 2; a failed comment call on a non-fork pull request fails; `check` runs before `diff` (P18); with an existing marked comment the stub `gh` sees one edit and no create, and with none, one create; a 404 for the base file diffs against an empty file; an ontology path with a space is fetched with the encoded URL; the job summary holds the body for a same-repository pull request, a fork and a push with an explicit `base-ref`; `check` failing still posts the comment and then fails. |
+| `no_pull_request_target` | P16: no file in `.github/workflows/` or `examples/github-action/` contains `pull_request_target`. |
+| `no_expressions_in_run` | P17: no `run:` value or block (`\|`, `\|-`, `>`, `>-`), quoted `"run":` key or flow-form `- { run: … }` in `action.yml`, `.github/workflows/ontology-diff.yml` or the example workflow contains `${{`; each script-calling step of `action.yml` has an `env:` block naming every input its script reads; a text scan of `action/*.sh` finds no `INPUT_` and no `GITHUB_EVENT_PATH`; plus rejects-bad-variants for each form. |
+| `readme_and_example` | P18: the example's `ddl:`, the README's `check`-before-`diff` block and its SHA-pin sentence. |
 | `own_workflow_pinned` | Answer 11: every `uses:` of `.github/workflows/ontology-diff.yml` except `./` is pinned; its `permissions:` block is exactly the two lines; it installs with `--path .`. |
 
 Unit tests in `src/diff/`: P4's four steps for each kind; P5 and P6; P7's mapping for `from`,
@@ -760,7 +825,7 @@ Each step is one commit; tests first where the step has behaviour.
 9. `tests/workflow_text/mod.rs` (P13), `tests/ci.rs` switched to it, item 12's tests unchanged
    and passing.
 10. `action/resolve.sh`, `action/run.sh`, `action.yml`, the example workflow;
-   `tests/action.rs` (tests first): AC6.
+   `tests/action.rs` (tests first): AC6, P15 to P18.
 11. `.github/workflows/ontology-diff.yml` and `own_workflow_pinned`; README section.
 12. `verify.sh` step; `/verify` passes.
 13. "After" sizes and the cold gate time under Measurements; rust-reviewer on
@@ -778,8 +843,8 @@ Each step is one commit; tests first where the step has behaviour.
        push with another valid change. Expected: both runs succeed, and the pull request has
        exactly one ontoform comment, holding the second push's diff.
     3. From a fork of this repository, against the same base: a change that fails `check`.
-       Expected: the run fails, and its log shows the "no comment from a fork" notice and no
-       comment call.
+       Expected: the run fails, its log shows the P15 notice and no comment call, and the job
+       summary holds the diff.
     The test pull requests are closed without merging. A run from a first-time contributor's
     fork may wait for a maintainer's approval before it starts. The person links the three runs
     in this spec; Claude then ticks AC7 and sets
@@ -797,6 +862,9 @@ Added by this plan; the approved Risks section is not reworded.
   `version`, and `action_scripts_behave` sets the ref itself). It is first tried at item 07's
   first release tag; if the ref is not what the documentation says there, item 07 fixes the
   default.
+- **The example's placeholder SHA.** Until item 07's first release, the example workflow pins
+  this Action to 40 zeros (P18), which a copied workflow cannot run. Item 07 replaces it with the
+  release commit; the comment line in the example says so.
 - **A binary already on `PATH` is trusted.** Answer 3 skips the install for anyone whose `PATH`
   has an `ontoform` printing the requested version, not only for this repository. On a
   self-hosted runner, a local build of that version with other features or patches is used. The
@@ -815,9 +883,51 @@ Added by this plan; the approved Risks section is not reworded.
   with `pull-requests: write` alone is what GitHub documents; if AC7's run shows a 403, the
   person decides whether the workflow also grants `issues: write`, which 12.8 does not allow.
 
-### Questions for the person
+### Decisions of the person
 
-1. **P5** (two entries renamed from one old entry): exit 2 as proposed, which adds a case to
-   AC4, or another rule.
-2. **P6** (a duplicate name within a kind in either file): exit 2 as proposed, which adds a case
-   to AC4, or match by first occurrence and note the rest.
+Settled on 2026-12-26:
+
+1. P5 and P6 accepted: `diff` exits 2 in both cases.
+2. Forks: the Action detects a pull request from a fork, skips the comment, writes the diff to
+   the job summary and exits by the result (P15). No workflow uses `pull_request_target`, and a
+   test checks it (P16).
+3. Every value from the pull request reaches the scripts through `env:`; a test checks for `${{`
+   inside any `run:` (P17).
+4. The example workflow runs `ontoform check` with the DDL before `ontoform diff` (P18).
+5. The README states that pinning the Action by commit SHA requires `version` (P18).
+
+**How they fit the approved text.** Items 2 to 5 change no acceptance criterion and no
+decision: AC6 and AC7 already require the six inputs, `check` with `ddl`, no comment from a
+fork and the exit codes; P15 to P18 add to them. Points for the person:
+
+- **AC4 and P5/P6 (item 1).** AC4 lists when `diff` exits 2, and item 1 adds two cases. Claude
+  does not change approved wording, so this is proposed for the person to apply: after "…with an
+  error message naming that entry (06.12)." insert "It also exits 2 if two new entries of one
+  kind, or two attributes of one concept, have the same `renamed_from` naming an old entry (plan
+  decision P5), or if either file uses a name twice within one kind, or an attribute name twice
+  within one concept (P6), with a message naming them." `exit_codes` checks these cases either
+  way.
+- **AC4 and P6's other case.** P6 also exits 2 on a file of another format
+  (`Parsed::Unsupported`); the plan treats this as AC4's "fails to parse", so the proposed
+  wording above does not repeat it. If the person wants it stated, append "A file that declares
+  a format other than 1 counts as failing to parse."
+- **`base-ref`'s default (06.18, AC6).** The plan reads "the pull request's base branch" as the
+  commit of that branch named by the event, `${{ github.event.pull_request.base.sha }}`, not the
+  branch name `github.base_ref` (P10 step 1), and `action_yml_shape_pins_and_permissions` checks
+  that literal default. This is a reading for the person to confirm; with the branch name
+  instead, a re-run after the base moves can compare against a different commit.
+- **Where `check` comes before `diff` (item 4).** The plan reads "the example workflow … runs
+  `ontoform check` with the DDL before `ontoform diff`" as: the example gives the Action `ddl:`,
+  and the Action runs `check --ddl` before `diff` (P10 step 3), said in a comment line of the
+  example; the README links the example rather than embedding it and shows the two commands by
+  hand in that order (P18). The example has no separate `check` step of its own, which would need
+  a second install of ontoform. If the person wants an explicit `run: ontoform check …` step in
+  the example before the Action, P18 changes to add it; no criterion changes either way.
+- **"Still exits by the diff's result" (item 2).** P15 reads it as: a fork's run ends as any
+  other pull request's does, so a `check` failure still fails it, as AC7 requires ("`check`
+  still fails an invalid ontology"), and only `diff`'s exit 2 among `diff`'s results fails it.
+  If the person meant that a fork's run ignores `check`, that would change AC7; the wording
+  would then be "On a pull request from a fork, no comment is attempted, the diff is written to
+  the job summary, and the run's result is `diff`'s alone (exit 0 or 1 succeeds, 2 fails)." P15
+  is written for the first reading, which `action_scripts_behave` tests and Step 14's third run
+  checks on GitHub.
