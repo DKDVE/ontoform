@@ -301,9 +301,10 @@ The others change no acceptance criterion.
   `iunreserved` (ASCII letters and digits, `-`, `.`, `_`, `~`, and RFC 3987's `ucschar`, which
   covers non-ASCII letters) is replaced by the `%XX` encoding of its UTF-8 bytes, uppercase hex.
   So `Claim Line` → `Claim%20Line`, `é` stays `é`, `A/B` → `A%2FB`. A segment that would be
-  exactly `.` or `..` is written `%2E` or `%2E%2E`, so no IRI has a dot segment. The same rule as R2RML's for key values, except the `.`/`..` case, which is ontoform's own: an
-  R2RML processor applying §7.3 leaves a key value `..` as a dot segment of a subject IRI (see Plan risks). AC4's fixture checks a space and a non-ASCII letter.
-  space and a non-ASCII letter.
+  exactly `.` or `..` is written `%2E` or `%2E%2E`, so no IRI has a dot segment. This is the
+  rule R2RML uses for key values, except the `.`/`..` case, which is ontoform's own: an R2RML
+  processor applying §7.3 leaves a key value `..` as a dot segment of a subject IRI (see Plan
+  risks). AC4's fixture checks a space and a non-ASCII letter.
 - **P3 — Ontology IRI and header.** `ontology.ttl` starts with the base IRI itself as an
   `owl:Ontology`, with `rdfs:label` the ontology's `name` and `skos:definition` its
   `description` when present. It starts with the base, so AC5 holds; AC6 holds for it as for any
@@ -372,11 +373,15 @@ The others change no acceptance criterion.
   export from ontology.toml; edit that file instead.` names no version or path, so a release
   or a different directory does not change the bytes.
 - **P10 — Writing.** Both documents are rendered in memory before anything touches the disk; on
-  a refusal (P4, AC7) the out directory is not even created. Then `--out-dir` is created if
+  a refusal (P4, P4a, AC7) the out directory is not even created. Then `--out-dir` is created if
   missing and each file is written to a temporary name in that directory and then renamed over
   the old one: they are generated output meant to be re-exported and committed. If the second
   write or rename fails, the first file is already replaced; the error names the file that
-  failed. An I/O error is exit 1 with the path in the message.
+  failed. The temporary names are fixed, `.ontology.ttl.tmp` and `.mapping.r2rml.ttl.tmp` in the out
+  directory (standard library only; `tempfile` is not a normal dependency of every build), and a
+  temporary file is removed when its write fails. Refusals are checked in a fixed order, so
+  stderr is deterministic: `check` diagnostics (AC7), then the base IRI (P4), then P4a in P9's
+  order; the first refusal stops the export. An I/O error is exit 1 with the path in the message.
 
 A sketch of the ACME output (one concept, one relationship; full files are the AC1 goldens):
 
@@ -408,7 +413,8 @@ library only; no new normal dependency.
 pub use error::ExportError;
 /// The two files `export` writes (05.11).
 pub const ONTOLOGY_FILE: &str = "ontology.ttl";
-/// (each const, struct field and enum field gets its own `///`, `src/lib.rs:12`)
+// Every const, struct field and enum field gets its own `///` (`src/lib.rs:12`).
+/// The R2RML mapping's file name.
 pub const MAPPING_FILE: &str = "mapping.r2rml.ttl";
 /// Both documents, rendered.
 pub struct Documents {
@@ -468,7 +474,7 @@ references, no clones of the model.
 as for every error. `export` is in every build, so it has no stub.
 
 **Gate (`.claude/scripts/verify.sh`).** A step "no RDF crates in the default build" (AC8):
-`cargo tree -e normal --prefix none` (default features) must list none of `oxttl`, `oxrdf`,
+`cargo tree -e normal --prefix none` must list none of `oxttl`, `oxrdf`,
 `oxrdfio`, `rio_api`, `rio_turtle`, or a crate whose name starts with `sophia`; it loops over
 the default features, `--no-default-features` and `--no-default-features --features mcp`, in the
 same shape as
@@ -505,7 +511,8 @@ again on the branch, under a Measurements heading with date, commit, machine and
   `values-no-base.toml` (AC9, AC5), `encoding.toml` (AC4), `empty-code.toml`,
   `missing-key.toml`, `bad-base-iri.toml`, `empty-key-column.toml` and `abstract-only.toml`
   (AC7).
-- `.claude/scripts/verify.sh`: the AC8 step.
+- `.claude/scripts/verify.sh`: the AC8 step, the `--no-default-features --test export` step,
+  and the closing summary line.
 - This spec: Measurements, ticked criteria.
 
 Public API changes: the new `ontoform::export` module (`render`, `write`, `Documents`,
@@ -586,6 +593,7 @@ Added by this plan; the approved Risks section is not edited.
   space or whose case matters must be written delimited in the file for an R2RML processor to
   find it; this adds to "Table names in R2RML" above.
 
+### For the person
 
 1. **Per-kind IRI segments (P1, Answer 3).** Applying Open question 5 to every minted IRI
    changes the literal forms of approved text: 05.7 and AC4 say a subject template is
