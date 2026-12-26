@@ -394,7 +394,9 @@ documentation; they have no `path:line`.
 2. **Install flags and cache (Open question 2).** The Action installs with
    `cargo install --locked ontoform --version <version> --no-default-features`: `check` and
    `diff` are both in the build without features (P1), which item 05 measured at 60.3 s for a
-   clean release build against 221.3 s for the default build (item 05, Measurements). The
+   clean release build against 221.3 s for the default build
+   (`docs/specs/05-export-turtle.md:650-651`; clean release builds on a development machine at
+   `1d8b5ec`, not timings on a GitHub runner). The
    installed binary is cached with `actions/cache/restore` and `actions/cache/save`, key
    `ontoform-<version>-nodefault-<runner.os>-<runner.arch>`, so only the first run of a version
    on a runner type builds. Both sub-actions are pinned by SHA (AC6).
@@ -434,16 +436,16 @@ documentation; they have no `path:line`.
 
 ### Plan decisions
 
-P1 to P13 change no acceptance criterion. **P5 and P6 add exit-2 cases that AC4 does not list,
+P1 to P14 change no acceptance criterion. **P5 and P6 add exit-2 cases that AC4 does not list,
 so they need the person's decision** (Questions for the person).
 
 - **P1 — Module and build.** `diff` is a new library module `src/diff/` with no Cargo feature,
   like `check` and `export`, so it is in the `--no-default-features` build the Action installs
   (Answer 2). It uses only the standard library and the ontology model; JSON is written by hand,
-  since `serde_json` is not a normal dependency of that build (`Cargo.toml`, `extract`, `eval`
-  and `mcp` features). The JSON string escaper of `check` (`src/check/render.rs:44`) moves to a
+  since `serde_json` is optional and enabled only by the `extract`, `eval` and `mcp` features
+  (`Cargo.toml:31`, `:68`, `:80`, `:83`). The JSON string escaper of `check` (`src/check/render.rs:44`) moves to a
   shared `pub(crate)` function so both use one escaping rule.
-- **P2 — Change kinds.** `ChangeKind` is a fieldless enum with 23 variants and an `ALL` const,
+- **P2 — Change kinds.** `ChangeKind` is a fieldless enum with 24 variants and an `ALL` const,
   so AC1's test can enumerate it: `{Concept, Attribute, Relationship, Metric, Rule}{Added,
   Removed, Renamed, Changed}`, `OntologyChanged`, `ValueAdded`, `ValueRemoved`,
   `ValueMeaningChanged`. Its kebab-case name (`concept-renamed`, `value-meaning-changed`) is the
@@ -458,7 +460,7 @@ so they need the person's decision** (Questions for the person).
   `cardinality`, `join`, `description`; metric `concept`, `aggregation`, `measure`, `filter`,
   `grain`, `description`; rule `statement`, `predicate`, `description`. `name` is the match key
   and `renamed_from` is never compared (06.13). Cardinality and aggregation are compared as
-  written (`src/ontology/model.rs:107`, `:136`), so an invalid one is still diffed. `join` and
+  written (`src/ontology/model.rs:110`, `:138`), so an invalid one is still diffed. `join` and
   `grain` are compared as sets of distinct items (06.23; `grain = ["a", "a"]` equals
   `["a"]`, as in item 05's P9); `key` as a list (06.23). An attribute whose `values` is
   malformed on either side (`src/ontology/model.rs:97`) gets no per-code changes; its `values`
@@ -493,13 +495,17 @@ so they need the person's decision** (Questions for the person).
   `check`. Proposal: a duplicate name within a kind in either file makes `diff` exit 2 with
   `` <file>: <kind> name `<name>` is used more than once; run `ontoform check` ``. A concept and a
   metric sharing a name do not conflict for `diff` (06.21). A file of another format
-  (`Parsed::Unsupported`, `src/ontology/model.rs:24`) also exits 2, as AC4's "fails to parse".
+  (`Parsed::Unsupported`, `src/ontology/model.rs:26`) also exits 2, as AC4's "fails to parse".
   The duplicate case adds an exit-2 case to AC4.
 - **P7 — References that follow a rename (06.22).** A relationship's `from` and `to` and a
   metric's `concept` are compared after mapping the old value through this diff's concept
   renames (old name to new name); a metric's `grain` after mapping its old items through the
   attribute renames of the concept the old metric names. The reported old value is always what
-  the old file wrote (AC10: "with the old and new `to`").
+  the old file wrote (AC10: "with the old and new `to`"). A reference that keeps an old name
+  which this diff renames (concept `A` renamed to `B`, a relationship's `to` still `"A"`) is
+  reported as that entry changed, with field `to`, old `"A"`, new `"A"` and the text
+  `` still names `A`, renamed to `B` `` in all three formats; such a file fails `check` anyway,
+  since `A` no longer exists. Unit-tested.
 - **P8 — Added and removed entries.** An added or removed concept is one change; its attributes
   and their values are not listed again. An added or removed attribute is one change; its
   values are not listed. Renamed and changed entries list everything below them.
@@ -518,12 +524,15 @@ so they need the person's decision** (Questions for the person).
   - **markdown**: a first line `**<n> change(s) to the ontology**`, a blank line, then one list
     item per change in the same words, nested items for the fields of a "changed" entry. Every
     name, value and code is a CommonMark code span with a backtick fence longer than any run of
-    backticks it contains and newlines turned into spaces, so nothing from the file is rendered
+    backticks it contains, a space of padding on each side when the text starts or ends with a
+    backtick, and newlines turned into spaces, so nothing from the file is rendered
     as Markdown or HTML, and an `@name` in a description never notifies anyone.
   - **json**: JSON Lines, one object per change, keys in this order: `change` (P2), `name` (the
-    entry's name, or the code for a value change), `concept` (attributes and values),
+    entry's name, the code for a value change, absent for `ontology-changed`), `concept` (attributes and values),
     `attribute` (values), `old_name` (renamed), `fields` (changed: an array of `{"field", "old",
-    "new"}`; a value whose meaning changed has one field `meaning`). Old and new values are
+    "new"}`; a value whose meaning changed has one field `meaning`; a value added or removed
+    also has one field `meaning`, with `old` or `new` `null`, so the reviewer sees what the code
+    means). Old and new values are
     `null` (absent), a string, an array of strings (`key`, `grain`), an array of
     `{"from", "to"}` (`join`) or an object of code to meaning (`values`, P3). The schema is
     `docs/diff.schema.json` (JSON Schema draft 2020-12), describing one line.
@@ -531,9 +540,11 @@ so they need the person's decision** (Questions for the person).
   the scripts through `env:`, never through `${{ }}` inside a `run:` line, so an input cannot
   inject shell. In order:
   1. **Resolve** (`action/resolve.sh`): `version` (Answer 3; it must match
-     `^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`, else fail); `base-ref` (default
-     `${{ github.event.pull_request.base.sha }}`, the commit of the base branch that the
-     pull-request event names, so a re-run compares against the same base; empty outside a pull
+     `^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`, else fail); `base-ref` (in `action.yml`, literally
+     `default: ${{ github.event.pull_request.base.sha }}`: the commit of the pull request's base
+     branch that the event names. This is the plan's reading of 06.18's "the pull request's base
+     branch": the commit, not the branch name, matches the merge commit the checkout holds, and a
+     re-run compares against the same base; empty outside a pull
      request, where the Action fails with ``ontoform: the `base-ref` input is required outside a
      pull request``, 06.18); whether an `ontoform` of that version is already on `PATH`.
   2. **Install**, skipped when step 1 found the binary: `actions/cache/restore`, then
@@ -541,18 +552,24 @@ so they need the person's decision** (Questions for the person).
   3. **Run** (`action/run.sh`): `ontoform check <ontology> --ddl <ddl>` (plus `--deny-warnings`
      when that input is `true`), its output in the log; the base file fetched (Answer 1) into
      `$RUNNER_TEMP`; `ontoform diff <base> <ontology> --format json` and `--format markdown`;
-     the text form also printed to the log. If `diff` exits 2, its stderr is printed as a
-     `::error::` line and the step fails (AC6). If `comment` is `true`, the event is a pull
+     the text form also printed to the log. If `diff` exits 2, its stderr is printed in
+     the log and the step fails with a one-line `::error::` (below; AC6). If `comment` is `true`, the event is a pull
      request, and its head repository is this repository, the Markdown is posted (below);
      otherwise a `::notice::` says why no comment is posted (a fork: AC7). The step then fails if
      `check` failed, so a reviewer gets the diff and the failure together.
   The comment's body is a hidden marker `<!-- ontoform-diff: <ontology path> -->`, a line saying
   whether `check` passed, and the Markdown, or "No changes to the ontology." when `diff` printed
   nothing. Bodies over 60,000 bytes are cut at a line boundary with a line saying the full diff
-  is in the run log (GitHub refuses comments over 65,536 characters). The Action lists the pull
-  request's comments, edits the first one by `github-actions[bot]` that starts with the marker,
+  is in the run log (GitHub refuses comments over 65,536 characters). The Action lists all the pull
+  request's comments (`gh api --paginate`, so more than 30 comments still finds it), edits the first one by `github-actions[bot]` that starts with the marker,
   and creates one only if there is none, so pushes update one comment (AC7). The marker names the
-  ontology path, so two uses of the Action on two ontologies keep two comments.
+  ontology path, so two uses of the Action on two ontologies keep two comments; a path containing
+  `--` is refused by step 1 with a message, so it cannot end the HTML comment.
+  **Untrusted text in the log.** The `check` output, the text diff and `diff`'s stderr hold names
+  and descriptions written by the pull request's author, possibly from a fork. They are printed
+  between `::stop-commands::<token>` and `::<token>::`, with a token from `$RANDOM` and the run's
+  id, so no line of theirs is read as a workflow command. On `diff` exit 2 its stderr is printed
+  in full that way, followed by one fixed `::error::ontoform diff failed; see the lines above`.
 - **P11 — Scripts, not inline shell.** The logic of P10 steps 1 and 3 is in
   `action/resolve.sh` and `action/run.sh`, called as `bash "$GITHUB_ACTION_PATH/action/…"`, so
   `tests/action.rs` runs them with stub `ontoform` and `gh` executables on `PATH` and checks the
@@ -560,13 +577,18 @@ so they need the person's decision** (Questions for the person).
   written by the test into a temporary directory.
 - **P12 — This repository's workflow (06.8, AC7, 12.8).** `.github/workflows/ontology-diff.yml`:
   `on: pull_request` with `paths:` `examples/acme/ontology.toml`, `action.yml`, `action/**` and
-  the workflow itself, so other pull requests get no comment; `permissions:` exactly
+  the workflow itself, so other pull requests get no comment. A pull
+  request that changes only `src/diff/**` does not run it; the renderer is covered by
+  `tests/diff.rs`, and AC7's runs try it end to end; `permissions:` exactly
   `contents: read` and `pull-requests: write` (Answer 10); one job on `ubuntu-24.04`,
   `timeout-minutes: 15`, whose steps are checkout (`persist-credentials: false`), the Rust
   toolchain and `Swatinem/rust-cache` pinned as in `ci.yml`, `cargo install --locked --path .
   --no-default-features`, a step that reads `version` from `Cargo.toml`, and `uses: ./` with
   `version`, `ontology: examples/acme/ontology.toml` and `ddl: bench/acme/DDL/ACME_small.ddl`.
   The gate workflow `ci.yml` is not changed (12.8).
+- **P14 — A new ontology file.** When the ontology does not exist at `base-ref` (Answer 1), the
+  Action diffs against an empty file, so the comment lists every concept, relationship, metric
+  and rule as added and the metadata as changed; `diff` itself still needs two files (06.1).
 - **P13 — Shared workflow-text helpers.** `top_level_block`, `uses_lines` and `is_pinned` move
   unchanged from `tests/ci.rs` to `tests/workflow_text/mod.rs`, used by `tests/ci.rs` and
   `tests/action.rs`. Item 12's tests keep their names and assertions.
@@ -577,10 +599,10 @@ so they need the person's decision** (Questions for the person).
 // src/diff/mod.rs
 pub use error::DiffError;
 /// What one change is (P2).
-pub enum ChangeKind { ConceptAdded, ConceptRemoved, ConceptRenamed, ConceptChanged, /* … 23 */ }
+pub enum ChangeKind { ConceptAdded, ConceptRemoved, ConceptRenamed, ConceptChanged, /* … 24 */ }
 impl ChangeKind {
     /// Every variant, in P9's order of kinds (AC1 enumerates it).
-    pub const ALL: [ChangeKind; 23];
+    pub const ALL: [ChangeKind; 24];
     /// The kebab-case name used in JSON.
     pub fn name(self) -> &'static str;
 }
@@ -609,20 +631,24 @@ pub enum DiffError {
     Invalid(Vec<String>),
     /// A file of another format (P6).
     Unsupported { file: String, found: String },
+    /// Writing the output failed (exit 2, not 1, which means "changes").
+    Output(std::io::Error),
 }
 // src/diff/matching.rs — P4, P5 (generic over a small `Named` trait: name, renamed_from)
 // src/diff/compare.rs  — P3, P7, P8, building `Change`s
 // src/diff/render.rs   — P9
 ```
 
-Each `pub` item gets its `///` comment (`src/lib.rs:12`). Matching works on borrowed entries
+Each `pub` item gets its `///` comment (`#![warn(missing_docs)]`, `src/lib.rs:13`). Matching works on borrowed entries
 (`&Concept`, …) in `BTreeMap<&str, &T>`s; only the reported strings are copied into `Change`s.
 No `unwrap`; a missing ontology `name` is `FieldValue::Absent`.
 
 **CLI (`src/main.rs`).** `ontoform diff <OLD> <NEW> [--format text|markdown|json]` in every
 build. Both files are read with `check::load_ontology` (`src/check/mod.rs:97`), so a missing or
 unparseable file is a `CheckError` and exits 2 (`src/main.rs:57-61`). `DiffError` is added to
-`exit_code` (`src/main.rs:57`) as exit 2. Notes go to stderr, the rendering to stdout; exit 1
+`exit_code` (`src/main.rs:57`) as exit 2, and so is any other error of the `diff` subcommand
+(a failed write to stdout): `diff` wraps it in `DiffError::Output`, because its exit 1 means
+"changes" and the Action reads it as success. Notes go to stderr, the rendering to stdout; exit 1
 when there is at least one change, else 0.
 
 **Gate (`.claude/scripts/verify.sh`).** A step `cargo test $flags --no-default-features --test
@@ -634,7 +660,8 @@ diff --test action` (the build the Action installs), and the closing summary lin
 - `Cargo.toml`, `Cargo.lock`: `boon = "0.6"` under `[dev-dependencies]` (AC5's schema
   validation; never a normal dependency); `[[test]]` entries `diff` and `action` with no
   required feature.
-- `src/lib.rs`: `pub mod diff;` and its doc line.
+- `src/lib.rs`: `pub mod diff;`, `mod json;` and the doc line.
+- New `src/json.rs` (P1).
 - New `src/diff/{mod,error,matching,compare,render}.rs`.
 - `src/check/render.rs`: `json_string` becomes `pub(crate)` (P1) in a shared place
   (`src/json.rs`), used by `check` and `diff`.
@@ -645,7 +672,9 @@ diff --test action` (the build the Action installs), and the closing summary lin
 - New `examples/github-action/ontology-diff.yml`: the documented example workflow (AC6), with
   `permissions:` exactly `contents: read` and `pull-requests: write`; the README links it and
   says that a SHA pin needs `version` (Answer 3).
-- `README.md`: a short `diff` and Action section.
+- `README.md`: a short `diff` and Action section, including that the Action posts no comment
+  on a pull request from a fork (approved Risks, "Forks and secrets") and that an `ontoform`
+  already on `PATH` at the requested version is used (Plan risks).
 - New `tests/diff.rs`, `tests/action.rs`, `tests/workflow_text/mod.rs`; `tests/ci.rs` uses the
   moved helpers (P13).
 - New `tests/fixtures/diff/`: one directory per case with `old.toml` and `new.toml`.
@@ -668,15 +697,15 @@ the scripts. All tests are synchronous `#[test]`s and need no network.
 | `each_change_kind_has_a_fixture` | AC1: for every `ChangeKind::ALL` variant, `tests/fixtures/diff/kinds/<name>/` exists and its diff is exactly one change of that kind; the concept-renamed fixture has a relationship and a metric naming the concept and still gives exactly one change (06.22). A directory without a variant fails too. |
 | `every_field_change_is_reported` | AC1: from a base file holding every field of the model, a generated copy changes one field at a time (P3's list plus every `name`); each copy's diff is non-empty, and a copy that only adds `renamed_from` is empty. |
 | `renamed_attribute_values_compared` | AC1: exactly "attribute renamed" and "value meaning changed" with old and new meaning. |
-| `renames_need_renamed_from` | AC2: for a concept and for a relationship, five fixtures each: rename; same change without `renamed_from` (one removal, one addition); unknown name (exit 2, message names the entry); stale (note on stderr, empty stdout, exit 0); both names in the old file (no rename, old entry removed); copied entry (plain addition, the 06.15 note, exit 1). Plus one rename per remaining kind (attribute, metric, rule). |
-| `formatting_only_is_empty` | AC3: the ACME example against a copy with fields and entries reordered, whitespace changed, `join` pairs and `grain` items reordered: empty stdout, exit 0, in all three formats. |
+| `renames_need_renamed_from` | AC2: for a concept and for a relationship, six fixtures each: rename; same change without `renamed_from` (one removal, one addition); unknown name (exit 2, message names the entry); stale (note on stderr, empty stdout, exit 0); both names in the old file (no rename, old entry removed); copied entry (plain addition, the 06.15 note, exit 1). Plus one rename per remaining kind (attribute, metric, rule). |
+| `formatting_only_is_empty` | AC3: the ACME example against a copy with fields and entries reordered, whitespace changed and the two `join` pairs of `coverage_detail` reordered; and `tests/fixtures/diff/order/`, a pair whose metric has a three-item `grain` and a relationship a three-pair `join`, both reversed in `new.toml` (the ACME example's only `grain` has one item, `examples/acme/ontology.toml:102`). Each: empty stdout, exit 0, in all three formats. |
 | `key_order_is_a_change` | AC3: reordered `key`: exactly one "concept changed" with old and new `key`. |
 | `exit_codes` | AC4: 0 for no change; 1 for a change; 2 for a missing file, a file that is not TOML, a file of format 2, and an unknown `renamed_from` (message names the entry), with empty stdout; never 2 for a stale `renamed_from`. If the person accepts P5 and P6, their cases too. |
-| `outputs_are_deterministic_and_json_schema` | AC5: on a fixture pair with at least one change of every kind, each format run 100 times through the binary gives identical bytes, no `\r`, one final `\n`; every "changed" entry shows old and new values in all three (checked by the values' text appearing in each); every JSON line parses and validates against `docs/diff.schema.json` with boon, and the number of lines equals the number of changes. Also a value with a backtick, a newline and `@someone` renders inside a code span in Markdown. |
+| `outputs_are_deterministic_and_json_schema` | AC5: on a fixture pair with at least one change of every kind, each format run 100 times through the binary gives identical bytes, no `\r`, one final `\n`; every "changed" entry shows old and new values in all three (checked by the values' text appearing in each; the fixture's values have no newline, which Markdown turns into a space); every JSON line parses and validates against `docs/diff.schema.json` with boon, and the number of lines equals the number of changes. Also a value with a backtick, a newline and `@someone` renders inside a code span in Markdown. |
 | `relationships_matched_by_name` | AC8. |
 | `matching_is_per_kind` | AC9: the four cases, exit codes and messages. |
 | `references_follow_renames` | AC10: the four cases. |
-| `action_yml_shape_pins_and_permissions` | AC6, reading the files: `runs: using: composite`; the inputs are exactly the six, with the defaults and `required` of AC6; every `uses:` outside this repository is pinned (`is_pinned`); every `run:` step has `shell: bash`; no `${{ inputs.` inside a `run:` line (P10); the install line is `cargo install --locked ontoform --version "$VERSION" --no-default-features`; the example workflow's `permissions:` block is exactly the two lines. Plus a rejects-bad-variants test as item 12's P3 does. |
+| `action_yml_shape_pins_and_permissions` | AC6, reading the files: `runs: using: composite`; the inputs are exactly the six, with the defaults and `required` of AC6; every `uses:` outside this repository is pinned (`is_pinned`); every `run:` step has `shell: bash`; every `run:` is one line (`run: bash "$GITHUB_ACTION_PATH/action/…"`, no `run: |` block, P11) and no line holds `${{ inputs.` outside an `env:` mapping (P10); the install line is `cargo install --locked ontoform --version "$VERSION" --no-default-features`; the example workflow's `permissions:` block is exactly the two lines. Plus a rejects-bad-variants test as item 12's P3 does. |
 | `action_scripts_behave` | AC6, running the scripts with stubs: missing `base-ref` outside a pull request fails with the message; no `version` at ref `main` fails with the 06.11 message and at ref `v0.1.0` resolves `0.1.0`; a bad `version` fails; a matching `ontoform` on `PATH` skips the install; `deny-warnings: true` passes `--deny-warnings`; stub `diff` exit 1 succeeds and exit 2 fails with its stderr in a `::error::` line; `comment: false`, a fork, and a non-PR event make no `gh` comment call; with an existing marked comment the stub `gh` sees one edit and no create, and with none, one create; a 404 for the base file diffs against an empty file; `check` failing still posts the comment and then fails. |
 | `own_workflow_pinned` | Answer 11: every `uses:` of `.github/workflows/ontology-diff.yml` except `./` is pinned; its `permissions:` block is exactly the two lines; it installs with `--path .`. |
 
@@ -720,19 +749,35 @@ Each step is one commit; tests first where the step has behaviour.
 4. `src/diff/compare.rs` (P3, P7, P8) with unit tests and the proptests.
 5. `src/diff/render.rs` and `docs/diff.schema.json` (P9) with unit tests; `boon`
    dev-dependency.
-6. The `diff` subcommand; `tests/diff.rs` and its fixtures (tests first): AC1–AC5, AC8–AC10.
-7. `tests/workflow_text/mod.rs` (P13), `tests/ci.rs` switched to it, item 12's tests unchanged
+6. The `diff` subcommand; `tests/diff.rs` with `exit_codes` and
+   `outputs_are_deterministic_and_json_schema` and their fixtures (tests first): AC4, AC5.
+7. Fixtures and tests for AC1–AC3.
+8. Fixtures and tests for AC8–AC10.
+9. `tests/workflow_text/mod.rs` (P13), `tests/ci.rs` switched to it, item 12's tests unchanged
    and passing.
-8. `action/resolve.sh`, `action/run.sh`, `action.yml`, the example workflow;
+10. `action/resolve.sh`, `action/run.sh`, `action.yml`, the example workflow;
    `tests/action.rs` (tests first): AC6.
-9. `.github/workflows/ontology-diff.yml` and `own_workflow_pinned`; README section.
-10. `verify.sh` step; `/verify` passes.
-11. "After" sizes and the cold gate time under Measurements; rust-reviewer on
-    `git diff main...HEAD`, fixes, `/verify`, tick AC1–AC6 and AC8–AC10. AC7 stays open until
-    the person's runs: the status stays `In progress` until then, with the runs to do listed
-    for the person (three pull requests from a branch of this repository against
-    `feat/06-diff-github-action` merged to `main`: one breaking `check` on
-    `examples/acme/ontology.toml`, one valid change pushed twice, and one from a fork).
+11. `.github/workflows/ontology-diff.yml` and `own_workflow_pinned`; README section.
+12. `verify.sh` step; `/verify` passes.
+13. "After" sizes and the cold gate time under Measurements; rust-reviewer on
+    `git diff main...HEAD`, fixes, `/verify`, tick AC1–AC6 and AC8–AC10. The status stays
+    `In progress`: AC7 is not met until the person's runs, and `Ready to merge` needs every
+    criterion.
+14. **AC7's runs, done by the person** (Claude never pushes or opens pull requests). The person
+    pushes `feat/06-diff-github-action`. Every test pull request has **base
+    `feat/06-diff-github-action`**, so its `pull_request` run uses this branch's workflow and
+    Action before anything is merged to `main` (see Plan risks), and each changes only
+    `examples/acme/ontology.toml`:
+    1. From a branch of this repository: a change that fails `check` (for example a concept
+       whose `table` is not in the DDL). Expected: the run fails.
+    2. From a branch of this repository: a valid change (a concept description), then a second
+       push with another valid change. Expected: both runs succeed, and the pull request has
+       exactly one ontoform comment, holding the second push's diff.
+    3. From a fork of this repository, against the same base: a change that fails `check`.
+       Expected: the run fails, and its log shows the "no comment from a fork" notice and no
+       comment call.
+    The person links the three runs in this spec; Claude then ticks AC7 and sets
+    `Ready to merge`.
 
 ### Plan risks
 
@@ -741,13 +786,23 @@ Added by this plan; the approved Risks section is not reworded.
 - **SHA pins need `version`.** Answer 3's default works only at a release tag; a workflow that
   pins the Action by SHA, as is safest, must also give `version`, or the run fails with the
   06.11 message. The README's example pins by SHA and sets `version`.
+- **The `version` default is first exercised at a release.** Answer 3 reads `github.action_ref`
+  inside a composite action; no run of this item exercises it (AC7 uses `uses: ./` with
+  `version`, and `action_scripts_behave` sets the ref itself). It is first tried at item 07's
+  first release tag; if the ref is not what the documentation says there, item 07 fixes the
+  default.
+- **A binary already on `PATH` is trusted.** Answer 3 skips the install for anyone whose `PATH`
+  has an `ontoform` printing the requested version, not only for this repository. On a
+  self-hosted runner, a local build of that version with other features or patches is used. The
+  README says so; on GitHub-hosted runners nothing is on `PATH` before the Action runs.
 - **GitHub-hosted tools.** The Action uses `gh` and `bash`, present on GitHub-hosted Linux, macOS
   and Windows runners. A self-hosted runner without `gh` fails at the base fetch with "gh: command
   not found".
-- **AC7 needs the workflow on `main`.** A `pull_request` workflow runs from the pull request's
-  merge commit, so a test pull request opened against `main` before this branch is merged runs
-  the workflow only if it also contains it. The test pull requests are therefore opened after
-  the merge, or from branches based on this one.
+- **AC7's base branch.** A `pull_request` workflow runs from the pull request's merge commit, so
+  a test pull request against `main` would not have the workflow until this branch is merged.
+  Step 14's pull requests therefore target `feat/06-diff-github-action` itself; that needs the
+  branch pushed, which only the person does. `paths:` (P12) still applies, so each test pull
+  request changes `examples/acme/ontology.toml`.
 - **Truncated comments.** An ontology change large enough to exceed P10's 60,000 bytes shows
   only its start in the comment; the full text is in the run log.
 - **Comment permission.** Editing a pull request's comment through the issue-comments endpoint
