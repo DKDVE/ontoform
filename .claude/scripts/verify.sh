@@ -37,8 +37,8 @@ step "cargo test (eval)" cargo test $flags --features eval --quiet
 # MCP server or HTTP stack, and the `check` tests pass in it.
 no_llm_in_default_build() {
   local tree
-  # shellcheck disable=SC2086
-  tree=$(cargo tree $flags -e normal --no-default-features --prefix none) || return 1
+  # No $flags: `cargo tree` rejects the documented --ignore-rust-version.
+  tree=$(cargo tree -e normal --no-default-features --prefix none) || return 1
   local found=0 name
   for name in dag-agent rmcp reqwest hyper; do
     if printf '%s\n' "$tree" | grep -q "^$name v"; then
@@ -51,6 +51,40 @@ no_llm_in_default_build() {
 step "no LLM crates without features" no_llm_in_default_build
 # shellcheck disable=SC2086
 step "cargo test check (no default features)" cargo test $flags --no-default-features --test check --quiet
+
+# Spec 04, AC5: the serve code path (`mcp` alone) has nothing that can call an LLM or query a
+# database, and the serve tests pass in that build.
+no_llm_in_mcp_build() {
+  local tree
+  # No $flags: `cargo tree` rejects the documented --ignore-rust-version.
+  tree=$(cargo tree -e normal --no-default-features --features mcp --prefix none) || return 1
+  local found=0 name
+  for name in dag-agent rusqlite reqwest hyper; do
+    if printf '%s\n' "$tree" | grep -q "^$name v"; then
+      printf 'the --no-default-features --features mcp build depends on %s\n' "$name"
+      found=1
+    fi
+  done
+  return "$found"
+}
+step "no LLM or database crates with mcp alone" no_llm_in_mcp_build
+# shellcheck disable=SC2086
+step "cargo test serve (mcp only)" cargo test $flags --no-default-features --features mcp --test serve --quiet
+
+# Spec 04, plan Answer 3: the library and binary build on the declared MSRV, with and without
+# the default features. Ignores VERIFY_CARGO_FLAGS: --ignore-rust-version would defeat it.
+# Dev-dependencies are not held to the MSRV.
+msrv() {
+  local version
+  version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+  if ! rustup run "$version" cargo --version >/dev/null 2>&1; then
+    printf 'the %s toolchain is missing: rustup toolchain install %s\n' "$version" "$version"
+    return 1
+  fi
+  cargo "+$version" check --quiet &&
+    cargo "+$version" check --quiet --no-default-features --features mcp
+}
+step "MSRV check" msrv
 
 # Spec 01, AC12: no diagnostic code of the latest release is renamed or removed. Local git
 # only; skipped until the first `v*` tag exists.
@@ -118,4 +152,4 @@ replay_eval() {
 }
 step "offline replay (eval)" replay_eval
 
-printf '\nverify: all checks passed (fmt, clippy, tests, check build, codes, replay)\n'
+printf '\nverify: all checks passed (fmt, clippy, tests, check build, serve build, MSRV, codes, replay)\n'

@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"query\":\"agent\",\"results\":[{\"concept\":\"agreement_party_role\",\"matched\":\"value\",\"values\":[{\"attribute\":\"role\",\"code\":\"AG\",\"meaning\":\"Agent\"}]}],\"truncated\":false}"}],"isError":false}}

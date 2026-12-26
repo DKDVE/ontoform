@@ -214,3 +214,77 @@ To settle in the spec:
 - Whether the same count belongs in item 00's harness tests for the `schema` arm.
 - That none of the three changes alters a committed cache, report or number: they tighten
   checks only.
+
+## 12 — CI for this repository
+
+**Goal:** a GitHub Actions workflow that runs `cargo fmt --check`, clippy, the tests and the
+offline eval replay on every push and pull request, on the pinned MSRV (1.97.1) and on stable,
+so the checks of `.claude/scripts/verify.sh` hold on a clean machine and not only where
+`/verify` runs. Needed before item 07 publishes. Added 2026-12-25 by the person when settling
+item 04's plan, which puts its MSRV check in `verify.sh` because the repository has no CI.
+
+To settle in the spec:
+- Whether the workflow calls `verify.sh` or lists its steps, and which steps run on the MSRV
+  and which on stable (dev-dependencies are not held to the MSRV, item 04's plan).
+- That every action is pinned by commit SHA, not by tag, and how the pins are updated.
+- That the replay steps run with no API key, no provider URL and no network access to a
+  provider, as `verify.sh` requires.
+- Caching of the Cargo registry and target directory, and the build-time cost per run.
+
+## 13 — MCP eval arm
+
+**Goal:** an `eval` arm in which the agent reaches the generated ontology only through
+`ontoform serve`'s four tools (item 04), reported against item 03's `generated` arm, which
+pastes the whole file into the prompt, with the same model, questions, scoring and run count.
+Added 2026-12-25 by the person when settling item 04's plan: MCP is not an eval arm in 0.1
+(item 03, Decision 03.2), so nothing yet measures whether agents answer better, or spend fewer
+tokens, through the tools.
+
+To settle in the spec:
+- How the agent's LLM calls, including its tool-use turns, go through dag-agent's
+  `ResponseCache`, and how the tool results are kept deterministic on replay, so the arm replays
+  offline like the others; whether the server runs in process or over stdio.
+- The tool-call budget per question, and how a reply that runs out of calls is scored.
+- What is compared besides accuracy: context bytes or tokens sent, number of tool calls, with
+  item 03's interval rule (03.3).
+- Whether it uses the committed `bench/generated/acme-ontology.toml` and its pinned SHA-256.
+
+## 14 — `check`: possible missing relationship
+
+**Goal:** a `check` warning when an attribute's column matches another concept's whole key and
+no relationship joins the two concepts, so a join the ontology leaves out is pointed out rather
+than found by an agent taking a longer route. Added 2026-12-26 by the person after item 04's
+live demo: in `bench/generated/acme-ontology.toml`, `policy_coverage_detail` has the attribute
+`policy_identifier` (column `Policy_Identifier`), which matches `policy`'s key
+(`["Policy_Identifier"]`), but no relationship joins the two. The DDL's foreign key from
+`Policy_Coverage_Detail` on `Policy_Identifier` points to `Policy_Coverage_Part`
+(`bench/acme/DDL/ACME_small.ddl`), a table outside ACME's 13, so `join_path`'s only
+`claim` → `policy` route goes through `policy_amount`.
+
+To settle in the spec:
+- The match rule: column names compared exactly or ignoring case; a composite key matched by
+  attributes of one concept; whether a relationship in either direction, or one through a third
+  concept, silences the warning.
+- Whether it needs the DDL (item 01's `needs_ddl` tag): the rule above reads only the ontology,
+  so `serve` and `export` would run it too (item 01, AC9); a DDL foreign key to another table,
+  as here, could be named in the message.
+- Its code name and severity (a warning, so `--deny-warnings` decides), added to `Code::ALL`,
+  `tests/fixtures/codes.txt` and the README without renaming any code (item 01, AC12).
+- How many warnings it gives on the committed ACME example and generated ontology, so a reader
+  knows the noise before it ships.
+
+## 15 — `search_concepts` matches codes
+
+**Goal:** a `search_concepts` query for a code, such as "AG", finds the concept whose attribute
+has that code, as searches by a code's meaning already do (item 04, Decision 04.8). Added
+2026-12-26 by the person after item 04's live demo: agents ask for codes they see in data or
+questions, and today only the meanings are searched.
+
+To settle in the spec:
+- How a code matches: the whole code or by words, and with case ignored or exactly; codes are
+  short and often common words ("AG", "OPEN"), so how often this adds noise.
+- How the result reports it: a new `matched` kind or the existing `"value"`, and whether the
+  matched value lists the code, the meaning or both; this changes item 04's committed goldens and
+  the tool's `description`.
+- Where code matches sort among name and meaning matches, and whether they count toward the cap
+  of 25 (item 04, D4).

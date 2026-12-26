@@ -81,13 +81,24 @@ pub fn check(parsed: &Parsed, schema: &Schema) -> Vec<Diagnostic> {
 ///
 /// [`CheckError::Input`] if either file cannot be read or does not parse.
 pub fn load(ontology_file: &Path, ddl_file: &Path) -> Result<(Parsed, Schema), CheckError> {
-    let source = std::fs::read_to_string(ontology_file)
-        .map_err(|e| CheckError::unreadable(ontology_file, &e))?;
-    let parsed = parse(&source).map_err(|e| CheckError::ontology(ontology_file, e))?;
+    let (_, parsed) = load_ontology(ontology_file)?;
     let ddl =
         std::fs::read_to_string(ddl_file).map_err(|e| CheckError::unreadable(ddl_file, &e))?;
     let schema = parse_ddl(&ddl).map_err(|e| CheckError::ddl(ddl_file, &e))?;
     Ok((parsed, schema))
+}
+
+/// Reads and parses the ontology file alone, returning its text and the parsed file (`serve`,
+/// spec 04, which takes no DDL).
+///
+/// # Errors
+///
+/// [`CheckError::Input`] if the file cannot be read or does not parse.
+pub fn load_ontology(ontology_file: &Path) -> Result<(String, Parsed), CheckError> {
+    let source = std::fs::read_to_string(ontology_file)
+        .map_err(|e| CheckError::unreadable(ontology_file, &e))?;
+    let parsed = parse(&source).map_err(|e| CheckError::ontology(ontology_file, e))?;
+    Ok((source, parsed))
 }
 
 /// The exit code for `diagnostics`: 1 if any is an error, or any is a warning and

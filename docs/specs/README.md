@@ -40,7 +40,7 @@ settle are in [BACKLOG.md](BACKLOG.md).
 | 01 | Ontology model (TOML) and `check` | [01-ontology-model-check.md](01-ontology-model-check.md) | Done |
 | 02 | `extract` via dag-agent | [02-extract.md](02-extract.md) | Done |
 | 03 | `eval`: baseline, generated and reference ontologies | [03-eval.md](03-eval.md) | Done |
-| 04 | `serve` over MCP | [04-serve-mcp.md](04-serve-mcp.md) | Approved |
+| 04 | `serve` over MCP | [04-serve-mcp.md](04-serve-mcp.md) | Done |
 | 05 | `export` to RDF/OWL (Turtle) | [05-export-turtle.md](05-export-turtle.md) | Approved |
 | 06 | `diff` and a GitHub Action | [06-diff-github-action.md](06-diff-github-action.md) | Approved |
 | 07 | Publish 0.1 | [07-publish-0-1.md](07-publish-0-1.md) | Approved |
@@ -48,3 +48,7 @@ settle are in [BACKLOG.md](BACKLOG.md).
 | 09 | Reference arm mapped to the SQLite copy | — | Not started |
 | 10 | Output-token limit | — | Not started |
 | 11 | Eval cache hygiene | — | Not started |
+| 12 | CI for this repository | — | Not started |
+| 13 | MCP eval arm | — | Not started |
+| 14 | `check`: possible missing relationship | — | Not started |
+| 15 | `search_concepts` matches codes | — | Not started |

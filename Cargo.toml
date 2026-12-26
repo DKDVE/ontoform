@@ -20,14 +20,18 @@ toml = "0.8"
 dag-agent = { version = "0.1", default-features = false, optional = true }
 rusqlite = { version = "0.44", features = ["bundled", "hooks"], optional = true }
 csv = { version = "1.4", optional = true }
+# tokio also with `extract` and `mcp` (spec 04: the server's current-thread runtime).
 tokio = { version = "1.54", features = ["rt", "macros"], optional = true }
 tempfile = { version = "3.27", optional = true }
 sha2 = { version = "0.11", optional = true }
 # Already built for dag-agent; needed to implement its `NodeExecutor` trait.
 async-trait = { version = "0.1", optional = true }
 # With the `extract` feature: reading the model's JSON answers (spec 02); with `eval`: the
-# comparison report's JSON (spec 03).
+# comparison report's JSON (spec 03); with `mcp`: tool schemas and outputs (spec 04).
 serde_json = { version = "1.0", optional = true }
+# Only with the `mcp` feature: `ontoform serve` (spec 04). The server implements rmcp's
+# `ServerHandler` by hand, so no `macros` feature (plan, Answer 3).
+rmcp = { version = "3.17", default-features = false, features = ["server", "transport-io"], optional = true }
 
 [dev-dependencies]
 proptest = "1.12"
@@ -47,9 +51,9 @@ codegen-units = 1
 opt-level = "s"
 
 [features]
-# `extract` is in the default build (spec 02, Decision 02.9); `check` alone builds with
-# --no-default-features (spec 01, AC5).
-default = ["extract"]
+# `extract` (spec 02, Decision 02.9) and `mcp` (spec 04, Decision 04.6) are in the default
+# build; `check` alone builds with --no-default-features (spec 01, AC5).
+default = ["extract", "mcp"]
 # `ontoform extract` (spec 02): drafts an ontology through dag-agent.
 extract = [
     "dep:dag-agent",
@@ -71,6 +75,8 @@ eval = [
     # The comparison report's JSON (spec 03, AC2, AC3).
     "dep:serde_json",
 ]
+# `ontoform serve` (spec 04): the ontology over MCP on stdio.
+mcp = ["dep:rmcp", "dep:tokio", "dep:serde_json"]
 
 [[test]]
 name = "harness"
@@ -90,3 +96,15 @@ required-features = ["extract"]
 [[bench]]
 name = "check"
 harness = false
+
+[[test]]
+name = "serve"
+required-features = ["mcp"]
+
+[[test]]
+name = "manifest"
+
+[[bench]]
+name = "serve"
+harness = false
+required-features = ["mcp"]

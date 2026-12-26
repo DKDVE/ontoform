@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"query\":\"coverage\",\"results\":[{\"concept\":\"claim_coverage\",\"matched\":\"name\",\"values\":[]},{\"concept\":\"policy_coverage_detail\",\"matched\":\"name\",\"values\":[]}],\"truncated\":false}"}],"isError":false}}
