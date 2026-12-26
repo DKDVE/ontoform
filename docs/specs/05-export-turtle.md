@@ -618,3 +618,18 @@ Settled on 2026-12-26:
 3. P4, P4a, P5 and P6 accepted as written.
 4. AC9's "a fixture with an empty key" changed to "an empty code", marked as decided by the
    person, so it is not confused with P4a's empty `key` entry.
+
+### Measurements
+
+Recorded by the build (AC8; What the dev-dependencies add). Machine: WSL2 on Linux 6.6.87.2,
+Intel(R) Core(TM) i5-10300H CPU @ 2.50GHz, 8 logical CPUs; rustc 1.100.1. Model: none, cache:
+none (`export` makes no LLM call). Each build is a clean `cargo build --release` into an empty
+target directory; the size is the binary after `strip`.
+
+| When | Commit | Build | Stripped release binary | Clean release build |
+|---|---|---|---|---|
+| Before (2026-12-26) | `main` at `1d8b5ec` | default (`extract`, `mcp`) | 11,082,848 bytes | 221.3 s |
+| Before (2026-12-26) | `main` at `1d8b5ec` | `--no-default-features` | 3,258,488 bytes | 60.3 s |
+
+The "before" builds ran while debug builds of this branch were compiling on the same machine,
+so their times are high by an unknown amount; the sizes do not depend on it.
