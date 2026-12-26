@@ -1,0 +1,32 @@
+# Written by ontoform export from ontology.toml; edit that file instead.
+
+@prefix rr: <http://www.w3.org/ns/r2rml#> .
+
+[ a rr:TriplesMap ;
+    rr:logicalTable [ rr:tableName "Agreement_Party_Role" ] ;
+    rr:subjectMap [ rr:template "https://example.com/acme#concept/agreement_party_role/{Agreement_Identifier}/{Party_Identifier}/{Party_Role_Code}/{Effective_Date}" ;
+        rr:class <https://example.com/acme#concept/agreement_party_role> ] ;
+    rr:predicateObjectMap [ rr:predicate <https://example.com/acme#attribute/agreement_party_role/role> ;
+        rr:objectMap [ rr:column "Party_Role_Code" ] ] ] .
+
+[ a rr:TriplesMap ;
+    rr:logicalTable [ rr:tableName "Catastrophe" ] ;
+    rr:subjectMap [ rr:template "https://example.com/acme#concept/catastrophe/{Catastrophe_Identifier}" ;
+        rr:class <https://example.com/acme#concept/catastrophe> ] ] .
+
+[ a rr:TriplesMap ;
+    rr:logicalTable [ rr:tableName "Claim" ] ;
+    rr:subjectMap [ rr:template "https://example.com/acme#concept/claim/{Claim_Identifier}" ;
+        rr:class <https://example.com/acme#concept/claim> ] ;
+    rr:predicateObjectMap [ rr:predicate <https://example.com/acme#attribute/claim/status> ;
+        rr:objectMap [ rr:column "Claim_Status_Code" ] ] ] .
+
+[ a rr:TriplesMap ;
+    rr:logicalTable [ rr:tableName "Claim_Coverage" ] ;
+    rr:subjectMap [ rr:template "https://example.com/acme#concept/claim_coverage/{Claim_Identifier}/{Effective_Date}/{Policy_Coverage_Detail_Identifier}" ;
+        rr:class <https://example.com/acme#concept/claim_coverage> ] ] .
+
+[ a rr:TriplesMap ;
+    rr:logicalTable [ rr:tableName "Policy_Coverage_Detail" ] ;
+    rr:subjectMap [ rr:template "https://example.com/acme#concept/policy_coverage_detail/{Effective_Date}/{Policy_Coverage_Detail_Identifier}" ;
+        rr:class <https://example.com/acme#concept/policy_coverage_detail> ] ] .
