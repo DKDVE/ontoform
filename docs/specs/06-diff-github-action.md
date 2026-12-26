@@ -1,6 +1,6 @@
 # 06 — `diff` and a GitHub Action
 
-**Status:** Approved
+**Status:** Plan in review
 **Backlog item:** 06 · **Depends on:** 01 (not on item 07: Decision 06.8)
 
 Sources cited below. Every `path:line` points to:
@@ -612,7 +612,9 @@ impl ChangeKind {
 pub enum FieldValue { Absent, Text(String), List(Vec<String>), Join(Vec<(String, String)>),
                       Values(BTreeMap<String, String>), Malformed(String) }
 /// One changed field.
-pub struct FieldChange { pub field: &'static str, pub old: FieldValue, pub new: FieldValue }
+pub struct FieldChange { pub field: &'static str, pub old: FieldValue, pub new: FieldValue,
+                         /// P7's note for a reference that keeps an old name.
+                         pub note: Option<String> }
 /// One change (P9's JSON keys).
 pub struct Change { pub kind: ChangeKind, pub name: String, pub concept: Option<String>,
                     pub attribute: Option<String>, pub old_name: Option<String>,
@@ -703,7 +705,7 @@ the scripts. All tests are synchronous `#[test]`s and need no network.
 | `formatting_only_is_empty` | AC3: the ACME example against a copy with fields and entries reordered, whitespace changed and the two `join` pairs of `coverage_detail` reordered; and `tests/fixtures/diff/order/`, a pair whose metric has a three-item `grain` and a relationship a three-pair `join`, both reversed in `new.toml` (the ACME example's only `grain` has one item, `examples/acme/ontology.toml:102`). Each: empty stdout, exit 0, in all three formats. |
 | `key_order_is_a_change` | AC3: reordered `key`: exactly one "concept changed" with old and new `key`. |
 | `exit_codes` | AC4: 0 for no change; 1 for a change; 2 for a missing file, a file that is not TOML, a file of format 2, and an unknown `renamed_from` (message names the entry), with empty stdout; never 2 for a stale `renamed_from`. If the person accepts P5 and P6, their cases too. |
-| `outputs_are_deterministic_and_json_schema` | AC5: on a fixture pair with at least one change of every kind, each format run 100 times through the binary gives identical bytes, no `\r`, one final `\n`; every "changed" entry shows old and new values in all three (checked by the values' text appearing in each; the fixture's values have no newline, which Markdown turns into a space); every JSON line parses and validates against `docs/diff.schema.json` with boon, and the number of lines equals the number of changes. Also a value with a backtick, a newline and `@someone` renders inside a code span in Markdown. |
+| `outputs_are_deterministic_and_json_schema` | AC5: on a fixture pair with at least one change of every kind, each format run 100 times through the binary gives identical bytes, no `\r`, one final `\n`; every "changed" entry shows old and new values in all three (checked by the values' text appearing in each; the fixture's values have no newline, which Markdown turns into a space); every JSON line parses and validates against `docs/diff.schema.json` with boon, and the number of lines equals the number of changes. The fixture includes P7's kept-old-name case, so a line with `"note"` is validated too. Also a value with a backtick, a newline and `@someone` renders inside a code span in Markdown. |
 | `relationships_matched_by_name` | AC8. |
 | `matching_is_per_kind` | AC9: the four cases, exit codes and messages. |
 | `references_follow_renames` | AC10: the four cases. |
