@@ -1,6 +1,6 @@
 # 05 — `export` to RDF/OWL (Turtle)
 
-**Status:** Ready to merge
+**Status:** Done
 **Backlog item:** 05 · **Depends on:** 01
 
 Sources cited below. Every `path:line` points to:
