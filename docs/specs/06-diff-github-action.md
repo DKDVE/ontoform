@@ -170,7 +170,7 @@ Further decision for this item (2026-12-23, ninth round):
 
 ## Acceptance criteria
 
-- [ ] AC1 — The test enumerates every variant of `diff`'s change-kind type, and each variant has a
+- [x] AC1 — The test enumerates every variant of `diff`'s change-kind type, and each variant has a
   committed pair of fixture files that produces exactly that change and nothing else. The variants
   include at least: concept added, removed, renamed and changed (table, key or description); attribute
   added, removed, renamed and changed; relationship added, removed, renamed and changed (`from`,
@@ -187,7 +187,7 @@ Further decision for this item (2026-12-23, ninth round):
   (checked by: `tests/diff.rs::each_change_kind_has_a_fixture`,
   `tests/diff.rs::every_field_change_is_reported` and
   `tests/diff.rs::renamed_attribute_values_compared`)
-- [ ] AC2 — `renamed_from` is accepted on every named entry (concepts, attributes,
+- [x] AC2 — `renamed_from` is accepted on every named entry (concepts, attributes,
   relationships, metrics, rules), and every named entry is matched by its name within its kind
   (06.21), relationships included (06.20; item 01, plan decisions P4 and P5). A rename is reported only when a new entry's `renamed_from` names an entry of the old
   file that is absent from the new one, and the old file has no entry under the new entry's
@@ -203,14 +203,14 @@ Further decision for this item (2026-12-23, ninth round):
   because A still exists; never exit 2, 06.15). Each of these fixtures exists once for a
   concept and once for a relationship (06.20).
   (checked by: `tests/diff.rs::renames_need_renamed_from`)
-- [ ] AC3 — Reordering the fields within a TOML table, reformatting whitespace or reordering entries in a file, with no
+- [x] AC3 — Reordering the fields within a TOML table, reformatting whitespace or reordering entries in a file, with no
   change in meaning, produces an empty diff and exit code 0 (06.7); so does reordering the pairs
   of a relationship's `join` or the entries of a metric's `grain` (06.23). Reordering the
   columns of a concept's `key` gives exactly one change, "concept changed", with the old and
   new `key` (06.23).
   (checked by: `tests/diff.rs::formatting_only_is_empty` and
   `tests/diff.rs::key_order_is_a_change`)
-- [ ] AC4 — `diff` exits 0 when there are no changes and 1 when there are; it exits 2 if either
+- [x] AC4 — `diff` exits 0 when there are no changes and 1 when there are; it exits 2 if either
   input is missing or fails to parse, or if an entry's `renamed_from` names nothing in the old
   file and the old file has no entry under its current name either, with an error message naming
   that entry (06.12). It also exits 2 if two new entries of one kind, or two attributes of one
@@ -220,12 +220,12 @@ Further decision for this item (2026-12-23, ninth round):
   entry's kind and, for an attribute, within its concept (06.21, 06.24). A stale `renamed_from` never makes it exit 2. A file that declares
   a format other than 1 counts as failing to parse (decided by the person, 2026-12-26).
   (checked by: `tests/diff.rs::exit_codes`)
-- [ ] AC5 — `diff` writes text by default, and Markdown and JSON with `--format markdown` and
+- [x] AC5 — `diff` writes text by default, and Markdown and JSON with `--format markdown` and
   `--format json`; each is byte-identical across 100 runs on the same inputs and uses LF line
   endings only; every "changed" entry carries the old and new values in all three formats; and
   the JSON output validates against a committed JSON Schema file, one object per change.
   (checked by: `tests/diff.rs::outputs_are_deterministic_and_json_schema`)
-- [ ] AC6 — `action.yml` at the repository root is a composite action whose inputs are exactly
+- [x] AC6 — `action.yml` at the repository root is a composite action whose inputs are exactly
   `version`, `ontology`, `ddl`, `base-ref`, `deny-warnings` (default `false`) and `comment`
   (default `true`) (06.16, 06.17); `ontology` defaults to `ontology.toml`, `base-ref` to the pull
   request's base branch, and `ddl` is required with no default (06.18). Outside a pull request, a
@@ -251,12 +251,12 @@ Further decision for this item (2026-12-23, ninth round):
   exactly 1 ontoform comment holding the latest diff. On a pull request from a fork, `check`
   still fails an invalid ontology and no comment is attempted. (checked by: those runs, linked in
   this spec)
-- [ ] AC8 — Relationships are matched by name (06.20): a fixture pair holding two relationships
+- [x] AC8 — Relationships are matched by name (06.20): a fixture pair holding two relationships
   between the same two concepts, one of which is abstract so neither needs `join` (item 01, P3),
   that changes the cardinality of one of them gives exactly one change, "relationship changed",
   naming that relationship.
   (checked by: `tests/diff.rs::relationships_matched_by_name`)
-- [ ] AC9 — Matching is per kind (06.21). A new relationship `claim_link` with
+- [x] AC9 — Matching is per kind (06.21). A new relationship `claim_link` with
   `renamed_from = "claim"`, where the old file has a concept `claim` and no relationship named
   `claim` or `claim_link`, makes `diff` exit 2 with a message naming `claim_link`. A metric with
   `renamed_from` naming only a concept, and whose current name is not a metric in the old file,
@@ -267,7 +267,7 @@ Further decision for this item (2026-12-23, ninth round):
   `policy` has neither `status` nor `state`, makes `diff` exit 2 with a message naming `state`
   (06.24).
   (checked by: `tests/diff.rs::matching_is_per_kind`)
-- [ ] AC10 — References follow renames (06.22). Renaming a concept that one relationship's
+- [x] AC10 — References follow renames (06.22). Renaming a concept that one relationship's
   `from`, another's `to` and a metric's `concept` name, all updated to the new name, gives
   exactly one change, "concept renamed". Renaming an attribute named in a metric's `grain`,
   updated to the new name, gives exactly "attribute renamed". In the same concept rename, a
@@ -966,6 +966,53 @@ target directory; the size is the binary after `strip`.
 |---|---|---|---|---|
 | Before (2026-12-26) | `main` at `9abf9b9` | default (`extract`, `mcp`) | 11,181,440 bytes | 248.3 s |
 | Before (2026-12-26) | `main` at `9abf9b9` | `--no-default-features` | 3,363,424 bytes | 75.1 s |
+| After (2026-12-26) | `feat/06-diff-github-action` at `4fc56e8` | default (`extract`, `mcp`) | 11,353,984 bytes | 238.3 s |
+| After (2026-12-26) | `feat/06-diff-github-action` at `4fc56e8` | `--no-default-features` | 3,562,592 bytes | 69.5 s |
 
 The "before" builds ran while debug builds of this branch were compiling on the same machine,
 so their times are high by an unknown amount; the sizes do not depend on it.
+
+`diff` adds 172,544 bytes to the stripped default binary (11,181,440 → 11,353,984, +1.5%) and
+199,168 bytes to the `--no-default-features` binary the Action installs (3,363,424 → 3,562,592,
++5.9%): the diff code itself, with no new normal dependency (`boon` is a dev-dependency).
+
+**Cold gate time.** `VERIFY_CARGO_FLAGS=--locked bash .claude/scripts/verify.sh` with an empty
+`CARGO_TARGET_DIR`, on the machine above, all passing:
+
+| Commit | Cold `verify.sh` |
+|---|---|
+| `main` at `9abf9b9` | 766.9 s |
+| `feat/06-diff-github-action` at `4fc56e8`, first run | 2,782.5 s |
+| `feat/06-diff-github-action` at `4fc56e8`, second run | 648 s |
+
+The first branch run, right after the `main` run, took 3.6 times as long. A second run at the
+same commit, timing every step, took 648 s, less than `main`, and the new step "cargo test diff
+and action (no default features)" took 5 s of it. So the first run's time came from the machine,
+not from the branch; both are recorded. This gives no reason to change CI's
+`timeout-minutes: 10`; the branch's first CI run is the real check.
+
+### Build notes
+
+Recorded by the build, 2026-12-26. Deviations from the plan, none of which changes a decision or
+an acceptance criterion:
+
+- **`diff_labelled`.** Besides `diff(old, new)`, the module has a public
+  `diff_labelled(old, old_label, new, new_label)`, so P6's duplicate-name messages name the files
+  the CLI was given; `diff` calls it with `old file` and `new file`. `ChangeKind` also has
+  `entry()`, `verb()` and `mirror()`, used by the renderers and the proptest.
+- **Malformed `values` in JSON.** The schema of P9 has no shape for a malformed side, so it is
+  written as the string `malformed: <reason>` (described in `docs/diff.schema.json`).
+- **Commits.** Plan steps 2 to 5 are one commit, since matching, comparing and rendering do not
+  compile apart. `tests/action.rs` landed one commit before the README section and the workflow
+  it reads.
+- **The Action's cache** keeps `ontoform` and `ontoform.exe`, so Windows runners also hit it.
+- **rust-reviewer fixes** (commit `4fc56e8`): `run.sh` fails on any `diff` exit code other than 0
+  or 1, not only 2, so a crash never reads as "No changes"; a stop-commands block whose text has
+  no final newline is closed on a line of its own; `resolve.sh` also refuses an ontology path
+  with a tab or a backslash, which the comment listing cannot match; `all-kinds` holds every
+  shape of field value and its JSON is compared value by value; two attributes renamed from one
+  (P5) has its own fixture.
+- **Not done, from the review:** a 404 for the base file is taken as "the file does not exist at
+  `base-ref`" (Answer 1) even when the ref itself is wrong (an explicit `base-ref` with a typo);
+  the comment then lists every entry as added. `GH_TOKEN` is in the environment of the whole
+  `run.sh` step, `ontoform` included. Neither is a criterion; the person may want either changed.
