@@ -17,6 +17,9 @@ struct Cli {
 enum Command {
     /// Validate an ontology against the DDL. Never calls an LLM or the network.
     Check(check::CheckArgs),
+    /// Write the ontology as RDF/OWL and its R2RML mapping, both in Turtle, into --out-dir.
+    /// Takes no DDL; never calls an LLM or the network.
+    Export(export::ExportArgs),
     /// Measure agent accuracy on the ACME Insurance benchmark (needs the `eval` feature).
     Eval(eval::EvalArgs),
     /// Draft a fresh ontology.toml from a DDL through an LLM pipeline (needs the `extract`
@@ -42,6 +45,7 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> anyhow::Result<u8> {
     match cli.command {
         Command::Check(args) => check::run(&args),
+        Command::Export(args) => export::run(&args),
         Command::Eval(args) => eval::run(args).map(|()| 0),
         Command::Extract(args) => extract::run(args).map(|()| 0),
         Command::Serve(args) => serve::run(args),
@@ -120,6 +124,58 @@ mod check {
             .and_then(|()| stdout.flush())
             .context("writing the diagnostics")?;
         Ok(exit_code(&diagnostics, args.deny_warnings))
+    }
+}
+
+/// `ontoform export` (spec 05). In every build: it has no Cargo feature.
+mod export {
+    use std::io::Write;
+    use std::path::PathBuf;
+
+    use anyhow::Context;
+    use clap::Args;
+    use ontoform::check::{check_without_schema, exit_code, load_ontology, render_human};
+    use ontoform::export::{render, write};
+    use ontoform::ontology::Parsed;
+
+    /// Flags of `ontoform export`.
+    #[derive(Debug, Args)]
+    pub struct ExportArgs {
+        /// The ontology file.
+        #[arg(default_value = "ontology.toml")]
+        ontology: PathBuf,
+        /// The directory `ontology.ttl` and `mapping.r2rml.ttl` are written to.
+        #[arg(long, default_value = "export")]
+        out_dir: PathBuf,
+        /// Exit with code 1 on any warning, writing nothing.
+        #[arg(long)]
+        deny_warnings: bool,
+    }
+
+    /// Checks the ontology without a DDL, prints every diagnostic on stderr, and writes both
+    /// documents unless the diagnostics fail (exit code 1, AC7). Nothing goes to stdout
+    /// (05.11). Unreadable input is a `CheckError` (exit code 2); an `ExportError` exits 1.
+    pub fn run(args: &ExportArgs) -> anyhow::Result<u8> {
+        let (_, parsed) = load_ontology(&args.ontology)?;
+        let diagnostics = check_without_schema(&parsed);
+        let file = args.ontology.display().to_string();
+        let mut stderr = std::io::stderr().lock();
+        stderr
+            .write_all(render_human(&file, &diagnostics).as_bytes())
+            .and_then(|()| stderr.flush())
+            .context("writing the diagnostics")?;
+        drop(stderr);
+        let code = exit_code(&diagnostics, args.deny_warnings);
+        if code != 0 {
+            return Ok(code);
+        }
+        // An unsupported format is an error diagnostic, so only a format-1 file gets here.
+        let Parsed::Supported(ontology) = parsed else {
+            return Ok(1);
+        };
+        let documents = render(&ontology)?;
+        write(&documents, &args.out_dir)?;
+        Ok(0)
     }
 }
 

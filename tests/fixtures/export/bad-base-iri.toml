@@ -1,0 +1,9 @@
+# AC7, plan decision P4: a base IRI without a scheme is refused.
+format = 1
+name = "bad base"
+base_iri = "example.com/acme#"
+
+[[concepts]]
+name = "claim"
+table = "Claim"
+key = ["Claim_Identifier"]
