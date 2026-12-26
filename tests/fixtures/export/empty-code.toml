@@ -1,0 +1,13 @@
+# AC9, 05.15: an empty code is `error[invalid-values]`, and nothing is written.
+format = 1
+name = "empty code"
+
+[[concepts]]
+name = "claim"
+table = "Claim"
+key = ["Claim_Identifier"]
+
+[[concepts.attributes]]
+name = "status"
+column = "Claim_Status_Code"
+values = { "" = "Unknown", O = "Open" }

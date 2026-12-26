@@ -1,0 +1,21 @@
+# Spec 05, AC4: a concept name with a space and a non-ASCII letter, a two-column key, two
+# attributes, and an abstract concept that gets no triples map.
+format = 1
+name = "encoding"
+base_iri = "https://example.com/enc#"
+
+[[concepts]]
+name = "Claim Line é"
+table = "Claim_Line"
+key = ["K1", "K2"]
+
+[[concepts.attributes]]
+name = "line status"
+column = "Line_Status"
+
+[[concepts.attributes]]
+name = "amount"
+column = "Amount"
+
+[[concepts]]
+name = "party"

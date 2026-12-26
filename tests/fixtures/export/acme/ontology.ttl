@@ -1,0 +1,121 @@
+# Written by ontoform export from ontology.toml; edit that file instead.
+
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix ofm: <https://dkdve.github.io/ontoform/ns#> .
+
+<https://example.com/acme#> a owl:Ontology ;
+    rdfs:label "acme" ;
+    skos:definition "Part of the ACME property and casualty insurance schema: claims, catastrophes, coverages and party roles." .
+
+skos:definition a owl:AnnotationProperty .
+
+skos:inScheme a owl:AnnotationProperty .
+
+skos:notation a owl:AnnotationProperty .
+
+skos:prefLabel a owl:AnnotationProperty .
+
+ofm:aggregation a owl:AnnotationProperty .
+
+ofm:concept a owl:AnnotationProperty .
+
+ofm:filter a owl:AnnotationProperty .
+
+ofm:grain a owl:AnnotationProperty .
+
+ofm:measure a owl:AnnotationProperty .
+
+ofm:predicate a owl:AnnotationProperty .
+
+ofm:statement a owl:AnnotationProperty .
+
+ofm:values a owl:AnnotationProperty .
+
+<https://example.com/acme#concept/agreement_party_role> a owl:Class ;
+    rdfs:label "agreement_party_role" ;
+    skos:definition "The role a party plays in an agreement, such as a policy." .
+
+<https://example.com/acme#attribute/agreement_party_role/role> a owl:DatatypeProperty ;
+    rdfs:label "role" ;
+    rdfs:domain <https://example.com/acme#concept/agreement_party_role> ;
+    ofm:values <https://example.com/acme#attribute/agreement_party_role/role/values> .
+
+<https://example.com/acme#attribute/agreement_party_role/role/values> a skos:ConceptScheme .
+
+<https://example.com/acme#attribute/agreement_party_role/role/values/AG> a skos:Concept ;
+    skos:notation "AG" ;
+    skos:prefLabel "Agent" ;
+    skos:inScheme <https://example.com/acme#attribute/agreement_party_role/role/values> .
+
+<https://example.com/acme#attribute/agreement_party_role/role/values/PH> a skos:Concept ;
+    skos:notation "PH" ;
+    skos:prefLabel "Policyholder" ;
+    skos:inScheme <https://example.com/acme#attribute/agreement_party_role/role/values> .
+
+<https://example.com/acme#concept/catastrophe> a owl:Class ;
+    rdfs:label "catastrophe" ;
+    skos:definition "A single event, such as a storm, behind many claims." .
+
+<https://example.com/acme#concept/claim> a owl:Class ;
+    rdfs:label "claim" ;
+    skos:definition "A request for payment under a policy." .
+
+<https://example.com/acme#attribute/claim/status> a owl:DatatypeProperty ;
+    rdfs:label "status" ;
+    skos:definition "The claim's status code." ;
+    rdfs:domain <https://example.com/acme#concept/claim> .
+
+<https://example.com/acme#concept/claim_coverage> a owl:Class ;
+    rdfs:label "claim_coverage" ;
+    skos:definition "Which coverage of a policy a claim is made under." .
+
+<https://example.com/acme#concept/party> a owl:Class ;
+    rdfs:label "party" ;
+    skos:definition "A person or organization. The DDL has no Party table, so the concept is abstract." .
+
+<https://example.com/acme#concept/policy_coverage_detail> a owl:Class ;
+    rdfs:label "policy_coverage_detail" ;
+    skos:definition "One coverage of a policy, from its effective date." .
+
+<https://example.com/acme#relationship/claim_catastrophe> a owl:ObjectProperty ;
+    rdfs:label "claim_catastrophe" ;
+    rdfs:domain <https://example.com/acme#concept/claim> ;
+    rdfs:range <https://example.com/acme#concept/catastrophe> .
+
+<https://example.com/acme#relationship/coverage_claim> a owl:ObjectProperty ;
+    rdfs:label "coverage_claim" ;
+    rdfs:domain <https://example.com/acme#concept/claim_coverage> ;
+    rdfs:range <https://example.com/acme#concept/claim> .
+
+<https://example.com/acme#relationship/coverage_detail> a owl:ObjectProperty ;
+    rdfs:label "coverage_detail" ;
+    rdfs:domain <https://example.com/acme#concept/claim_coverage> ;
+    rdfs:range <https://example.com/acme#concept/policy_coverage_detail> .
+
+<https://example.com/acme#relationship/party_as_agent> a owl:ObjectProperty ;
+    rdfs:label "party_as_agent" ;
+    skos:definition "The party acting as agent (role code AG)." ;
+    rdfs:domain <https://example.com/acme#concept/agreement_party_role> ;
+    rdfs:range <https://example.com/acme#concept/party> .
+
+<https://example.com/acme#relationship/party_as_holder> a owl:ObjectProperty ;
+    rdfs:label "party_as_holder" ;
+    skos:definition "The party holding the policy (role code PH)." ;
+    rdfs:domain <https://example.com/acme#concept/agreement_party_role> ;
+    rdfs:range <https://example.com/acme#concept/party> .
+
+<https://example.com/acme#metric/open_claims_by_status> a ofm:Metric ;
+    rdfs:label "open_claims_by_status" ;
+    skos:definition "Claims not yet closed, per status code." ;
+    ofm:concept <https://example.com/acme#concept/claim> ;
+    ofm:aggregation "count" ;
+    ofm:measure "Claim_Identifier" ;
+    ofm:filter "Claim_Close_Date IS NULL" ;
+    ofm:grain <https://example.com/acme#attribute/claim/status> .
+
+<https://example.com/acme#rule/closed_after_open> a ofm:Rule ;
+    rdfs:label "closed_after_open" ;
+    ofm:statement "A claim closes on or after the day it opens." ;
+    ofm:predicate "Claim_Close_Date IS NULL OR Claim_Close_Date >= Claim_Open_Date" .

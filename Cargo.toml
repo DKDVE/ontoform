@@ -42,6 +42,10 @@ tempfile = "3.27"
 rig = "0.47"
 # Only to parse `check --format json` output independently of the code that writes it.
 serde_json = "1.0"
+# Only to parse `export`'s Turtle independently of the code that writes it (spec 05, AC3);
+# never a normal dependency (AC8).
+oxttl = "0.2"
+oxrdf = "0.3"
 
 # Smaller release binaries (spec 01, Measurements: the person chose this containment on
 # 2026-12-23 after `check` linked sqlparser's parser into the default build).
@@ -106,6 +110,9 @@ name = "manifest"
 
 [[test]]
 name = "ci"
+
+[[test]]
+name = "export"
 
 [[bench]]
 name = "serve"

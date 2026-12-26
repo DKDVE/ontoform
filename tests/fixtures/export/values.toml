@@ -1,0 +1,66 @@
+# Spec 05, AC3, AC5, AC6, AC9: two attributes with `values` (one code needs percent-encoding),
+# one without, a relationship, metrics with and without filter and grain, rules with and
+# without a predicate. Entries with and without descriptions.
+format = 1
+name = "values test"
+base_iri = "https://example.com/values#"
+description = "Fixture for the values of spec 05."
+
+[[concepts]]
+name = "claim"
+table = "Claim"
+key = ["Claim_Identifier"]
+description = "A claim."
+
+[[concepts.attributes]]
+name = "status"
+column = "Claim_Status_Code"
+values = { O = "Open", C = "Closed", "A B/é" = "A \"quoted\" meaning" }
+description = "The claim's status code."
+
+[[concepts.attributes]]
+name = "kind"
+column = "Claim_Kind_Code"
+values = { P = "Property", L = "Liability" }
+
+[[concepts.attributes]]
+name = "amount"
+column = "Claim_Amount"
+
+[[concepts]]
+name = "policy"
+table = "Policy"
+key = ["Policy_Identifier"]
+
+[[relationships]]
+name = "claim_policy"
+from = "claim"
+to = "policy"
+cardinality = "many-to-one"
+join = [{ from = "Policy_Identifier", to = "Policy_Identifier" }]
+description = "The policy a claim is made under."
+
+[[metrics]]
+name = "total_amount"
+concept = "claim"
+aggregation = "sum"
+measure = "Claim_Amount"
+filter = "Claim_Status_Code <> 'C'"
+grain = ["status", "kind"]
+description = "Amount claimed, per status and kind."
+
+[[metrics]]
+name = "claim_count"
+concept = "claim"
+aggregation = "count"
+measure = "Claim_Identifier"
+
+[[rules]]
+name = "amount_not_negative"
+statement = "A claim's amount is never negative."
+predicate = "Claim_Amount >= 0"
+
+[[rules]]
+name = "one_policy"
+statement = "Every claim is made under one policy."
+description = "Stated only; there is no predicate."

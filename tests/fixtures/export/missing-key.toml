@@ -1,0 +1,7 @@
+# AC7, 05.9: a concept with a table and no `key` is refused.
+format = 1
+name = "missing key"
+
+[[concepts]]
+name = "claim"
+table = "Claim"

@@ -1,0 +1,7 @@
+# AC7: one abstract concept is a warning, which stops the export only with --deny-warnings.
+format = 1
+name = "abstract only"
+
+[[concepts]]
+name = "party"
+description = "A person or organization."

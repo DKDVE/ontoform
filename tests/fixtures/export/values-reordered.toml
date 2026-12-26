@@ -1,0 +1,64 @@
+# Spec 05, AC2: values.toml with every list in another order; it exports to the same bytes.
+format = 1
+description = "Fixture for the values of spec 05."
+base_iri = "https://example.com/values#"
+name = "values test"
+
+[[rules]]
+name = "one_policy"
+statement = "Every claim is made under one policy."
+description = "Stated only; there is no predicate."
+
+[[rules]]
+name = "amount_not_negative"
+statement = "A claim's amount is never negative."
+predicate = "Claim_Amount >= 0"
+
+[[metrics]]
+name = "claim_count"
+concept = "claim"
+aggregation = "count"
+measure = "Claim_Identifier"
+
+[[metrics]]
+name = "total_amount"
+concept = "claim"
+aggregation = "sum"
+measure = "Claim_Amount"
+filter = "Claim_Status_Code <> 'C'"
+grain = ["kind", "status", "kind"]
+description = "Amount claimed, per status and kind."
+
+[[relationships]]
+name = "claim_policy"
+from = "claim"
+to = "policy"
+cardinality = "many-to-one"
+join = [{ from = "Policy_Identifier", to = "Policy_Identifier" }]
+description = "The policy a claim is made under."
+
+[[concepts]]
+name = "policy"
+table = "Policy"
+key = ["Policy_Identifier"]
+
+[[concepts]]
+name = "claim"
+table = "Claim"
+key = ["Claim_Identifier"]
+description = "A claim."
+
+[[concepts.attributes]]
+name = "amount"
+column = "Claim_Amount"
+
+[[concepts.attributes]]
+name = "kind"
+column = "Claim_Kind_Code"
+values = { L = "Liability", P = "Property" }
+
+[[concepts.attributes]]
+name = "status"
+column = "Claim_Status_Code"
+values = { "A B/é" = "A \"quoted\" meaning", C = "Closed", O = "Open" }
+description = "The claim's status code."
