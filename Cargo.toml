@@ -46,6 +46,9 @@ serde_json = "1.0"
 # never a normal dependency (AC8).
 oxttl = "0.2"
 oxrdf = "0.3"
+# Only to validate `diff --format json` against docs/diff.schema.json (spec 06, AC5); never a
+# normal dependency.
+boon = "0.6"
 
 # Smaller release binaries (spec 01, Measurements: the person chose this containment on
 # 2026-12-23 after `check` linked sqlparser's parser into the default build).
@@ -113,6 +116,12 @@ name = "ci"
 
 [[test]]
 name = "export"
+
+[[test]]
+name = "diff"
+
+[[test]]
+name = "action"
 
 [[bench]]
 name = "serve"

@@ -1,0 +1,23 @@
+[[concepts]]
+name = "a"
+
+[[concepts]]
+name = "b"
+
+[[concepts]]
+name = "c"
+
+[[concepts]]
+name = "d"
+
+[[relationships]]
+name = "r1"
+from = "a"
+to = "b"
+cardinality = "many-to-one"
+
+[[relationships]]
+name = "r2"
+from = "b"
+to = "a"
+cardinality = "one-to-many"

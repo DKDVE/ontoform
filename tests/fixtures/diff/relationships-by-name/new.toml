@@ -1,0 +1,19 @@
+[[concepts]]
+name = "agreement_party_role"
+table = "Agreement_Party_Role"
+key = ["Agreement_Identifier", "Party_Identifier"]
+
+[[concepts]]
+name = "party"
+
+[[relationships]]
+name = "party_as_holder"
+from = "agreement_party_role"
+to = "party"
+cardinality = "many-to-one"
+
+[[relationships]]
+name = "party_as_agent"
+from = "agreement_party_role"
+to = "party"
+cardinality = "many-to-many"

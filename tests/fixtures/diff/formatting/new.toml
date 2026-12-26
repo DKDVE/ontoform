@@ -1,0 +1,123 @@
+# Reordered and reformatted copy of examples/acme/ontology.toml (spec 06, AC3).
+
+
+
+description = "Part of the ACME property and casualty insurance schema: claims, catastrophes, coverages and party roles."
+
+base_iri = "https://example.com/acme#"
+
+name = "acme"
+
+format = 1
+
+
+
+[[concepts]]
+description   =   "A person or organization. The DDL has no Party table, so the concept is abstract."
+name   =   "party"
+
+
+[[concepts]]
+description   =   "The role a party plays in an agreement, such as a policy."
+key   =   ["Agreement_Identifier", "Party_Identifier", "Party_Role_Code", "Effective_Date"]
+table   =   "Agreement_Party_Role"
+name   =   "agreement_party_role"
+
+
+[[concepts.attributes]]
+values = {PH="Policyholder",AG="Agent"}
+column   =   "Party_Role_Code"
+name   =   "role"
+
+
+[[concepts]]
+description   =   "One coverage of a policy, from its effective date."
+key   =   ["Effective_Date", "Policy_Coverage_Detail_Identifier"]
+table   =   "Policy_Coverage_Detail"
+name   =   "policy_coverage_detail"
+
+
+[[concepts]]
+description   =   "Which coverage of a policy a claim is made under."
+key   =   ["Claim_Identifier", "Effective_Date", "Policy_Coverage_Detail_Identifier"]
+table   =   "Claim_Coverage"
+name   =   "claim_coverage"
+
+
+[[concepts]]
+description   =   "A single event, such as a storm, behind many claims."
+key   =   ["Catastrophe_Identifier"]
+table   =   "Catastrophe"
+name   =   "catastrophe"
+
+
+[[concepts]]
+description   =   "A request for payment under a policy."
+key   =   ["Claim_Identifier"]
+table   =   "Claim"
+name   =   "claim"
+
+
+[[concepts.attributes]]
+description   =   "The claim's status code."
+column   =   "Claim_Status_Code"
+name   =   "status"
+
+
+[[rules]]
+predicate   =   "Claim_Close_Date IS NULL OR Claim_Close_Date >= Claim_Open_Date"
+statement   =   "A claim closes on or after the day it opens."
+name   =   "closed_after_open"
+
+
+[[metrics]]
+description   =   "Claims not yet closed, per status code."
+grain   =   ["status"]
+filter   =   "Claim_Close_Date IS NULL"
+measure   =   "Claim_Identifier"
+aggregation   =   "count"
+concept   =   "claim"
+name   =   "open_claims_by_status"
+
+
+[[relationships]]
+description   =   "The party acting as agent (role code AG)."
+cardinality   =   "many-to-one"
+to   =   "party"
+from   =   "agreement_party_role"
+name   =   "party_as_agent"
+
+
+[[relationships]]
+description   =   "The party holding the policy (role code PH)."
+cardinality   =   "many-to-one"
+to   =   "party"
+from   =   "agreement_party_role"
+name   =   "party_as_holder"
+
+
+[[relationships]]
+join   =   [
+  { from = "Policy_Coverage_Detail_Identifier", to = "Policy_Coverage_Detail_Identifier" },
+  { from = "Effective_Date", to = "Effective_Date" },
+]
+cardinality   =   "many-to-one"
+to   =   "policy_coverage_detail"
+from   =   "claim_coverage"
+name   =   "coverage_detail"
+
+
+[[relationships]]
+join   =   [{ from = "Claim_Identifier", to = "Claim_Identifier" }]
+cardinality   =   "many-to-one"
+to   =   "claim"
+from   =   "claim_coverage"
+name   =   "coverage_claim"
+
+
+[[relationships]]
+join   =   [{ from = "Catastrophe_Identifier", to = "Catastrophe_Identifier" }]
+cardinality   =   "many-to-one"
+to   =   "catastrophe"
+from   =   "claim"
+name   =   "claim_catastrophe"

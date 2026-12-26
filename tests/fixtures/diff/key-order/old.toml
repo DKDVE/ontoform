@@ -1,0 +1,30 @@
+[[concepts]]
+name = "claim"
+table = "Claim"
+key = ["A", "B", "C"]
+
+[[concepts.attributes]]
+name = "x"
+column = "X"
+
+[[concepts.attributes]]
+name = "y"
+column = "Y"
+
+[[concepts.attributes]]
+name = "z"
+column = "Z"
+
+[[relationships]]
+name = "self"
+from = "claim"
+to = "claim"
+cardinality = "one-to-one"
+join = [{ from = "A", to = "A" }, { from = "B", to = "B" }, { from = "C", to = "C" }]
+
+[[metrics]]
+name = "claims"
+concept = "claim"
+aggregation = "count"
+measure = "A"
+grain = ["x", "y", "z"]

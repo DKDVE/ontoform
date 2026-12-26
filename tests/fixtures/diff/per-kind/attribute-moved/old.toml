@@ -1,0 +1,11 @@
+[[concepts]]
+name = "claim"
+table = "Claim"
+
+[[concepts.attributes]]
+name = "status"
+column = "Status"
+
+[[concepts]]
+name = "policy"
+table = "Policy"

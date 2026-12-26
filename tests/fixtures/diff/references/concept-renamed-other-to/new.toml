@@ -1,0 +1,35 @@
+[[concepts]]
+name = "contract"
+renamed_from = "policy"
+table = "Policy"
+
+[[concepts.attributes]]
+name = "status"
+column = "Status"
+
+[[concepts]]
+name = "claim"
+table = "Claim"
+
+[[concepts]]
+name = "agent"
+table = "Agent"
+
+[[relationships]]
+name = "policy_claim"
+from = "contract"
+to = "claim"
+cardinality = "one-to-many"
+
+[[relationships]]
+name = "claim_policy"
+from = "claim"
+to = "agent"
+cardinality = "many-to-one"
+
+[[metrics]]
+name = "policies"
+concept = "contract"
+aggregation = "count"
+measure = "Id"
+grain = ["status"]

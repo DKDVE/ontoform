@@ -1,0 +1,3 @@
+[[rules]]
+name = "r"
+statement = "uses `code` and ``two``\nthen @someone <b>"
