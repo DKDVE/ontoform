@@ -1,6 +1,6 @@
 # 04 — `serve` over MCP
 
-**Status:** In progress
+**Status:** Ready to merge
 **Backlog item:** 04 · **Depends on:** 01
 
 Sources cited below. Facts about rmcp come from its crates.io record for version 3.16.0 (published
@@ -71,43 +71,43 @@ Further decisions for this item (2026-12-22, second round: code values, after it
 
 ## Acceptance criteria
 
-- [ ] AC1 — `ontoform serve` on item 01's ACME example answers the MCP `initialize` handshake over
+- [x] AC1 — `ontoform serve` on item 01's ACME example answers the MCP `initialize` handshake over
   stdio and lists exactly the four tools of 04.1 and one resource, the ontology file; the listing
   matches a committed expected listing, and stdout carries only JSON-RPC messages. (checked by: `tests/serve.rs::lists_tools_and_resource`)
-- [ ] AC2 — For each tool, committed request/response pairs are reproduced byte for byte on the
+- [x] AC2 — For each tool, committed request/response pairs are reproduced byte for byte on the
   ACME example, including a `join_path` between two concepts linked only through a third.
   (checked by: `tests/serve.rs::golden_responses`)
-- [ ] AC3 — `serve` takes no DDL (04.7). It runs `check`'s diagnostics that need no DDL (item 01
+- [x] AC3 — `serve` takes no DDL (04.7). It runs `check`'s diagnostics that need no DDL (item 01
   AC9) and refuses to start when any error-level one fails, exiting with item 01's codes: 1 for error
   diagnostics, 2 for a missing or unparsable file (including a Turtle file given in place of
   `ontology.toml`, 04.5). All diagnostics, including warnings at a successful start, go to
   stderr, never stdout.
   (checked by: `tests/serve.rs::refuses_invalid_ontology`)
-- [ ] AC4 — A request for a name that does not exist, or a `join_path` between concepts with no
+- [x] AC4 — A request for a name that does not exist, or a `join_path` between concepts with no
   path, returns an MCP error with a message that names the item, not a crash or an empty
   success; the server keeps serving afterwards.
   (checked by: `tests/serve.rs::unknown_name_is_an_error`)
-- [ ] AC5 — The serve code path depends on nothing that can make an LLM call or query a
+- [x] AC5 — The serve code path depends on nothing that can make an LLM call or query a
   database: `cargo tree -e normal --no-default-features --features mcp` lists none of
   `dag-agent`, `rusqlite`, `reqwest` or `hyper`, and the tests in `tests/serve.rs` pass in that
   build. (checked by: a `cargo tree` step and a `cargo test --no-default-features --features mcp
   --test serve` step in `.claude/scripts/verify.sh`)
-- [ ] AC6 — The in-process tool handler (not a stdio round trip) answers each tool call on the
+- [x] AC6 — The in-process tool handler (not a stdio round trip) answers each tool call on the
   ACME example in under 5 ms at the 99th percentile over 1,000 calls drawn from the AC2 request
   set, on the release build. The
   number is recorded in this spec with the date, the call count, the machine and CPU, the commit
   and "model: none, cache: none". (checked by: a `benches/serve.rs` benchmark; a benchmark does
   not fail a build, so a person compares the p99 with 5 ms by hand when recording it)
-- [ ] AC7 — Sending each request of AC2 100 times gives byte-identical responses every time.
+- [x] AC7 — Sending each request of AC2 100 times gives byte-identical responses every time.
   (checked by: `tests/serve.rs::responses_are_deterministic`)
-- [ ] AC8 — `mcp` is in the default feature set, and the stripped release binary built with
+- [x] AC8 — `mcp` is in the default feature set, and the stripped release binary built with
   `--no-default-features --features mcp` and with `--no-default-features` is measured, both
   sizes recorded in this spec with the date and commit.
   (checked by: `tests/manifest.rs::mcp_in_default_features`, which reads `Cargo.toml`, and the build step that records binary
   size)
-- [ ] AC9 — After the ontology file is changed on disk, the running server keeps answering from
+- [x] AC9 — After the ontology file is changed on disk, the running server keeps answering from
   the version it read at start (04.4). (checked by: `tests/serve.rs::no_reload`)
-- [ ] AC10 — On a fixture ontology whose concept `Party Role` has an attribute with `values = { AG
+- [x] AC10 — On a fixture ontology whose concept `Party Role` has an attribute with `values = { AG
   = "Agent", PH = "PolicyHolder" }`, `get_concept` returns that attribute with both codes and
   their meanings, and `search_concepts` with the query "agent" returns `Party Role`, naming the
   attribute and the code `AG` that matched; the fixture also has a concept named `Agent
@@ -553,7 +553,51 @@ empty target directory; the size is the binary after `strip`.
 |---|---|---|---|---|
 | Before (2026-12-25) | `main` at `8f7b03a` | default (`extract`) | 9,772,384 bytes | 262.2 s and 224.2 s |
 | Before (2026-12-25) | `main` at `8f7b03a` | `--no-default-features` | 3,255,592 bytes | 70.8 s and 70.2 s |
+| After (2026-12-25) | `feat/04-serve-mcp` at `8c28122` | default (`extract`, `mcp`) | 11,081,696 bytes | 200.5 s and 195.1 s |
+| After (2026-12-25) | `feat/04-serve-mcp` at `8c28122` | `--no-default-features` | 3,258,488 bytes | 60.3 s and 59.8 s |
+| After (2026-12-25) | `feat/04-serve-mcp` at `8c28122` | `--no-default-features --features mcp` | 4,729,160 bytes | 79.0 s and 78.9 s |
 
 Build times come from one machine with other work on it: while the "before" builds ran, the
 build was writing source files and, near the end of the second `--no-default-features` run,
 ran one short debug build. They vary by tens of seconds between runs.
+The "after" builds ran with no other build on the machine.
+
+**AC8.** `mcp` alone adds 1,473,568 bytes to the stripped `--no-default-features` binary
+(3,258,488 → 4,729,160). The default build grows by 1,309,312 bytes (9,772,384 → 11,081,696,
++13.4%); tokio and serde_json were already linked there through `extract`. The
+`--no-default-features` build, which has no rmcp (AC5 of item 01), grows by 2,896 bytes: the
+`serve` stub subcommand and its help text, and `check::load_ontology`. Build times: the "after"
+default builds were faster than the "before" ones; the "before" runs had other work beside them
+(above), so the two do not show what rmcp costs in build time.
+
+**AC6.** 2026-12-25, commit `8c28122`, `cargo bench --bench serve` (release profile), same
+machine as above: **1,000 calls** of `call_tool` cycling through the 6 `tools/call` requests of
+AC2, in process (no stdio): p50 **1.5 µs**, p99 **4.0 µs**, max 33.4 µs (nearest-rank). Model:
+none, cache: none. One run. The person compares the p99 with the 5 ms limit when accepting it.
+
+### Build notes
+
+Recorded by the build, 2026-12-25.
+
+- **Test added at the spec-reviewer's suggestion.** `tests/serve.rs::call_without_arguments_is_a_missing_field_error`
+  sends a real `tools/call` with no `"arguments"` field through the server (not straight to
+  `call_tool`) and gets the usual missing-field text with `isError: true` (Design, Server;
+  Decisions of the person, item 9). The unit test in `tools.rs` passes an empty map directly and
+  cannot reach this path. A check by hand confirmed the test fails when the server rejects a
+  call without `arguments`.
+- **Differences from the Design sketch, no behaviour change.** `CallError` is defined in
+  `src/serve/error.rs`, where `CLAUDE.md` puts thiserror enums, and is re-exported as
+  `ontoform::serve::CallError`, the same public path. `ontoform::serve::RESOURCE_URI`
+  (`ontoform://ontology`, D6) is public, which the sketch does not list. Each golden directory
+  holds request/response pairs named `NN-<case>`; AC10's pair is in
+  `tests/fixtures/serve/values/` beside `values.toml`, so the benchmark reads only AC2's.
+- **`verify.sh`.** Besides the AC5 and MSRV steps, both `cargo tree` steps no longer pass
+  `VERIFY_CARGO_FLAGS`: `cargo tree` rejects `--ignore-rust-version`, the flag the script
+  documents (rust-reviewer finding; the item 01 step had the same bug).
+- **rust-reviewer** (on `git diff main...HEAD`): no blocking defect in the code; its one
+  blocking item was these measurements. Fixed from its other findings: `join_path` reports a
+  missing relationship index as an error instead of returning a shorter path, and comments on
+  the listing golden's key order, `explain_metric`'s `table` and the Cargo comments. Not done,
+  for the person to decide: precomputing search words in the index (a speed change AC6 does not
+  need), moving the warnings-only fixture out of `tests/fixtures/serve/invalid/`, and a test of
+  the `serve` stub in a build without `mcp` (no criterion asks for one).
