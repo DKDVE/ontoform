@@ -235,4 +235,318 @@ relationship.
 
 ## How
 
-_Left empty until Status is `Approved`._
+Plan written 2026-12-26. `path:line` citations are to `main` at `1d8b5ec` (item 12 merged).
+Facts about oxttl 0.2.6 and oxrdf 0.3.6 come from their crates.io records (`cargo info`, read
+2026-12-26: MIT OR Apache-2.0, `rust-version` 1.87) and their source as downloaded by Cargo; they
+have no `path:line`. The R2RML rules cited are from the W3C Recommendation "R2RML: RDB to RDF
+Mapping Language" (2012), §7.3 (templates and IRI-safe encoding) and §5.1 (table names); the
+IRI character classes from RFC 3987 §2.2.
+
+### Answers to the plan-stage questions
+
+1. **Parser for AC3 (Open question 1).** `oxttl = "0.2"` and `oxrdf = "0.3"`, both
+   **dev-dependencies only**. oxttl's `TurtleParser` is a conforming Turtle 1.1 parser that also
+   validates every IRI (it is not put in `lenient` or `unchecked` mode), so a malformed IRI the
+   writer produced fails the tests. oxrdf names the parsed terms (`NamedNode`, `Literal`,
+   `Term`); oxttl pins it to `=0.3.6`. Neither enters the default build's normal dependencies
+   (AC8, checked by a new `verify.sh` step). The tests never compare our writer with oxttl's
+   serializer: they parse our bytes and query the triples.
+2. **Literal form (Open question 3).** Every literal ontoform writes is a plain string, `"..."`
+   (an `xsd:string` in RDF 1.1), with **no language tag and no datatype**: `rdfs:label`,
+   `skos:definition`, `skos:notation`, `skos:prefLabel` and the `ofm:` literals alike. The file
+   declares no language, so a tag would be a guess, and `skos:notation` is a code, not
+   language-tagged text. Strings are always single-line Turtle strings: `\` → `\\`, `"` → `\"`,
+   LF → `\n`, CR → `\r`, TAB → `\t`, any other character below U+0020 and U+007F → `\uXXXX`
+   (uppercase hex); every other character is written as UTF-8. One rule, so the bytes are
+   fixed (AC2).
+3. **Per-kind IRI segments (Open question 5).** Every minted IRI is `{base}{kind}/` followed by
+   the path the spec writes after `{base}`, where `{kind}` is the kind of the entry the IRI
+   belongs to. Read this way, `{base}{concept}/…` in 05.7 and AC4 is
+   `{base}concept/{concept}/…`, and `{base}{concept}/{attribute}/values…` in 05.13 is
+   `{base}attribute/{concept}/{attribute}/values…`. **This changes the literal IRIs of 05.7,
+   05.13, AC4 and AC9** (see "For the person", item 1, which also gives the alternative that
+   keeps them literally):
+
+   | Term | IRI |
+   |---|---|
+   | concept (class) | `{base}concept/{c}` |
+   | R2RML subject (05.7) | `{base}concept/{c}/{k1}/{k2}…` |
+   | attribute (datatype property) | `{base}attribute/{c}/{a}` |
+   | values scheme (05.13) | `{base}attribute/{c}/{a}/values` |
+   | value concept (05.13) | `{base}attribute/{c}/{a}/values/{code}` |
+   | relationship (object property) | `{base}relationship/{r}` |
+   | metric | `{base}metric/{m}` |
+   | rule | `{base}rule/{r}` |
+
+   `{c}`, `{a}`, `{r}`, `{m}`, `{code}` are percent-encoded as in P2 below. No two terms can
+   share an IRI: the first segment is the kind; within `concept/`, a class has two segments and
+   a subject at least three (`key` is never empty: `missing-key`, `src/check/free.rs:217`,
+   `:222`); within `attribute/`, an attribute has three segments, a scheme four ending in
+   `values` and a value five; names are unique within each of these paths (concepts, metrics
+   and rules share one namespace, relationships have their own and attributes are unique within
+   their concept, `src/check/free.rs:161`); an encoded name never contains `/`; and R2RML
+   IRI-safe encoding (§7.3) percent-encodes `/` in key values. This also removes both
+   collisions listed under Risks ("Values IRIs share a path space with R2RML subjects"), since
+   values now live under `attribute/` and subjects under `concept/`.
+
+### Plan decisions
+
+Proposed with the plan for the person to accept or change. None changes an acceptance
+criterion's checks; P1 changes the literal IRIs as above.
+
+- **P1 — Kind segments** (Answer 3).
+- **P2 — Percent-encoding (05.12).** A name or code becomes one path segment by the rule R2RML
+  uses for column values in templates (§7.3, "IRI-safe"): every character that is not
+  `iunreserved` (ASCII letters and digits, `-`, `.`, `_`, `~`, and RFC 3987's `ucschar`, which
+  covers non-ASCII letters) is replaced by the `%XX` encoding of its UTF-8 bytes, uppercase hex.
+  So `Claim Line` → `Claim%20Line`, `é` stays `é`, `A/B` → `A%2FB`. A segment that would be
+  exactly `.` or `..` is written `%2E` or `%2E%2E`, so no IRI has a dot segment. One rule for the
+  names ontoform encodes and the key values an R2RML processor encodes. AC4's fixture checks a
+  space and a non-ASCII letter.
+- **P3 — Ontology IRI and header.** `ontology.ttl` starts with the base IRI itself as an
+  `owl:Ontology`, with `rdfs:label` the ontology's `name` and `skos:definition` its
+  `description` when present. It starts with the base, so AC5 holds; AC6 holds for it as for any
+  minted term.
+- **P4 — Base IRI.** `base_iri` when set (`src/ontology/model.rs:42`), else
+  `urn:ontoform:{name}#` with `{name}` encoded as in P2 (05.4). `check` does not look at
+  `base_iri` (item 01, AC11), so `export` checks it itself: it must start with a scheme
+  (`[A-Za-z][A-Za-z0-9+.-]*:`) and contain none of the characters Turtle forbids in an IRI
+  (below U+0021, `<>"{}|^` `` ` `` and `\`). Otherwise `export` prints ``error: base_iri `X` is
+  not an absolute IRI`` on stderr, exits 1 and writes nothing, as for an error diagnostic
+  (AC7). No other check: a base that ends in neither `#` nor `/` is the author's choice.
+- **P5 — Domains and ranges.** Each relationship's object property gets `rdfs:domain` its
+  `from` concept and `rdfs:range` its `to` concept; each attribute's datatype property gets
+  `rdfs:domain` its concept. These are what Protégé shows for a property and follow from the
+  file alone. No `rdfs:range` for attributes (the type of a column needs the DDL, 05.6) and no
+  cardinality restrictions (blank nodes, and OWL semantics the file does not state).
+- **P6 — Annotation properties.** The ontology document declares the seven `ofm:` properties of
+  05.10 and 05.14 and the four SKOS properties it uses as data (`skos:definition`,
+  `skos:notation`, `skos:prefLabel`, `skos:inScheme`) as `owl:AnnotationProperty`, so an OWL
+  tool loads the file without undeclared-property warnings, and annotations claim no OWL
+  semantics (05.2). `ofm:Metric` and `ofm:Rule` are **not** declared as `owl:Class`: AC3 counts
+  `owl:Class` subjects and allows none beyond the concepts. `ofm:values` and `ofm:grain` have an
+  IRI as object, which annotation properties allow.
+- **P7 — What each metric and rule carries.** `ofm:aggregation` (the kebab-case name, e.g.
+  `"count"`), `ofm:measure` (the column, as a string), `ofm:filter` (the expression verbatim),
+  one `ofm:grain` per grain attribute whose object is that attribute's IRI; `ofm:statement` and
+  `ofm:predicate` verbatim. A metric's `concept` has no term in 05.10, so `ontology.ttl` does not
+  say which concept a metric belongs to (see "For the person", item 2).
+- **P8 — R2RML shape.** One anonymous triples map per concept with a table, written as a Turtle
+  blank-node property list (`[ a rr:TriplesMap ; … ] .`), so no blank-node label exists to
+  order (Risks, "Blank nodes and ordering"), and no IRI is minted for it (AC5 and AC6 cover
+  ontology entries; a triples map has no name in `ontology.toml`). Inside:
+  `rr:logicalTable [ rr:tableName "T" ]` (the table as written, Risks), `rr:subjectMap
+  [ rr:template "…" ; rr:class <concept IRI> ]`, and one `rr:predicateObjectMap [ rr:predicate
+  <attribute IRI> ; rr:objectMap [ rr:column "C" ] ]` per attribute. In the template, the
+  literal part is the encoded IRI prefix and each slot is `{column}` with `\`, `{` and `}` in
+  the column name escaped by a backslash (§7.3); the base cannot contain them (P4).
+- **P9 — Order.** Both documents follow one fixed order, independent of file order (AC2):
+  concepts by name (byte order), each followed by its attributes by name, each attribute followed
+  by its scheme and then its values by code; then relationships, metrics and rules, each by name.
+  Objects of one predicate are sorted (`ofm:grain` by attribute IRI). `key` keeps its order,
+  which is meaningful (05.7). Within a subject, predicates come in a fixed order: `a`,
+  `rdfs:label`, `skos:definition`, then the kind's own (`rdfs:domain`, `rdfs:range`,
+  `ofm:values`, `ofm:aggregation`, `ofm:measure`, `ofm:filter`, `ofm:grain`, `ofm:statement`,
+  `ofm:predicate`, `skos:notation`, `skos:prefLabel`, `skos:inScheme`). Minted IRIs are written
+  in full (`<…>`), never as prefixed names, so no Turtle local-name escaping is needed;
+  vocabulary terms use fixed prefixes declared at the top of each file whether used or not
+  (`owl`, `rdfs`, `skos`, `ofm` in `ontology.ttl`; `rr` in `mapping.r2rml.ttl`). One blank line
+  between subjects, LF only, exactly one final newline. A first line `# Written by ontoform
+  export from ontology.toml; edit that file instead.` names no version or path, so a release
+  or a different directory does not change the bytes.
+- **P10 — Writing.** Both documents are rendered in memory before anything touches the disk; on
+  a refusal (P4, AC7) the out directory is not even created. Then `--out-dir` is created if
+  missing and both files are written, overwriting earlier ones: they are generated output meant
+  to be re-exported and committed. An I/O error is exit 1 with the path in the message.
+
+A sketch of the ACME output (one concept, one relationship; full files are the AC1 goldens):
+
+```turtle
+<https://example.com/acme#concept/claim> a owl:Class ;
+    rdfs:label "claim" ;
+    skos:definition "A request for payment under a policy." .
+
+<https://example.com/acme#attribute/claim/status> a owl:DatatypeProperty ;
+    rdfs:label "status" ;
+    skos:definition "The claim's status code." ;
+    rdfs:domain <https://example.com/acme#concept/claim> .
+
+[ a rr:TriplesMap ;
+    rr:logicalTable [ rr:tableName "Claim" ] ;
+    rr:subjectMap [ rr:template "https://example.com/acme#concept/claim/{Claim_Identifier}" ;
+        rr:class <https://example.com/acme#concept/claim> ] ;
+    rr:predicateObjectMap [ rr:predicate <https://example.com/acme#attribute/claim/status> ;
+        rr:objectMap [ rr:column "Claim_Status_Code" ] ] ] .
+```
+
+### Design
+
+**Module `src/export/` (no Cargo feature: 07.2 names only `extract` and `mcp`).** Standard
+library only; no new normal dependency.
+
+```rust
+// src/export/mod.rs
+pub use error::ExportError;
+/// The two files `export` writes (05.11).
+pub const ONTOLOGY_FILE: &str = "ontology.ttl";
+pub const MAPPING_FILE: &str = "mapping.r2rml.ttl";
+/// Both documents, rendered.
+pub struct Documents { pub ontology: String, pub mapping: String }
+/// Renders both documents. `ontology` must have passed `check_without_schema` with no error.
+pub fn render(ontology: &Ontology) -> Result<Documents, ExportError>;
+/// Creates `out_dir` if needed and writes both files (P10).
+pub fn write(documents: &Documents, out_dir: &Path) -> Result<(), ExportError>;
+
+// src/export/iri.rs — P1, P2, P4
+pub(crate) fn encode_segment(text: &str) -> String;
+pub(crate) fn base_iri(ontology: &Ontology) -> Result<String, ExportError>;
+pub(crate) struct Iris<'a> { base: &'a str }   // concept(), attribute(), scheme(), value(),
+                                              // relationship(), metric(), rule(), subject_template()
+// src/export/turtle.rs — literal and template escaping (Answer 2, P8), and a small block
+// writer: subject, then (predicate, objects) pairs in the order given, ` ;`/` ,`/` .` layout.
+// src/export/owl.rs — ontology.ttl (05.1, 05.2, 05.8, 05.10, 05.13, 05.14, P3, P5–P7, P9)
+// src/export/r2rml.rs — mapping.r2rml.ttl (05.3, 05.7, P8)
+
+// src/export/error.rs — thiserror
+pub enum ExportError {
+    /// P4.
+    InvalidBaseIri(String),
+    /// An entry `check_without_schema` refuses reached `render` (a missing name or key,
+    /// malformed values); never returned for a checked ontology.
+    Unchecked(String),
+    /// Creating the directory or writing a file failed.
+    Write { path: PathBuf, source: std::io::Error },
+}
+```
+
+`render` never panics on an unchecked ontology: a missing name, a tabled concept without key,
+or `Values::Malformed` returns `Unchecked` (no `unwrap`, CLAUDE.md). Strings are built with
+`String` and `push_str`/`write!` into a `String`; sorting uses `BTreeMap`/sorted `Vec`s of
+references, no clones of the model.
+
+**CLI (`src/main.rs`).** `ontoform export [ONTOLOGY] [--out-dir DIR] [--deny-warnings]`;
+`ONTOLOGY` defaults to `ontology.toml` and `--out-dir` to `export` (05.11). Like `serve`
+(`src/main.rs:279`): `check::load_ontology` (`src/check/mod.rs:97`; a `CheckError` exits 2 through
+`src/main.rs:53`), `check_without_schema` (`src/check/mod.rs:49`), every diagnostic through
+`render_human` to **stderr**, and exit 1 if `exit_code(&diagnostics, deny_warnings)`
+(`src/check/mod.rs:106`) is non-zero, before anything is written (AC7). Warnings such as
+`abstract-concept` (`src/check/code.rs:149`) print and do not stop the export unless
+`--deny-warnings`. Then `render`, then `write`. Nothing is printed on stdout, ever (05.11). An
+`ExportError` exits 1 (the default arm of `exit_code`, `src/main.rs:53`), its message on stderr
+as for every error. `export` is in every build, so it has no stub.
+
+**Gate (`.claude/scripts/verify.sh`).** A step "no RDF crates in the default build" (AC8):
+`cargo tree -e normal --prefix none` (default features) must list none of `oxttl`, `oxrdf`,
+`oxrdfio`, `rio_api`, `rio_turtle`, or a crate whose name starts with `sophia`; same shape as
+`no_llm_in_default_build`.
+
+### What the dev-dependencies add
+
+oxttl 0.2.6 depends on `oxrdf` 0.3.6, `oxiri` 0.2, `oxilangtag` 0.1, `memchr` 2 and
+`thiserror` (already in the build), all MIT OR Apache-2.0. They are compiled for tests only;
+the default, `--no-default-features` and `mcp` normal trees are unchanged, which the AC8 step
+checks. No new normal dependency, so this plan expects the binary to grow only by the export
+code itself; per CLAUDE.md the growth is measured, not estimated: step 1 records the stripped
+release binary for the default build and `--no-default-features` at `main`, step 8 records both
+again on the branch, under a Measurements heading with date, commit, machine and CPU (AC8).
+
+### Files touched
+
+- `Cargo.toml`, `Cargo.lock`: `oxttl = "0.2"`, `oxrdf = "0.3"` under `[dev-dependencies]`;
+  `[[test]] name = "export"` with no required feature.
+- `src/lib.rs`: `pub mod export;` and its doc line.
+- New `src/export/{mod,error,iri,turtle,owl,r2rml}.rs`.
+- `src/main.rs`: the `export` subcommand.
+- New `tests/export.rs`.
+- New `tests/fixtures/export/`: `acme/ontology.ttl` and `acme/mapping.r2rml.ttl` (AC1's
+  expected files, written by the code at step 6 and reviewed by hand line by line against
+  `examples/acme/ontology.toml`), `acme-reordered.toml` (AC2), `values.toml` and
+  `values-no-base.toml` (AC9, AC5), `encoding.toml` (AC4), `empty-code.toml`,
+  `missing-key.toml`, `bad-base-iri.toml` and `abstract-only.toml` (AC7).
+- `.claude/scripts/verify.sh`: the AC8 step.
+- This spec: Measurements, ticked criteria.
+
+Public API changes: the new `ontoform::export` module (`render`, `write`, `Documents`,
+`ExportError`, `ONTOLOGY_FILE`, `MAPPING_FILE`). Nothing existing changes.
+
+### Test plan
+
+`tests/export.rs` runs the built binary (`CARGO_BIN_EXE_ontoform`) in a `tempfile` directory
+for the CLI criteria, and calls `ontoform::export::render` for the rest. Triples are read with
+`oxttl::TurtleParser::new().for_slice(...)`, collected into a `Vec<oxrdf::Triple>`, and queried
+by small helpers (subjects of a type, objects of a subject and predicate). All tests are
+synchronous `#[test]`s.
+
+| Test | Checks |
+|---|---|
+| `acme_export_matches` | AC1: `export examples/acme/ontology.toml` (copied into the temp dir) writes `export/ontology.ttl` and `export/mapping.r2rml.ttl` equal byte for byte to `tests/fixtures/export/acme/`; a second run with `--out-dir out` writes the same bytes into `out/`; stdout is empty in both; stderr has the `abstract-concept` warning for `party`; exit 0. |
+| `output_is_stable` | AC2: `render` on the parsed ACME example 100 times gives the same `Documents`; `acme-reordered.toml` (concepts, attributes, relationships, metrics, rules and a `values` table in another order, `grain` reversed) renders to the same bytes; neither document contains `\r`, and each ends in exactly one `\n`. |
+| `parses_and_counts_match` | AC3: on ACME and on `values.toml`, both documents parse; `owl:Class` subjects = concepts, `owl:ObjectProperty` = relationships, `owl:DatatypeProperty` = attributes, `ofm:Metric` = metrics, `ofm:Rule` = rules, each entry's IRI typed exactly once; each metric has one `ofm:aggregation` and one `ofm:measure`, one `ofm:filter` when the file has one and none otherwise, and as many `ofm:grain` as grain attributes; each rule one `ofm:statement` and `ofm:predicate` when present; each attribute with `values` exactly one `ofm:values`; the `ofm` prefix maps to `https://dkdve.github.io/ontoform/ns#`; every IRI in that namespace is one of the nine terms. |
+| `values_as_skos` | AC9: on `values.toml` (two attributes with `values`, one code `A B/é` that needs encoding, and one attribute without), schemes and value concepts are at the IRIs of Answer 3, one `skos:ConceptScheme` per such attribute, one `skos:Concept` per value with exactly one `skos:notation` (the code), `skos:prefLabel` (the meaning) and `skos:inScheme` (its scheme); the attribute without `values` has no scheme and no `ofm:values`; each with `values` has one `ofm:values` naming its scheme. `export empty-code.toml` exits 1 with `error[invalid-values]` on stderr, empty stdout, and no out directory. |
+| `r2rml_matches_mappings` | AC4: on ACME and on `encoding.toml` (a concept `Claim Line é` with a two-column key and two attributes, plus an abstract concept), one `rr:TriplesMap` per concept with a table, found by its `rr:tableName`; exactly one `rr:subjectMap` whose `rr:template` is `{base}concept/Claim%20Line%20é/{K1}/{K2}`; one predicate-object map per attribute whose `rr:column` is the attribute's column and `rr:predicate` its IRI; no triples map for the abstract concept; total triples maps = tabled concepts. |
+| `base_iri_and_default` | AC5: on `values.toml` (`base_iri` set) and `values-no-base.toml` (none, name `values test`), every IRI outside the `owl`, `rdf`, `rdfs`, `skos`, `rr`, `ofm` and `xsd` namespaces, in either document, starts with the base or with `urn:ontoform:values%20test#`, and every `rr:template` does too. |
+| `labels_and_descriptions` | AC6: on ACME and `values.toml`, every subject typed `owl:Ontology`, `owl:Class`, `owl:ObjectProperty`, `owl:DatatypeProperty`, `ofm:Metric` or `ofm:Rule` has exactly one `rdfs:label` equal to its name; entries with a description have exactly one `skos:definition` equal to it, entries without have none; no `rdfs:comment` triple in either document; schemes and value concepts have no `rdfs:label`. |
+| `refuses_invalid_ontology` | AC7: `missing-key.toml` (a concept with a table and no `key`) exits 1 with `error[missing-key]` on stderr; `bad-base-iri.toml` exits 1 with the P4 message; a missing file and a Turtle file exit 2; each with empty stdout and no out directory. `abstract-only.toml` (one abstract concept) exits 0 with its warning on stderr and writes both files, and exits 1 with `--deny-warnings`, writing nothing. |
+
+Unit tests in `src/export/`: `encode_segment` (ASCII kept, space, `/`, `%`, `#`, `{`, a
+non-ASCII letter kept, a private-use character encoded, `.` and `..`, the empty string never
+reached but not panicking); Turtle string escaping (quote, backslash, LF, CR, TAB, U+0000,
+U+007F, non-ASCII); template escaping of `{`, `}`, `\` in a column name; P4 accepted and
+refused bases; the default base for a name with a space; `Unchecked` for a tabled concept
+without key and for malformed values. Proptest invariants: for any string, `encode_segment`
+gives only `iunreserved` characters and `%XX` triples, never `/`, never `.` or `..`, and
+decoding the `%XX` triples gives back the input; any Turtle string literal written for any
+string parses with oxttl back to the same string (unit tests may use dev-dependencies); and
+for generated small ontologies (concepts with and without tables, attributes with `values`,
+relationships, metrics with grain, rules), any permutation of the entries renders to the same
+bytes, and both documents parse.
+
+AC8: the `verify.sh` step above, and the two measurements (steps 1 and 8).
+
+### Cache and determinism
+
+No LLM call and no `ResponseCache`: `export` has no dependency that can make one, and the
+module uses no clock, randomness, environment or hash-map iteration. The output is a function
+of the parsed `ontology.toml` alone (05.6): file order is erased by the sorts of P9, the
+header line names no version or path, and every literal and IRI has one written form (Answer
+2, P2). No replay cache is added or re-recorded.
+
+### Steps
+
+Each step is one commit; tests first where the step has behaviour.
+
+1. Record the "before" stripped release binary sizes (default and `--no-default-features`) at
+   `main` in this spec.
+2. `Cargo.toml`: dev-dependencies and `[[test]] export`; `src/export/error.rs`, `iri.rs` with
+   `encode_segment` and `base_iri`, and their unit and proptest tests.
+3. `src/export/turtle.rs`: literal and template escaping and the block writer, with tests.
+4. `src/export/owl.rs`: `ontology.ttl`, with unit tests for each kind (P3, P5–P7, P9).
+5. `src/export/r2rml.rs` and `render`/`write` in `mod.rs`, with unit tests; the permutation
+   proptest.
+6. The `export` subcommand; the ACME goldens and the other fixtures; `tests/export.rs` with
+   AC1–AC7 and AC9.
+7. `verify.sh` AC8 step; `/verify` passes.
+8. Record the "after" sizes under Measurements; rust-reviewer on `git diff main...HEAD`, fixes,
+   `/verify`, tick criteria, `Ready to merge`.
+
+### For the person
+
+1. **Per-kind IRI segments (P1, Answer 3).** Applying Open question 5 to every minted IRI
+   changes the literal forms of approved text: 05.7 and AC4 say a subject template is
+   `{base}{concept}/{k1}/…` and 05.13 that a scheme is `{base}{concept}/{attribute}/values`;
+   under P1 they become `{base}concept/{concept}/{k1}/…` and
+   `{base}attribute/{concept}/{attribute}/values`. The test for AC4 and AC9 checks the P1 forms.
+   **Recommended:** accept P1 as the meaning of `{concept}` in those places (a dated note there
+   would record it). It also removes both collisions listed under Risks. **Alternative:** keep
+   05.7, 05.13 and AC4 literally and put a kind segment only on the class and property IRIs;
+   then a concept named `concept`, `attribute`, `relationship`, `metric` or `rule` can collide
+   with a term of that kind, and the two Risks collisions stay.
+2. **A metric's concept is not exported (P7).** 05.10 fixes the `ofm:` terms, and none links a
+   metric to its concept, so `ontology.ttl` cannot say that `open_claims_by_status` counts
+   claims (only its grain attributes hint at it). Adding a term such as `ofm:concept` changes
+   05.10 and AC3's list, so it is a person's decision, not plan stage. **Recommended:** add it
+   now (one more `ofm:` term, one more AC3 check), or record it as a backlog item.
+3. **P4, P5 and P6** add behaviour the spec does not state: an invalid `base_iri` is refused
+   with exit 1; properties get `rdfs:domain`/`rdfs:range`; the `ofm:` and four SKOS properties
+   are declared `owl:AnnotationProperty`. Each can be dropped without touching an acceptance
+   criterion.
