@@ -253,6 +253,26 @@ impl Graph {
         found[0]
     }
 
+    /// The one datatype property labelled `attribute` whose domain is the class labelled
+    /// `concept`: attribute names are unique only within their concept.
+    fn attribute(&self, concept: &str, attribute: &str) -> &Node {
+        let class = self.labelled(&format!("{OWL}Class"), concept);
+        let found: Vec<&Node> = self
+            .typed(&format!("{OWL}DatatypeProperty"))
+            .into_iter()
+            .filter(|s| {
+                self.objects(s, &format!("{RDFS}label")) == [&literal(attribute)]
+                    && self.objects(s, &format!("{RDFS}domain")) == [class]
+            })
+            .collect();
+        assert_eq!(
+            found.len(),
+            1,
+            "attribute {attribute} of {concept}: {found:?}"
+        );
+        found[0]
+    }
+
     /// Every IRI in the graph, in any position.
     fn iris(&self) -> BTreeSet<&str> {
         let mut iris = BTreeSet::new();
@@ -408,9 +428,7 @@ fn parses_and_counts_match() {
             owl.labelled(&format!("{OWL}ObjectProperty"), &relationship.name.value);
         }
         for (concept, attribute) in &attributes {
-            let property = owl.labelled(&format!("{OWL}DatatypeProperty"), &attribute.name.value);
-            let class = owl.labelled(&format!("{OWL}Class"), &concept.name.value);
-            assert_eq!(owl.one(property, &format!("{RDFS}domain")), class);
+            let property = owl.attribute(&concept.name.value, &attribute.name.value);
             let values = owl.objects(property, &format!("{OFM}values"));
             let expected = usize::from(attribute.values.is_some());
             assert_eq!(values.len(), expected, "{}", attribute.name.value);
@@ -503,7 +521,7 @@ fn values_as_skos() {
     let mut expected_values = 0;
     for concept in &model.concepts {
         for attribute in &concept.attributes {
-            let property = owl.labelled(&format!("{OWL}DatatypeProperty"), &attribute.name.value);
+            let property = owl.attribute(&concept.name.value, &attribute.name.value);
             let Some(values) = &attribute.values else {
                 assert!(owl.objects(property, &format!("{OFM}values")).is_empty());
                 let scheme = iri(&format!(
@@ -696,20 +714,23 @@ fn labels_and_descriptions() {
         let docs = documents(&path);
         let owl = graph(&docs.ontology);
         let mapping = graph(&docs.mapping);
-        let mut entries: Vec<(String, &str, Option<&str>)> = vec![(
+        let mut entries: Vec<(String, Option<&str>, &str, Option<&str>)> = vec![(
             format!("{OWL}Ontology"),
+            None,
             model.name.as_ref().map_or("", |n| n.value.as_str()),
             model.description.as_deref(),
         )];
         for concept in &model.concepts {
             entries.push((
                 format!("{OWL}Class"),
+                None,
                 &concept.name.value,
                 concept.description.as_deref(),
             ));
             for attribute in &concept.attributes {
                 entries.push((
                     format!("{OWL}DatatypeProperty"),
+                    Some(concept.name.value.as_str()),
                     &attribute.name.value,
                     attribute.description.as_deref(),
                 ));
@@ -718,6 +739,7 @@ fn labels_and_descriptions() {
         for r in &model.relationships {
             entries.push((
                 format!("{OWL}ObjectProperty"),
+                None,
                 &r.name.value,
                 r.description.as_deref(),
             ));
@@ -725,6 +747,7 @@ fn labels_and_descriptions() {
         for m in &model.metrics {
             entries.push((
                 format!("{OFM}Metric"),
+                None,
                 &m.name.value,
                 m.description.as_deref(),
             ));
@@ -732,13 +755,17 @@ fn labels_and_descriptions() {
         for r in &model.rules {
             entries.push((
                 format!("{OFM}Rule"),
+                None,
                 &r.name.value,
                 r.description.as_deref(),
             ));
         }
         let mut with_description = 0;
-        for (class, name, description) in &entries {
-            let subject = owl.labelled(class, name);
+        for (class, concept, name, description) in &entries {
+            let subject = match concept {
+                Some(concept) => owl.attribute(concept, name),
+                None => owl.labelled(class, name),
+            };
             assert_eq!(owl.objects(subject, &format!("{RDFS}label")).len(), 1);
             let definitions = owl.objects(subject, &format!("{SKOS}definition"));
             match description {
@@ -751,7 +778,7 @@ fn labels_and_descriptions() {
         }
         assert!(with_description > 0);
         // Every typed subject of these six kinds is one of the entries.
-        let classes: BTreeSet<&String> = entries.iter().map(|(c, _, _)| c).collect();
+        let classes: BTreeSet<&String> = entries.iter().map(|(c, _, _, _)| c).collect();
         let typed: usize = classes.iter().map(|c| owl.typed(c).len()).sum();
         assert_eq!(typed, entries.len(), "{}", path.display());
         for graph in [&owl, &mapping] {

@@ -171,7 +171,7 @@ mod export {
         }
         // An unsupported format is an error diagnostic, so only a format-1 file gets here.
         let Parsed::Supported(ontology) = parsed else {
-            return Ok(1);
+            anyhow::bail!("{file}: the format of this file is not supported");
         };
         let documents = render(&ontology)?;
         write(&documents, &args.out_dir)?;

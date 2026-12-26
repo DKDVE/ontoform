@@ -84,7 +84,8 @@ impl Block {
             if objects.is_empty() {
                 continue;
             }
-            objects.sort();
+            // By the term itself, so `<…s>` sorts before `<…s2>` (P9: "by attribute IRI").
+            objects.sort_by(|a, b| sort_key(a).cmp(sort_key(b)));
             objects.dedup();
             out.push_str(if first { " " } else { " ;\n    " });
             first = false;
@@ -94,6 +95,14 @@ impl Block {
         }
         out.push_str(" .\n");
     }
+}
+
+/// An object without the `<…>` around a full IRI, so IRIs sort as IRIs.
+fn sort_key(object: &str) -> &str {
+    object
+        .strip_prefix('<')
+        .and_then(|o| o.strip_suffix('>'))
+        .unwrap_or(object)
 }
 
 #[cfg(test)]

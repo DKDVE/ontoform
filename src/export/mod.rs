@@ -346,11 +346,7 @@ mod tests {
         )
         .prop_flat_map(|concepts| {
             let tabled: Vec<usize> = (0..concepts.len()).filter(|&c| concepts[c].table).collect();
-            let pick = if tabled.is_empty() {
-                vec![]
-            } else {
-                tabled.clone()
-            };
+            let pick = tabled;
             let pairs = if pick.is_empty() {
                 Just(Vec::new()).boxed()
             } else {
