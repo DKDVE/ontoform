@@ -1,6 +1,6 @@
 # 05 — `export` to RDF/OWL (Turtle)
 
-**Status:** In progress
+**Status:** Ready to merge
 **Backlog item:** 05 · **Depends on:** 01
 
 Sources cited below. Every `path:line` points to:
@@ -121,14 +121,14 @@ relationship.
 
 ## Acceptance criteria
 
-- [ ] AC1 — `ontoform export` on item 01's committed ACME example writes `ontology.ttl` and
+- [x] AC1 — `ontoform export` on item 01's committed ACME example writes `ontology.ttl` and
   `mapping.r2rml.ttl` into `export/` by default, or into the directory given with `--out-dir`,
   each byte-identical to a committed expected file, and writes nothing to stdout (05.11).
   (checked by: `tests/export.rs::acme_export_matches`)
-- [ ] AC2 — Exporting the same input 100 times, and exporting a copy of the input with its
+- [x] AC2 — Exporting the same input 100 times, and exporting a copy of the input with its
   entries reordered, gives byte-identical output, with LF line endings only and exactly one
   final newline. (checked by: `tests/export.rs::output_is_stable`)
-- [ ] AC3 — Both documents parse as Turtle with an independent parser; in the ontology document
+- [x] AC3 — Both documents parse as Turtle with an independent parser; in the ontology document
   every concept is exactly one `owl:Class`, every relationship one `owl:ObjectProperty`, every
   attribute one `owl:DatatypeProperty`, every metric one individual of `ofm:Metric` and every rule
   one individual of `ofm:Rule` (05.1, 05.2), and each of those totals equals the number of entries
@@ -139,7 +139,7 @@ relationship.
   attribute with `values` carries exactly one `ofm:values` (05.14); the `ofm:` prefix is
   `https://dkdve.github.io/ontoform/ns#`, and no other `ofm:` term appears (05.10). (checked by:
   `tests/export.rs::parses_and_counts_match`)
-- [ ] AC9 — For a fixture with two attributes carrying `values` (one with a code that needs
+- [x] AC9 — For a fixture with two attributes carrying `values` (one with a code that needs
   percent-encoding), the ontology document has one `skos:ConceptScheme` per such attribute and one
   `skos:Concept` per value, each with exactly one `skos:notation` equal to the code, one
   `skos:prefLabel` equal to the meaning and one `skos:inScheme` naming its attribute's scheme, at
@@ -149,7 +149,7 @@ relationship.
   empty code is refused with `error[invalid-values]` and writes nothing (05.15, AC7; "empty
   code" decided by the person, 2026-12-26).
   (checked by: `tests/export.rs::values_as_skos`)
-- [ ] AC4 — In the R2RML document every concept with a table has one `rr:TriplesMap` whose logical
+- [x] AC4 — In the R2RML document every concept with a table has one `rr:TriplesMap` whose logical
   table is that table, with exactly one `rr:subjectMap` whose template is
   `{base}concept/{concept}/{k1}/{k2}…`: the base IRI, `concept/`, the concept's name
   percent-encoded as an IRI path segment, then one `/`-separated slot per `key` column (05.7,
@@ -157,24 +157,24 @@ relationship.
   predicate-object map per attribute to its column; an abstract concept has none. A fixture with a
   name containing a space and a non-ASCII letter, and a two-column key, checks the encoding.
   (checked by: `tests/export.rs::r2rml_matches_mappings`)
-- [ ] AC5 — Every IRI minted for an ontology entry (concept, relationship, attribute, metric,
+- [x] AC5 — Every IRI minted for an ontology entry (concept, relationship, attribute, metric,
   rule, values scheme or value concept, 05.13) starts with the base IRI from `ontology.toml`, or
   with `urn:ontoform:<name>#` when none is set (05.4); vocabulary IRIs (`owl:`, `rdfs:`, `skos:`,
   `rr:`, `ofm:`) are not affected.
   (checked by: `tests/export.rs::base_iri_and_default`)
-- [ ] AC6 — Every minted term other than a values scheme or value concept (05.13) has exactly one
+- [x] AC6 — Every minted term other than a values scheme or value concept (05.13) has exactly one
   `rdfs:label` equal to its name in `ontology.toml`, every entry with a description has exactly
   one `skos:definition` holding it, an entry without a description has none, and no `rdfs:comment`
   appears anywhere in either document (05.8). (checked by:
   `tests/export.rs::labels_and_descriptions`)
-- [ ] AC7 — `export` takes no DDL (05.6). It runs `check`'s diagnostics that need no DDL (item 01
+- [x] AC7 — `export` takes no DDL (05.6). It runs `check`'s diagnostics that need no DDL (item 01
   AC9) and refuses an ontology for which any error-level one fails, printing the diagnostics on
   stderr with stdout left empty, exiting with item 01's codes (1 for error diagnostics, 2 for a
   missing or unparsable file) and writing no output. Warnings, such as the abstract-concept
   report, go to stderr and do not stop the export unless `--deny-warnings` is given (item 01,
   Decision 01.8). A concept with a table and no `key` is one of these errors (05.9), tested by its
   own fixture. (checked by: `tests/export.rs::refuses_invalid_ontology`)
-- [ ] AC8 — `cargo tree -e normal` for the default build lists none of `oxttl`, `oxrdf`,
+- [x] AC8 — `cargo tree -e normal` for the default build lists none of `oxttl`, `oxrdf`,
   `oxrdfio`, `rio_api`, `rio_turtle` or any `sophia` crate, and the stripped release binary is
   measured before and after this item, both sizes recorded in this spec with the date and commit.
   (checked by: a `cargo tree` step in `.claude/scripts/verify.sh`, and the build step that records
@@ -619,6 +619,25 @@ Settled on 2026-12-26:
 4. AC9's "a fixture with an empty key" changed to "an empty code", marked as decided by the
    person, so it is not confused with P4a's empty `key` entry.
 
+### Build notes
+
+Recorded by the build, 2026-12-26; the approved text above is not reworded.
+
+- **P4a messages.** P4a's template is ``<kind> `<owner>` has an empty <field>``. The messages
+  are: ``concept `c` has an empty table``, ``concept `c` has an empty key entry``, ``attribute
+  `s` of concept `c` has an empty column`` (an attribute name is unique only within its concept,
+  so the concept is named too), and, where the empty field is the name itself and there is no
+  owner to quote, `a concept has an empty name`, ``concept `c` has an attribute with an empty
+  name``, `a relationship has an empty name`, `a metric has an empty name`, `a rule has an
+  empty name`. Each is printed as `error: …` with exit 1 (`src/export/mod.rs`, `refuse_empty`).
+- **AC2's reordered ACME.** `examples/acme/ontology.toml` has one attribute per concept and a
+  one-entry `grain`, so `acme-reordered.toml` cannot reorder attributes or reverse the grain; it
+  repeats the grain entry instead. Attribute order and a reversed grain are covered by
+  `values-reordered.toml` (also in `output_is_stable`) and by the permutation proptest
+  `export::tests::any_order_renders_the_same_bytes`.
+- **Object order.** Objects of one predicate are sorted by the term without its `<…>`, so IRIs
+  sort as IRIs (`…/s` before `…/s2`), as P9 says for `ofm:grain` (rust-reviewer finding).
+
 ### Measurements
 
 Recorded by the build (AC8; What the dev-dependencies add). Machine: WSL2 on Linux 6.6.87.2,
@@ -630,6 +649,31 @@ target directory; the size is the binary after `strip`.
 |---|---|---|---|---|
 | Before (2026-12-26) | `main` at `1d8b5ec` | default (`extract`, `mcp`) | 11,082,848 bytes | 221.3 s |
 | Before (2026-12-26) | `main` at `1d8b5ec` | `--no-default-features` | 3,258,488 bytes | 60.3 s |
+| After (2026-12-26) | `feat/05-export-turtle` at `decc4ec` | default (`extract`, `mcp`) | 11,181,440 bytes | not timed |
+| After (2026-12-26) | `feat/05-export-turtle` at `decc4ec` | `--no-default-features` | 3,363,424 bytes | not timed |
+| After (2026-12-26) | `feat/05-export-turtle` at `decc4ec` | `--no-default-features --features mcp` | 4,834,272 bytes | not timed |
 
 The "before" builds ran while debug builds of this branch were compiling on the same machine,
 so their times are high by an unknown amount; the sizes do not depend on it.
+
+**AC8.** `export` adds 98,592 bytes to the stripped default binary (11,082,848 → 11,181,440,
++0.9%) and 104,936 bytes to the `--no-default-features` binary (3,258,488 → 3,363,424, +3.2%):
+the export code itself, with no new normal dependency. `cargo tree -e normal` lists no RDF crate
+in the default, `--no-default-features` or `mcp`-only build (the `verify.sh` step "no RDF crates
+in the shipped builds"). A first "after" measurement at `3d9c72c`, before the rust-reviewer
+fixes, gave 11,172,544 and 3,360,344 bytes.
+
+**Cold gate time (step 9).** `VERIFY_CARGO_FLAGS=--locked bash .claude/scripts/verify.sh` with an
+empty `CARGO_TARGET_DIR`, run back to back on the machine above with nothing else building, both
+passing:
+
+| Commit | Cold `verify.sh` |
+|---|---|
+| `main` at `1d8b5ec` | 724.3 s |
+| `feat/05-export-turtle` at `decc4ec` | 676.4 s |
+
+The difference is within run-to-run noise on this machine: the branch adds the oxttl/oxrdf test
+builds and two gate steps but no measurable time here. This machine is about twice as slow as
+CI's runner (item 12 measured a 6 min 2 s cold CI run of `main`'s gate), so this gives no reason
+to change CI's `timeout-minutes: 10`; the branch's first CI run is the real check.
+
