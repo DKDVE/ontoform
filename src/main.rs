@@ -464,3 +464,4 @@ mod eval {
         Ok(())
     }
 }
+fn  ci_fmt_probe ( ) { }
