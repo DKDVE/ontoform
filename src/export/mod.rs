@@ -5,8 +5,10 @@
 //! dependency (AC8).
 
 mod error;
-// Used by the writers of the next steps (plan steps 3 to 5).
+// Used by the writers of the next steps (plan steps 4 and 5).
 #[allow(dead_code)]
 mod iri;
+#[allow(dead_code)]
+mod turtle;
 
 pub use error::ExportError;
