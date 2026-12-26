@@ -12,6 +12,9 @@ const DEPENDABOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/.github/dependabo
 /// The gate step's command (AC1).
 const GATE: &str = "bash .claude/scripts/verify.sh";
 
+/// The gate step's line, trimmed, exactly: `verify.sh` with `--locked` (plan, Open question 2).
+const GATE_STEP: &str = "- run: VERIFY_CARGO_FLAGS=--locked bash .claude/scripts/verify.sh";
+
 /// The `on:` block the gate workflow must have, exactly (AC1, Decision 12.6).
 const EXPECTED_ON: &str = "on:\n  push:\n    branches: [main]\n  pull_request:";
 
@@ -28,6 +31,7 @@ const EXPECTED_DEPENDABOT: [&str; 6] = [
 /// Commands only `verify.sh` may run (AC1, P4).
 const FORBIDDEN_COMMANDS: [&str; 4] = ["cargo fmt", "cargo clippy", "cargo test", "cargo run"];
 
+/// The file at `path`; panics with the path if it cannot be read.
 fn read(path: &str) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {path}: {e}"))
 }
@@ -66,13 +70,11 @@ fn on_block(text: &str) -> String {
     top_level_block(text, "on").join("\n")
 }
 
-/// Every line that names an action.
+/// Every line that contains `uses:` anywhere, so that a step written in another YAML form
+/// (`-   uses:`, `- { uses: ... }`, `"uses":`) is still checked.
 fn uses_lines(text: &str) -> Vec<&str> {
     text.lines()
-        .filter(|line| {
-            let trimmed = line.trim_start();
-            trimmed.starts_with("uses:") || trimmed.starts_with("- uses:")
-        })
+        .filter(|line| line.replace('"', "").contains("uses:"))
         .collect()
 }
 
@@ -103,9 +105,8 @@ fn check_triggers_and_gate(text: &str) -> Result<(), String> {
     let gate: Vec<&str> = text.lines().filter(|line| line.contains(GATE)).collect();
     match gate.as_slice() {
         [line] => {
-            let trimmed = line.trim_start();
-            if !(trimmed.starts_with("- run:") || trimmed.starts_with("run:")) {
-                return Err(format!("the gate line is not a run: step: {line}"));
+            if line.trim() != GATE_STEP {
+                return Err(format!("the gate line is `{line}`, expected `{GATE_STEP}`"));
             }
         }
         _ => return Err(format!("expected one line with `{GATE}`, found {gate:?}")),
@@ -113,6 +114,23 @@ fn check_triggers_and_gate(text: &str) -> Result<(), String> {
     for command in FORBIDDEN_COMMANDS {
         if text.contains(command) {
             return Err(format!("the workflow contains `{command}`"));
+        }
+    }
+    // Stricter than the four commands: no other line names cargo at all (`Cargo.toml` is
+    // capitalised), so `cargo +stable test` or `cargo nextest run` cannot slip in.
+    let other_cargo: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.contains(GATE) && line.contains("cargo"))
+        .collect();
+    if !other_cargo.is_empty() {
+        return Err(format!(
+            "lines other than the gate name cargo: {other_cargo:?}"
+        ));
+    }
+    // A gate step that cannot fail the job, or may not run, is no gate.
+    for word in ["continue-on-error", "if:"] {
+        if text.contains(word) {
+            return Err(format!("the workflow contains `{word}`"));
         }
     }
     Ok(())
@@ -138,17 +156,19 @@ fn check_no_secrets_read_only(text: &str) -> Result<(), String> {
     if permissions != ["permissions:", "  contents: read"] {
         return Err(format!("the permissions: block is {permissions:?}"));
     }
+    // Any form of a second declaration (quoted key, flow mapping) names the word again.
     let declared: Vec<&str> = text
         .lines()
-        .filter(|line| line.trim_start().starts_with("permissions:"))
+        .filter(|line| line.contains("permissions"))
         .collect();
     if declared.len() != 1 {
         return Err(format!(
             "permissions: declared more than once: {declared:?}"
         ));
     }
+    let upper = text.to_uppercase();
     for name in ["_API_KEY", "_BASE_URL"] {
-        if text.contains(name) {
+        if upper.contains(name) {
             return Err(format!("the workflow names a variable ending in {name}"));
         }
     }
@@ -246,6 +266,14 @@ fn checks_reject_bad_workflows() {
         "",
     );
     assert!(check_pinned(&no_uses).is_err(), "no uses: line at all");
+    for other_form in [
+        "      -   uses: a/b@v1\n",
+        "      - { uses: a/b@v1 }\n",
+        "      - \"uses\": a/b@v1\n",
+    ] {
+        let with = format!("{good}{other_form}");
+        assert!(check_pinned(&with).is_err(), "{other_form}");
+    }
 
     // AC1.
     let target = good.replace("  pull_request:\n", "  pull_request_target:\n");
@@ -280,6 +308,32 @@ fn checks_reject_bad_workflows() {
     }
     let twice = format!("{good}      - run: {GATE}\n");
     assert!(check_triggers_and_gate(&twice).is_err(), "gate step twice");
+    for command in [
+        "cargo +stable test",
+        "cargo  test",
+        "cargo t",
+        "cargo nextest run",
+        "cargo build",
+    ] {
+        let extra = format!("{good}      - run: {command}\n");
+        assert!(check_triggers_and_gate(&extra).is_err(), "extra {command}");
+    }
+    for gate_line in [
+        format!("      - run: true # {GATE}\n"),
+        format!("      - run: echo {GATE}\n"),
+        format!("      - run: {GATE}\n"),
+    ] {
+        let swapped = good.replace(
+            &format!("      - run: VERIFY_CARGO_FLAGS=--locked {GATE}\n"),
+            &gate_line,
+        );
+        assert_ne!(swapped, good);
+        assert!(check_triggers_and_gate(&swapped).is_err(), "{gate_line}");
+    }
+    for guard in ["        continue-on-error: true\n", "        if: false\n"] {
+        let with = format!("{good}{guard}");
+        assert!(check_triggers_and_gate(&with).is_err(), "{guard}");
+    }
     let no_gate = good.replace(GATE, "true");
     assert!(check_triggers_and_gate(&no_gate).is_err(), "no gate step");
     let gate_in_comment = good.replace(
@@ -313,6 +367,16 @@ fn checks_reject_bad_workflows() {
         check_no_secrets_read_only(&extra_permission).is_err(),
         "a second permission"
     );
+    for job_form in [
+        "    \"permissions\": write-all\n",
+        "    other: { permissions: write-all }\n",
+    ] {
+        let with = good.replace(
+            "    runs-on: ubuntu-24.04\n",
+            &format!("    runs-on: ubuntu-24.04\n{job_form}"),
+        );
+        assert!(check_no_secrets_read_only(&with).is_err(), "{job_form}");
+    }
     let read_all = good.replace(
         "permissions:\n  contents: read\n",
         "permissions: read-all\n",
@@ -337,6 +401,7 @@ fn checks_reject_bad_workflows() {
         "DAG_AGENT_BASE_URL",
         "OTHER_API_KEY",
         "OTHER_BASE_URL",
+        "other_api_key",
     ] {
         let with = format!("{good}        env:\n          {name}: x\n");
         assert!(check_no_secrets_read_only(&with).is_err(), "{name}");
