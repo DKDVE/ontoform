@@ -1,6 +1,6 @@
 # 06 — `diff` and a GitHub Action
 
-**Status:** Plan approved
+**Status:** In progress
 **Backlog item:** 06 · **Depends on:** 01 (not on item 07: Decision 06.8)
 
 Sources cited below. Every `path:line` points to:
