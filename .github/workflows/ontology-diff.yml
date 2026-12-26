@@ -1,0 +1,39 @@
+name: Ontology diff
+
+# This repository's Action on its own example ontology (spec 06, AC7, plan decision P12), with
+# ontoform built from the checked-out source (Decision 06.8). The gate workflow is ci.yml.
+on:
+  pull_request:
+    paths:
+      - examples/acme/ontology.toml
+      - action.yml
+      - action/**
+      - .github/workflows/ontology-diff.yml
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# Every action is pinned to a full commit SHA, with its version as a comment (spec 12).
+
+jobs:
+  ontology-diff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The Action finds this binary on PATH at the version below and installs nothing.
+      - run: cargo install --locked --path . --no-default-features
+      - id: version
+        run: printf 'version=%s\n' "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)" >>"$GITHUB_OUTPUT"
+      - uses: ./
+        with:
+          version: ${{ steps.version.outputs.version }}
+          ontology: examples/acme/ontology.toml
+          ddl: bench/acme/DDL/ACME_small.ddl
