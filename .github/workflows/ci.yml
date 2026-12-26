@@ -1,0 +1,32 @@
+name: CI
+
+# The quality gate of /verify, on every push to main and every pull request (spec 12).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Every action is pinned to a full commit SHA, with its version as a comment;
+# Dependabot proposes updates (.github/dependabot.yml, spec 12, Decision 12.2).
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Every commit and tag, for the "codes stable since the last release" step.
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      # The MSRV step of verify.sh needs the declared toolchain (Decision 12.1).
+      - run: rustup toolchain install "$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The same script as /verify; the replays run from the committed caches, no key needed.
+      - run: VERIFY_CARGO_FLAGS=--locked bash .claude/scripts/verify.sh
