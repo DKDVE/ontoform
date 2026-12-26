@@ -1,6 +1,6 @@
 # 05 — `export` to RDF/OWL (Turtle)
 
-**Status:** Approved
+**Status:** Plan in review
 **Backlog item:** 05 · **Depends on:** 01
 
 Sources cited below. Every `path:line` points to:
@@ -506,7 +506,7 @@ again on the branch, under a Measurements heading with date, commit, machine and
 - `src/main.rs`: the `export` subcommand.
 - New `tests/export.rs`.
 - New `tests/fixtures/export/`: `acme/ontology.ttl` and `acme/mapping.r2rml.ttl` (AC1's
-  expected files, written by the code at step 6 and reviewed by hand line by line against
+  expected files, written by the code at step 7 and reviewed by hand line by line against
   `examples/acme/ontology.toml`), `acme-reordered.toml` (AC2), `values.toml` and
   `values-no-base.toml` (AC9, AC5), `encoding.toml` (AC4), `empty-code.toml`,
   `missing-key.toml`, `bad-base-iri.toml`, `empty-key-column.toml` and `abstract-only.toml`
