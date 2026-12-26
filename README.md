@@ -11,6 +11,7 @@ more accurate.
 ![Rust 1.97.1+](https://img.shields.io/badge/rust-1.97.1%2B-dea584?logo=rust)
 [![Built on dag-agent](https://img.shields.io/crates/v/dag-agent?label=built%20on%20dag-agent)](https://crates.io/crates/dag-agent)
 ![MCP](https://img.shields.io/badge/serves-MCP-6e56cf)
+[![CI](https://github.com/DKDVE/ontoform/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DKDVE/ontoform/actions/workflows/ci.yml)
 
 </div>
 
