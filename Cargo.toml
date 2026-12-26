@@ -104,6 +104,9 @@ required-features = ["mcp"]
 [[test]]
 name = "manifest"
 
+[[test]]
+name = "ci"
+
 [[bench]]
 name = "serve"
 harness = false

@@ -159,6 +159,13 @@ Further decisions for this item (2026-12-22, second round):
 2. (plan stage) A binary size target, if any, beyond measuring and recording it.
 3. (plan stage) The release workflow (cross-compilation or native runners) and the archive format
    for each platform.
+4. (plan stage) Added 2026-12-26 by the person, from item 12's plan: if 0.1 is published to
+   crates.io, the package leaves out `.github` and `tests/ci.rs` (`exclude` in `Cargo.toml`),
+   because item 12's `tests/ci.rs` reads `.github/workflows/ci.yml` and `.github/dependabot.yml`,
+   which are not packaged, so it would fail when run from the published crate. Added 2026-12-26
+   by the person, during item 12's build: if `tests/ci.rs` is excluded from the package, its
+   `[[test]]` entry in `Cargo.toml` must go too or be made conditional; the plan checks
+   `cargo package` on 1.97.1.
 
 ## How
 
