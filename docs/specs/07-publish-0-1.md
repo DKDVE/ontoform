@@ -1,6 +1,6 @@
 # 07 — Publish 0.1
 
-**Status:** Approved
+**Status:** Plan in review
 **Backlog item:** 07 · **Depends on:** 00, 01, 02, 03, 04, 05, 06
 
 Sources cited below. There is no ontoform code yet, so every `path:line` points to one of:
@@ -24,7 +24,7 @@ licence.
 
 - **Problem:** until it is published, ontoform can only be used by building from this
   repository, and its numbers sit in spec files no visitor reads. The README today says
-  "Status: in development" and lists planned commands only (`README.md:6`).
+  "Status: in development" and lists planned commands only (`README.md:10`).
 - **Who hits it:** every prospective user; the benchmark reader.
 - **Cost of not doing it:** the project stays private in practice, and its claims stay untested
   by anyone else.
@@ -245,8 +245,8 @@ Claude does not change approved wording. Proposed, for the person to apply:
   2027; a later release must cross-compile `x86_64-apple-darwin` or drop it."
 
 The plan below is written for the four targets. If the person keeps 07.3 as it is, the
-`aarch64-apple-darwin` row is removed from the matrix (P6) and from AC10's runs; nothing else
-changes.
+`aarch64-apple-darwin` row leaves P6's matrix and P7's "exactly the four pairs", P10 drops its
+`macOS/ARM64` mapping and test case, and `macos-15` becomes a fallback runner in AC10's runs.
 
 ### Answers to the plan-stage questions
 
@@ -274,9 +274,9 @@ changes.
 ### Plan decisions
 
 - **P1 — Binary-only package, library kept in the repository (07.1, AC1).** Six integration
-  test files and one bench use `ontoform::` as a library (`tests/check.rs`, `tests/diff.rs`,
-  `tests/eval.rs`, `tests/export.rs`, `tests/extract.rs`, `tests/harness.rs`,
-  `benches/serve.rs`), and the modules refer to each other through `crate::` (64 paths, for
+  test files, their helpers `tests/common/mod.rs` and `tests/common_extract/mod.rs`, and one
+  bench use `ontoform::` as a library (`tests/check.rs`, `tests/diff.rs`, `tests/eval.rs`,
+  `tests/export.rs`, `tests/extract.rs`, `tests/harness.rs`, `benches/serve.rs`; 103 lines), and the modules refer to each other through `crate::` (64 paths, for
   example `crate::ontology`). So the module tree must sit at the crate root in both targets. The
   module list (`pub mod check;` and the others, with their `#[cfg(feature = …)]`, now
   `src/lib.rs:16-30`) moves to a new `src/modules.rs`, which both roots `include!`:
@@ -286,8 +286,10 @@ changes.
   - `src/main.rs` gets `#![allow(dead_code)]` and `include!("modules.rs");`, and its
     `ontoform::…` paths become `crate::…` (`src/main.rs:63-74`, `:88`, `:141-143`, `:227-229`,
     `:303`, `:432-434`, `:507`, `:580`). Its inline CLI modules (`mod check {…}`, `mod diff
-    {…}` and so on, `src/main.rs:82-580`) clash with the library's module names, so they move
-    into one inline `mod cli {…}` unchanged.
+    {…}` and so on, `src/main.rs:81-612`) clash with the library's module names, so they move
+    into one inline `mod cli {…}`, their bodies unchanged; the `Command` enum and `run()`
+    (`src/main.rs:19-33`, `:50-55`) name them through `cli::` (`cli::check::CheckArgs`,
+    `cli::check::run` and so on).
   - `Cargo.toml` adds `[[bin]] name = "ontoform", path = "src/main.rs", test = false`, so the
     module's unit tests run once (in the library), not twice. `src/main.rs` has no tests of its
     own.
@@ -298,10 +300,13 @@ changes.
   - **Cost.** In the repository the module tree compiles twice (once in the library, once in
     the binary) where today the binary links the library. `#![allow(dead_code)]` applies to
     the binary only; the library build keeps the lint, so dead private code is still reported.
+    The modules hold `pub use` re-exports (for example `src/bench/mod.rs:21-56`) that the
+    binary does not use; Step 1 checks whether 1.97.1 or clippy reports them in the binary and,
+    if so, adds the one allow needed (`unused_imports`) to `src/main.rs` and names it here.
     The cold `cargo build` time and the gate time are measured before and after (Measurements).
   - Considered and not taken: keeping the library in the package with no stability promise
     (needs an AC1 change, the person's call); moving the library tests into the binary (rewrites
-    97 test call sites for no gain in the published crate).
+    every one of those lines for no gain in the published crate).
 - **P2 — Manifest.** `version = "0.1.0"`; `publish = false` (`Cargo.toml:8`) is removed;
   `repository = "https://github.com/DKDVE/ontoform"`, `readme = "README.md"`, `keywords`
   (`ontology`, `owl`, `rdf`, `mcp`, `llm`) and `categories` (`command-line-utilities`) are
@@ -324,7 +329,9 @@ changes.
   `bench/acme/DDL/ACME_small.ddl` copied in. Inside it: `cargo install --locked --path
   ontoform-0.1.0`, `ontoform --help` must list `check`, `extract`, `serve`, `export` and `diff`,
   and `ontoform check ontology.toml --ddl ACME_small.ddl` must exit 0. Needs Docker; without it
-  the script fails naming Docker.
+  the script fails naming Docker. The default build needs a C compiler for its native
+  dependencies; if `-slim` lacks a tool the build needs, the script uses the full
+  `rust:1.97.1` image instead (also pinned by digest) and Measurements says which.
 - **P5 — Size measurement (AC4).** `scripts/release/measure-size.sh` builds
   `cargo build --locked --release` and `--no-default-features` into separate target
   directories, copies each binary, runs `strip`, and prints both sizes in bytes with the date
@@ -345,7 +352,10 @@ changes.
   - Job `release`, `needs: build`, the only job with `permissions: contents: write`:
     `actions/download-artifact` (pinned by SHA), `sha256sum` over the four archives into
     `SHA256SUMS`, then `gh release create "$TAG" --verify-tag --draft --title "$TAG"` with the
-    four archives and `SHA256SUMS`, `GH_TOKEN` from `github.token` in `env:`. The release is a
+    four archives and `SHA256SUMS`, `GH_TOKEN` from `github.token` and `GH_REPO` from
+    `github.repository` in `env:` (the job has no checkout). `download-artifact` runs with
+    `merge-multiple: true`, so the archives land in one directory and `SHA256SUMS` lists bare
+    archive names. The release is a
     **draft**: the person publishes it (release order, step 7).
   - Every value from the event reaches `run:` through `env:`, never `${{` inside `run:`,
     as item 06's P17 requires of its files.
@@ -362,8 +372,10 @@ changes.
   - `release_workflow_shape`: the `on:` block is exactly the tag trigger; the matrix has
     exactly the four pairs; the toolchain is `1.97.1`; there is a tag-equals-version step, a
     smoke step running `check` on the ACME example, `sha256sum`, `--verify-tag` and `--draft`;
+    the checkout sets `persist-credentials: false`;
     no `rust-cache`; no `${{` inside any `run:` (item 06's `check_no_expressions_in_run`,
-    moved from `tests/action.rs:206` into `tests/workflow_text/mod.rs` so both use it).
+    moved from `tests/action.rs:206`, with its helper `indent` from `tests/action.rs:63`, into
+    `tests/workflow_text/mod.rs` so both use it).
   - A rejects-bad-variants test, as item 12's P3 and item 06 do.
 - **P8 — README (AC6, AC7, AC9; 07.6).**
   - **Install:** `cargo install --locked ontoform` in its own `bash` block; the prebuilt
@@ -374,14 +386,25 @@ changes.
     temperature, runs and the not-recorded items; the arms table with cache directory, date,
     context bytes; overall and per-quadrant tables with intervals), copied byte for byte
     between `<!-- results:begin -->` and `<!-- results:end -->`, with the report's heading
-    levels kept. The hand-written "First results" table (`README.md:266-281`) is replaced by
-    this block; the "What this shows" / "What it doesn't show" text stays.
-  - **Limits and credits (AC7):** the existing paragraphs already state most of AC7; the plan
+    levels kept. The hand-written "First results" block (`README.md:266-279`, the heading through the
+    "Full report" link) is replaced by this block; the "What this shows" / "What it doesn't show" text stays.
+  - **Limits and credits (AC7):** the test compares with whitespace runs collapsed to one
+    space, since README paragraphs wrap (`README.md:255-256`). The existing paragraphs already state most of AC7; the plan
     adds what is missing and `states_limits_and_credits` checks fixed sentences: 44 questions
     with 10–13 per quadrant; "A difference counts as real only when the intervals don't
     overlap"; the model may have seen the public ACME ontology in training; one benchmark and one
     model; replay needs a clone; and the credit naming `datadotworld/cwd-benchmark-data`, commit
     `0b75eb62eaf7ea315a863cd7611ebc908149f7e0` and Apache-2.0.
+  - **Stale text:** the "Status: in development" badge (`README.md:10`), the note that
+    `serve`, `export` and `diff` "are still specs" (`README.md:18-22`) and the 🔜 marks in
+    Commands and Roadmap (`README.md:67-69`, `:325-328`) are brought up to date, since this
+    README is the crates.io page. The note's link to `#first-results` (`README.md:20`), whose
+    target this block replaces, is retargeted to `#benchmark-results`.
+  - **Headings:** AC6 requires the block "copied without change", so the report's `##` and
+    `###` headings stay as they are; the block goes under its own top-level heading
+    `## Benchmark results` (not `## Results`, which the block itself contains), after
+    `## The experiment`, so the report's `##` sections sit at the
+    README's top level rather than inside another section.
   - **Replay (AC9):** the command, in the fenced `bash` block right after
     `<!-- replay-command -->`, becomes `cargo run --locked --release --features eval -- eval`
     (`README.md:263` today, without `--locked`), with the sentence that it needs a clone.
@@ -401,24 +424,38 @@ changes.
     the pin commit (release order, step 8) replaces the zeros with
     `git rev-parse 'v0.1.0^{commit}'`, removes the `#[ignore]`, and from then on both tests
     fail on any 40-zero SHA anywhere.
+  - Once un-ignored, `example_pinned_to_release` fails when `Cargo.toml` moves to the next
+    version until the example is re-pinned to that release. That is intended: each release's
+    pin commit updates the example.
   - Also the example's comment line (`examples/github-action/ontology-diff.yml:26-27`) says it
     is replaced after the release; nothing else in it changes.
 - **P10 — Prebuilt download in the Action (AC10, 07.7).** A new script `action/download.sh`,
-  called from a new step of `action.yml` before the cache step. It reads `ONTOFORM_VERSION`
+  called from a new step `id: download` of `action.yml` before the cache step, with
+  `if: steps.resolve.outputs.installed != 'true'`, so an `ontoform` of the requested version
+  already on `PATH` is still used as it is (`action/resolve.sh:53-58`, `README.md:231-233`):
+  this repository's own workflow keeps testing the binary built from the pull request
+  (`.github/workflows/ontology-diff.yml:31-32`) even after a release of that version exists. It reads `ONTOFORM_VERSION`
   (the resolved version), `RUNNER_OS` and `RUNNER_ARCH` (set by the runner, not inputs) and maps
   `Linux/X64`, `macOS/X64`, `macOS/ARM64`, `Windows/X64` to the four targets. For a mapped pair
   it downloads `https://github.com/DKDVE/ontoform/releases/download/v<version>/<archive>` and
   `SHA256SUMS` with `curl -fsSL` (no token: the release is public), checks the archive's
-  SHA-256 against its line, extracts the binary into `$RUNNER_TEMP/ontoform-bin`, adds that
+  SHA-256 against its line (`sha256sum` where present, as on Linux and in Git Bash on
+  Windows, else `shasum -a 256`, as on macOS; neither present fails the run), extracts the binary into `$RUNNER_TEMP/ontoform-bin` (`tar -xzf`; on Windows `7z x`,
+  preinstalled on `windows-2025`), adds that
   directory to `$GITHUB_PATH`, and writes `downloaded=true`. For any other pair, or a version
   with no release (HTTP 404), it writes `downloaded=false` and the existing cache-and-`cargo
-  install` steps run (`action.yml:56-76`, now also conditioned on
-  `steps.download.outputs.downloaded != 'true'`). A checksum mismatch fails the run; it is not
-  a fallback. The check proves the archive matches the `SHA256SUMS` published with it, not who
+  install` steps run (`action.yml:56-77`, now also conditioned on
+  `steps.download.outputs.downloaded != 'true'`). A checksum mismatch, or a download error other than
+  HTTP 404, fails the run; neither is a fallback. The check proves the archive matches the `SHA256SUMS` published with it, not who
   built it; the README says so. The prebuilt binary has the default features; `check` and
   `diff` behave the same in every build. `tests/action.rs`: the new line joins `ALLOWED_RUNS`
-  (`tests/action.rs:45`); `action_scripts_behave` gains cases with a stub `curl` (each mapped
-  pair, an unmapped pair, a 404, a bad checksum).
+  (`tests/action.rs:45`); `download.sh` joins `scripts()` (`tests/action.rs:283`), so
+  `check_env_covers_scripts` covers it; `action_scripts_behave` gains cases with a stub `curl`
+  (each mapped pair, an unmapped pair, a 404, another HTTP error, a bad checksum); and
+  `action_yml_shape_pins_and_permissions` checks that the download step carries the
+  `installed != 'true'` condition. The README's Action section (`README.md:228-230`), which
+  says the Action always runs `cargo install`, is rewritten to say it downloads the prebuilt
+  binary on the four runner types and installs with `cargo install` elsewhere.
 
 ### Release order (decisions 5 and 6)
 
@@ -527,9 +564,8 @@ the replay steps. `ontoform check` is untouched.
 
 ### Binary size and build time
 
-No dependency is added; `Cargo.lock` is unchanged. The binary's code is the same, so its size
-is not expected to change; P5 measures it on the branch before and after and both numbers go
-into Measurements. P1 compiles the module tree twice in the repository; the cold `cargo build`
+No dependency is added; `Cargo.lock` is unchanged. P5 measures the stripped release binary on
+the branch before and after, and both numbers go into Measurements. P1 compiles the module tree twice in the repository; the cold `cargo build`
 time and the cold gate time are measured before and after and recorded. The published crate
 compiles it once.
 
@@ -555,7 +591,9 @@ Each commits on its own, tests first where there is a test.
     and the person's runs, and `Ready to merge` needs every criterion — unless the person
     decides otherwise for this item, since AC5 and AC10 can only be met after the merge
     (Plan risks).
-12. **Person, after the release:** AC10's runs, one test pull request per runner
+12. **Person, after the release:** AC10's runs, in a scratch repository using the example
+    workflow (no `ontoform` on `PATH` beforehand; this repository's own workflow installs one
+    from source, so P10 would rightly skip the download there), one test pull request per runner
     (`ubuntu-24.04`, `macos-15-intel`, `macos-15`, `windows-2025`), each log showing the
     download and no build, and one on `ubuntu-24.04-arm` showing the `cargo install` fallback.
 
