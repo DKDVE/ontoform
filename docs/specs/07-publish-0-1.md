@@ -720,7 +720,13 @@ command under `unshare -rn` with `CARGO_NET_OFFLINE=true` and no `*_API_KEY` or
 block. (A first run at `1c54b45` failed in the test itself: it read `HEAD` after cloning while
 later commits were being made. Fixed in `440ac95`.)
 
-**Preflight (release sequence)** at PREFLIGHT_COMMIT: PREFLIGHT
+**Preflight (release sequence)**, `scripts/release/preflight.sh` at `d2f61df`. Pass: clean tree;
+version is 0.1.0; no tag `v0.1.0` locally or on `origin`; the gate with `--locked`; the package
+check (AC1); the replay check (AC9); the crate name `ontoform` is free on crates.io (HTTP 404).
+Fail, as expected before the merge: `HEAD` is not `origin/main` (`origin/main` is `3e16bf9`).
+Fail, needing the person: the install check (AC2; no Docker daemon on this machine), and
+dag-agent's README on its default branch does not yet state that cache-key derivation changes
+only in a minor version (decision 1; a separate change in the dag-agent repository).
 
 ### Build notes
 
