@@ -18,7 +18,7 @@ description = "A request for payment under a policy."
 
 [[concepts.attributes]]
 name = "status"
-column = "Claim_Status_Code"
+column = "No_Such_Column"
 description = "The claim's status code."
 
 [[concepts]]
