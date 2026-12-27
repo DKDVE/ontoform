@@ -53,8 +53,16 @@ runs:
         ONTOFORM_ONTOLOGY: ${{ inputs.ontology }}
         ONTOFORM_BASE_REF: ${{ inputs.base-ref }}
       run: bash "$GITHUB_ACTION_PATH/action/resolve.sh"
-    - id: cache
+    # The prebuilt binary of the release, on the four runner types it is built for (spec 07,
+    # P10). Any other runner, or a version with no release, falls back to cargo install below.
+    - id: download
       if: steps.resolve.outputs.installed != 'true'
+      shell: bash
+      env:
+        ONTOFORM_VERSION: ${{ steps.resolve.outputs.version }}
+      run: bash "$GITHUB_ACTION_PATH/action/download.sh"
+    - id: cache
+      if: steps.resolve.outputs.installed != 'true' && steps.download.outputs.downloaded != 'true'
       uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         # ontoform.exe on Windows runners.
@@ -62,12 +70,12 @@ runs:
           ~/.cargo/bin/ontoform
           ~/.cargo/bin/ontoform.exe
         key: ontoform-${{ steps.resolve.outputs.version }}-nodefault-${{ runner.os }}-${{ runner.arch }}
-    - if: steps.resolve.outputs.installed != 'true' && steps.cache.outputs.cache-hit != 'true'
+    - if: steps.resolve.outputs.installed != 'true' && steps.download.outputs.downloaded != 'true' && steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         VERSION: ${{ steps.resolve.outputs.version }}
       run: cargo install --locked ontoform --version "$VERSION" --no-default-features
-    - if: steps.resolve.outputs.installed != 'true' && steps.cache.outputs.cache-hit != 'true'
+    - if: steps.resolve.outputs.installed != 'true' && steps.download.outputs.downloaded != 'true' && steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         # ontoform.exe on Windows runners.
