@@ -1,0 +1,460 @@
+//! Spec 07: the release workflow, the pins and permissions of every workflow, and the
+//! placeholder SHA of the example workflow (plan decisions P6, P7, P9). Needs no feature.
+//!
+//! The YAML files are read as text with line checks, as `tests/ci.rs` and `tests/action.rs` do;
+//! each check has a test that it rejects a broken variant.
+
+mod workflow_text;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use workflow_text::{check_no_expressions_in_run, indent, is_pinned, top_level_block, uses_lines};
+
+/// The repository root.
+const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+
+/// The release workflow (P6).
+const RELEASE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/.github/workflows/release.yml");
+
+/// The example workflow, whose `uses:` line holds the placeholder until item 17's pin commit.
+const EXAMPLE: &str = "examples/github-action/ontology-diff.yml";
+
+/// The four targets of 07.3 with their runners, in the workflow's order.
+const MATRIX: [(&str, &str); 4] = [
+    ("x86_64-unknown-linux-gnu", "ubuntu-24.04"),
+    ("x86_64-apple-darwin", "macos-15-intel"),
+    ("aarch64-apple-darwin", "macos-15"),
+    ("x86_64-pc-windows-msvc", "windows-2025"),
+];
+
+/// The file at `path`; panics with the path if it cannot be read.
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+}
+
+/// Every workflow file of this repository, the example workflows and `action.yml`, sorted.
+fn workflow_files() -> Vec<PathBuf> {
+    let root = Path::new(ROOT);
+    let mut files = vec![root.join("action.yml")];
+    for dir in [".github/workflows", "examples/github-action"] {
+        for entry in std::fs::read_dir(root.join(dir)).unwrap_or_else(|e| panic!("{dir}: {e}")) {
+            files.push(entry.unwrap_or_else(|e| panic!("{e}")).path());
+        }
+    }
+    files.sort();
+    files
+}
+
+/// Decision 3: every `uses:` other than `./` is pinned to a full SHA with its version.
+fn check_pinned(text: &str) -> Result<(), String> {
+    let unpinned: Vec<&str> = uses_lines(text)
+        .into_iter()
+        .filter(|line| {
+            let value = line.replace('"', "");
+            let value = value.split("uses:").nth(1).unwrap_or("").trim().to_string();
+            value != "./" && !is_pinned(line)
+        })
+        .collect();
+    if unpinned.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("not pinned to a SHA with a version: {unpinned:?}"))
+    }
+}
+
+/// The lines of the job `name` under `jobs:`, up to the next job.
+fn job<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
+    let header = format!("  {name}:");
+    let mut lines = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if inside {
+            let other_job = indent(line) == 2 && line.trim_end().ends_with(':');
+            if other_job || (!line.is_empty() && indent(line) == 0) {
+                break;
+            }
+            lines.push(line);
+        } else if line == header {
+            inside = true;
+        }
+    }
+    lines
+}
+
+/// Decision 3: across `files` (name, text), `contents: write` appears exactly once, in
+/// `release.yml`'s `release` job, and `release.yml`'s top-level permissions are exactly
+/// `contents: read`.
+fn check_contents_write(files: &[(String, String)]) -> Result<(), String> {
+    let mut writes = Vec::new();
+    for (name, text) in files {
+        let count = text
+            .lines()
+            .filter(|l| l.replace(['"', '\''], "").contains("contents: write"))
+            .count();
+        if count > 0 {
+            writes.push((name.as_str(), count));
+        }
+    }
+    if writes != [("release.yml", 1)] {
+        return Err(format!("contents: write appears in {writes:?}"));
+    }
+    let Some((_, release)) = files.iter().find(|(n, _)| n == "release.yml") else {
+        return Err("no release.yml".to_string());
+    };
+    if !job(release, "release")
+        .iter()
+        .any(|l| l.trim() == "contents: write")
+    {
+        return Err("contents: write is not in the release job".to_string());
+    }
+    let top = top_level_block(release, "permissions");
+    if top != ["permissions:", "  contents: read"] {
+        return Err(format!("release.yml's top-level permissions are {top:?}"));
+    }
+    Ok(())
+}
+
+/// The `(target, os)` pairs of the build matrix, in order.
+fn matrix(text: &str) -> Vec<(String, String)> {
+    let mut pairs = Vec::new();
+    let mut target: Option<String> = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(t) = line.strip_prefix("- target: ") {
+            target = Some(t.to_string());
+        } else if let Some(os) = line.strip_prefix("os: ") {
+            if let Some(t) = target.take() {
+                pairs.push((t, os.to_string()));
+            }
+        }
+    }
+    pairs
+}
+
+/// P6: the shape of `release.yml`.
+fn check_release_shape(text: &str) -> Result<(), String> {
+    let on = top_level_block(text, "on");
+    if on != ["on:", "  push:", "    tags: ['v*']"] {
+        return Err(format!(
+            "the on: block is {on:?}, not the v* tag push alone"
+        ));
+    }
+    let pairs = matrix(text);
+    let expected: Vec<(String, String)> = MATRIX
+        .iter()
+        .map(|(t, o)| (t.to_string(), o.to_string()))
+        .collect();
+    if pairs != expected {
+        return Err(format!("the matrix is {pairs:?}"));
+    }
+    let toolchains: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("toolchain:"))
+        .map(str::trim)
+        .collect();
+    if toolchains != ["1.97.1"] {
+        return Err(format!("the toolchain is {toolchains:?}, not 1.97.1"));
+    }
+    let required = [
+        (
+            "a tag-equals-version step",
+            "if [ \"$TAG\" != \"v$version\" ]; then",
+        ),
+        (
+            "the smoke step",
+            "\"$bin\" check examples/acme/ontology.toml --ddl bench/acme/DDL/ACME_small.ddl",
+        ),
+        (
+            "the --locked release build",
+            "cargo build --locked --release --target \"$TARGET\"",
+        ),
+        ("SHA256SUMS", "sha256sum -- *.tar.gz *.zip >SHA256SUMS"),
+        (
+            "a draft release of an existing tag",
+            "gh release create \"$TAG\" --verify-tag --draft --title \"$TAG\"",
+        ),
+        (
+            "a checkout without a stored token",
+            "persist-credentials: false",
+        ),
+    ];
+    for (what, needle) in required {
+        if !text.contains(needle) {
+            return Err(format!("no {what} (`{needle}`)"));
+        }
+    }
+    if uses_lines(text).iter().any(|l| l.contains("rust-cache")) {
+        return Err("the release workflow restores a rust-cache".to_string());
+    }
+    check_no_expressions_in_run(text)
+}
+
+/// Decision 3, P7: every workflow, the examples and `action.yml` pin every action.
+#[test]
+fn every_workflow_pinned() {
+    let files = workflow_files();
+    assert!(files.len() >= 5, "{files:?}");
+    for path in files {
+        if let Err(e) = check_pinned(&read(&path)) {
+            panic!("{}: {e}", path.display());
+        }
+    }
+}
+
+/// Decision 3, P7: only the release job may write the repository's contents.
+#[test]
+fn contents_write_only_in_release() {
+    let files: Vec<(String, String)> = workflow_files()
+        .iter()
+        .map(|p| {
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned());
+            (name.unwrap_or_default(), read(p))
+        })
+        .collect();
+    if let Err(e) = check_contents_write(&files) {
+        panic!("{e}");
+    }
+}
+
+/// P6, P7: the release workflow's trigger, matrix, toolchain and steps.
+#[test]
+fn release_workflow_shape() {
+    if let Err(e) = check_release_shape(&read(Path::new(RELEASE))) {
+        panic!("{RELEASE}: {e}");
+    }
+}
+
+/// Each check above rejects a file that breaks its rule (item 12's P3).
+#[test]
+fn checks_reject_bad_variants() {
+    let release = read(Path::new(RELEASE));
+    assert_eq!(check_release_shape(&release), Ok(()));
+    let bad_shapes = [
+        (
+            "branch trigger",
+            release.replace("    tags: ['v*']\n", "    tags: ['v*']\n    branches: [main]\n"),
+        ),
+        (
+            "workflow_dispatch",
+            release.replace("on:\n  push:\n", "on:\n  workflow_dispatch:\n  push:\n"),
+        ),
+        (
+            "a target dropped",
+            release.replace(
+                "          - target: aarch64-apple-darwin\n            os: macos-15\n",
+                "",
+            ),
+        ),
+        ("stable toolchain", release.replace("toolchain: 1.97.1", "toolchain: stable")),
+        (
+            "no tag check",
+            release.replace("if [ \"$TAG\" != \"v$version\" ]; then", "if false; then"),
+        ),
+        (
+            "no smoke check",
+            release.replace("\"$bin\" check examples/acme", "\"$bin\" --version # examples/acme"),
+        ),
+        ("no --locked", release.replace("cargo build --locked --release", "cargo build --release")),
+        ("no checksums", release.replace("sha256sum -- ", "ls -- ")),
+        ("no --verify-tag", release.replace("--verify-tag ", "")),
+        ("no --draft", release.replace("--draft ", "")),
+        (
+            "stored token",
+            release.replace("persist-credentials: false", "persist-credentials: true"),
+        ),
+        (
+            "rust-cache",
+            release.replace(
+                "      - name: Build\n",
+                "      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3\n      - name: Build\n",
+            ),
+        ),
+        (
+            "expression in run",
+            release.replace("cat SHA256SUMS", "echo ${{ github.ref_name }}"),
+        ),
+    ];
+    for (what, bad) in bad_shapes {
+        assert_ne!(bad, release, "{what}: the variant changes nothing");
+        assert!(check_release_shape(&bad).is_err(), "{what}");
+    }
+
+    assert_eq!(check_pinned(&release), Ok(()));
+    let by_tag = release.replace("@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2", "@v8");
+    assert_ne!(by_tag, release);
+    assert!(check_pinned(&by_tag).is_err(), "by tag");
+
+    let others = vec![
+        (
+            "ci.yml".to_string(),
+            "permissions:\n  contents: read\n".to_string(),
+        ),
+        ("release.yml".to_string(), release.clone()),
+    ];
+    assert_eq!(check_contents_write(&others), Ok(()));
+    let bad_permissions = [
+        (
+            "write in another workflow",
+            vec![
+                (
+                    "ci.yml".to_string(),
+                    "permissions:\n  contents: write\n".to_string(),
+                ),
+                ("release.yml".to_string(), release.clone()),
+            ],
+        ),
+        (
+            "another top-level permission",
+            vec![(
+                "release.yml".to_string(),
+                release.replace(
+                    "permissions:\n  contents: read\n",
+                    "permissions:\n  contents: read\n  packages: read\n",
+                ),
+            )],
+        ),
+        (
+            "write in the build job",
+            vec![(
+                "release.yml".to_string(),
+                release
+                    .replace("    permissions:\n      contents: write\n", "")
+                    .replace(
+                        "    runs-on: ${{ matrix.os }}\n",
+                        "    runs-on: ${{ matrix.os }}\n    permissions:\n      contents: write\n",
+                    ),
+            )],
+        ),
+        (
+            "write twice",
+            vec![(
+                "release.yml".to_string(),
+                release.replace(
+                    "    runs-on: ${{ matrix.os }}\n",
+                    "    runs-on: ${{ matrix.os }}\n    permissions:\n      contents: write\n",
+                ),
+            )],
+        ),
+    ];
+    for (what, files) in bad_permissions {
+        assert!(check_contents_write(&files).is_err(), "{what}");
+    }
+
+    let tracked = vec![
+        (EXAMPLE.to_string(), example_line(&"0".repeat(40))),
+        ("README.md".to_string(), "text\n".to_string()),
+    ];
+    assert_eq!(placeholder_hits(&tracked), Vec::<String>::new());
+    for (what, files) in [
+        (
+            "in another file",
+            vec![("src/x.rs".to_string(), format!("// {}\n", "0".repeat(40)))],
+        ),
+        (
+            "on another line of the example",
+            vec![(
+                EXAMPLE.to_string(),
+                format!("{}# {}\n", example_line("a"), "0".repeat(40)),
+            )],
+        ),
+    ] {
+        assert!(!placeholder_hits(&files).is_empty(), "{what}");
+    }
+    // A longer hex run holding 40 zeros is not the placeholder.
+    let hash = vec![("x.txt".to_string(), format!("{}a\n", "0".repeat(40)))];
+    assert!(placeholder_hits(&hash).is_empty());
+}
+
+/// The example's `uses:` line pinned to `sha`.
+fn example_line(sha: &str) -> String {
+    format!("      - uses: DKDVE/ontoform@{sha} # v0.1.0\n")
+}
+
+/// Every place in `files` (path, text) with a run of exactly 40 `0` characters bounded by
+/// non-hex characters, other than on the example's `uses: DKDVE/ontoform@` line (P9).
+fn placeholder_hits(files: &[(String, String)]) -> Vec<String> {
+    // Built at run time, so this file never holds the run it looks for.
+    let zeros = "0".repeat(40);
+    let mut hits = Vec::new();
+    for (path, text) in files {
+        for (i, line) in text.lines().enumerate() {
+            let allowed =
+                path == EXAMPLE && line.trim_start().starts_with("- uses: DKDVE/ontoform@");
+            let bytes = line.as_bytes();
+            let mut from = 0;
+            while let Some(found) = line[from..].find(&zeros) {
+                let start = from + found;
+                let end = start + zeros.len();
+                let before = start.checked_sub(1).map(|j| bytes[j]);
+                let after = bytes.get(end).copied();
+                let bounded = |b: Option<u8>| !b.is_some_and(|b| b.is_ascii_hexdigit());
+                if bounded(before) && bounded(after) && !allowed {
+                    hits.push(format!("{path}:{}", i + 1));
+                }
+                from = start + 1;
+            }
+        }
+    }
+    hits
+}
+
+/// Every tracked file that reads as text, with its path relative to the root.
+fn tracked_text_files() -> Vec<(String, String)> {
+    let output = Command::new("git")
+        .args(["ls-files", "-z"])
+        .current_dir(ROOT)
+        .output()
+        .unwrap_or_else(|e| panic!("git ls-files: {e}"));
+    assert!(output.status.success(), "git ls-files failed");
+    String::from_utf8_lossy(&output.stdout)
+        .split('\0')
+        .filter(|p| !p.is_empty())
+        .filter_map(|p| {
+            let text = std::fs::read_to_string(Path::new(ROOT).join(p)).ok()?;
+            Some((p.to_string(), text))
+        })
+        .collect()
+}
+
+/// Open question 5, P9: no 40-zero SHA anywhere but on the example's `uses:` line, until item
+/// 17's pin commit replaces it there too.
+#[test]
+fn no_placeholder_sha_outside_example() {
+    let files = tracked_text_files();
+    assert!(
+        files.iter().any(|(p, _)| p == EXAMPLE),
+        "{EXAMPLE} is not tracked"
+    );
+    let hits = placeholder_hits(&files);
+    assert!(hits.is_empty(), "a 40-zero SHA in: {hits:?}");
+}
+
+/// Open question 5, P9: the example pins the Action to the commit of the release of
+/// `Cargo.toml`'s version.
+#[test]
+#[ignore = "un-ignored by the pin commit after the v0.1.0 tag (spec 07, P9)"]
+fn example_pinned_to_release() {
+    let manifest = read(&Path::new(ROOT).join("Cargo.toml"));
+    let version = manifest
+        .lines()
+        .find_map(|l| l.strip_prefix("version = \""))
+        .and_then(|v| v.strip_suffix('"'))
+        .unwrap_or_else(|| panic!("no version in Cargo.toml"));
+    let example = read(&Path::new(ROOT).join(EXAMPLE));
+    let line = example
+        .lines()
+        .find(|l| l.trim_start().starts_with("- uses: DKDVE/ontoform@"))
+        .unwrap_or_else(|| panic!("{EXAMPLE} has no `uses: DKDVE/ontoform@` line"));
+    let after = line.split_once('@').map_or("", |(_, a)| a);
+    let sha = after.get(..40).unwrap_or("");
+    assert!(
+        sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()),
+        "{line}"
+    );
+    assert!(
+        sha.bytes().any(|b| b != b'0'),
+        "still the placeholder: {line}"
+    );
+    assert_eq!(&after[40..], format!(" # v{version}"), "{line}");
+}

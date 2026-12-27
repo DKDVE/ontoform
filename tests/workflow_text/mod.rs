@@ -1,5 +1,6 @@
 //! Line checks on workflow and action YAML files this repository writes, shared by
-//! `tests/ci.rs` (spec 12) and `tests/action.rs` (spec 06, plan decision P13).
+//! `tests/ci.rs` (spec 12), `tests/action.rs` (spec 06, plan decision P13) and
+//! `tests/release.rs` (spec 07, P7).
 
 #![allow(dead_code)]
 
@@ -53,4 +54,44 @@ pub fn is_pinned(line: &str) -> bool {
         .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
     let rest = &after[40..];
     hex && rest.starts_with(" # v") && rest[4..].starts_with(|c: char| c.is_ascii_digit())
+}
+
+/// The number of leading spaces.
+pub fn indent(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+/// P17: no `run:` value or block, in any YAML form, contains `${{`.
+pub fn check_no_expressions_in_run(text: &str) -> Result<(), String> {
+    let lines: Vec<&str> = text.lines().collect();
+    for (i, line) in lines.iter().enumerate() {
+        let plain = line.replace(['"', '\''], "");
+        if plain.trim_start().starts_with('#') {
+            continue;
+        }
+        let Some(column) = plain.find("run:") else {
+            continue;
+        };
+        // `runs:` and other keys merely ending in `run` are not `run:`.
+        let before = plain[..column].chars().last();
+        if !matches!(before, None | Some(' ' | '{' | '-' | ',')) {
+            continue;
+        }
+        if plain[column..].contains("${{") {
+            return Err(format!("line {}: an expression in run: `{line}`", i + 1));
+        }
+        for (j, next) in lines.iter().enumerate().skip(i + 1) {
+            if !next.trim().is_empty() && indent(next) <= column {
+                break;
+            }
+            if next.contains("${{") {
+                return Err(format!(
+                    "line {}: an expression in the run: block of line {}",
+                    j + 1,
+                    i + 1
+                ));
+            }
+        }
+    }
+    Ok(())
 }

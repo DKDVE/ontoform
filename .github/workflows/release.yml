@@ -1,0 +1,109 @@
+name: Release
+
+# Builds the prebuilt binaries of a `v*` tag on native runners, one per target, and attaches
+# them with a SHA256SUMS file to a draft GitHub Release (spec 07, plan decision P6). The person
+# publishes the draft (item 17). Nothing else triggers this workflow.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# Every action is pinned to a full commit SHA, with its version as a comment (spec 12). Every
+# value from the event reaches `run:` through `env:` (spec 06, P17). No rust-cache: a release
+# build restores no cache that a pull-request run could have written.
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-24.04
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+          - target: aarch64-apple-darwin
+            os: macos-15
+          - target: x86_64-pc-windows-msvc
+            os: windows-2025
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          # The declared MSRV, the toolchain the install check of AC2 uses.
+          toolchain: 1.97.1
+          targets: ${{ matrix.target }}
+      - name: Tag equals the crate version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ "$TAG" != "v$version" ]; then
+            printf '::error::tag %s is not v%s, the version in Cargo.toml\n' "$TAG" "$version"
+            exit 1
+          fi
+          printf 'VERSION=%s\n' "$version" >>"$GITHUB_ENV"
+      - name: Build
+        run: cargo build --locked --release --target "$TARGET"
+      - name: Smoke test
+        run: |
+          bin=target/$TARGET/release/ontoform
+          if [ -f "$bin.exe" ]; then bin=$bin.exe; fi
+          help=$("$bin" --help)
+          for cmd in check extract serve export diff; do
+            printf '%s\n' "$help" | grep -Eq "^  $cmd( |$)" || { printf '::error::--help lacks %s\n' "$cmd"; exit 1; }
+          done
+          "$bin" check examples/acme/ontology.toml --ddl bench/acme/DDL/ACME_small.ddl
+      - name: Archive
+        run: |
+          name=ontoform-$VERSION-$TARGET
+          mkdir -p "dist/$name"
+          cp LICENSE README.md "dist/$name/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "target/$TARGET/release/ontoform.exe" "dist/$name/"
+            (cd dist && 7z a -tzip "$name.zip" "$name")
+          else
+            cp "target/$TARGET/release/ontoform" "dist/$name/"
+            tar -C dist -czf "dist/$name.tar.gz" "$name"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ontoform-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Draft release
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum -- *.tar.gz *.zip >SHA256SUMS
+          cat SHA256SUMS
+          # --verify-tag: never create a tag the person did not push. --draft: the person
+          # publishes the release.
+          gh release create "$TAG" --verify-tag --draft --title "$TAG" -- *.tar.gz *.zip SHA256SUMS
