@@ -17,6 +17,9 @@ struct Cli {
 enum Command {
     /// Validate an ontology against the DDL. Never calls an LLM or the network.
     Check(check::CheckArgs),
+    /// Show what changed between two ontology files, in business terms. Exit 0 when nothing
+    /// changed, 1 when something did, 2 on an error. Never calls an LLM or the network.
+    Diff(diff::DiffArgs),
     /// Write the ontology as RDF/OWL and its R2RML mapping, both in Turtle, into --out-dir.
     /// Takes no DDL; never calls an LLM or the network.
     Export(export::ExportArgs),
@@ -45,6 +48,7 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> anyhow::Result<u8> {
     match cli.command {
         Command::Check(args) => check::run(&args),
+        Command::Diff(args) => diff::run(&args),
         Command::Export(args) => export::run(&args),
         Command::Eval(args) => eval::run(args).map(|()| 0),
         Command::Extract(args) => extract::run(args).map(|()| 0),
@@ -52,12 +56,13 @@ fn run(cli: Cli) -> anyhow::Result<u8> {
     }
 }
 
-/// The exit code for `error`: 2 for an input `check` cannot read, the harness's own code when
-/// it has one, else 1.
+/// The exit code for `error`: 2 for an input `check` cannot read and for any error of `diff`,
+/// the harness's own code when it has one, else 1.
 fn exit_code(error: &anyhow::Error) -> u8 {
     if error
         .downcast_ref::<ontoform::check::CheckError>()
         .is_some()
+        || error.downcast_ref::<ontoform::diff::DiffError>().is_some()
     {
         return 2;
     }
@@ -124,6 +129,91 @@ mod check {
             .and_then(|()| stdout.flush())
             .context("writing the diagnostics")?;
         Ok(exit_code(&diagnostics, args.deny_warnings))
+    }
+}
+
+/// `ontoform diff` (spec 06). In every build: it has no Cargo feature.
+mod diff {
+    use std::io::Write;
+    use std::path::{Path, PathBuf};
+
+    use clap::{Args, ValueEnum};
+    use ontoform::check::load_ontology;
+    use ontoform::diff::{diff_labelled, render_json, render_markdown, render_text, DiffError};
+    use ontoform::ontology::{Ontology, Parsed};
+
+    /// How the changes are printed.
+    #[derive(Debug, Clone, Copy, ValueEnum)]
+    pub enum Format {
+        /// One line per change, with indented lines for changed fields.
+        Text,
+        /// A Markdown list, as posted on a pull request.
+        Markdown,
+        /// JSON Lines: one object per change (docs/diff.schema.json).
+        Json,
+    }
+
+    /// Flags of `ontoform diff`.
+    #[derive(Debug, Args)]
+    pub struct DiffArgs {
+        /// The old ontology file, such as the pull request's base version.
+        old: PathBuf,
+        /// The new ontology file.
+        new: PathBuf,
+        /// The output format.
+        #[arg(long, value_enum, default_value_t = Format::Text)]
+        format: Format,
+    }
+
+    /// Compares the two files, prints notes on stderr and the changes on stdout, and returns 1
+    /// when there is a change, else 0. Every error exits 2 (AC4): unreadable or unparseable
+    /// files are a `CheckError`, the rest a `DiffError`.
+    pub fn run(args: &DiffArgs) -> anyhow::Result<u8> {
+        let old = load(&args.old)?;
+        let new = load(&args.new)?;
+        let (old_label, new_label) = (
+            args.old.display().to_string(),
+            args.new.display().to_string(),
+        );
+        let diff = match diff_labelled(&old, &old_label, &new, &new_label) {
+            Ok(diff) => diff,
+            Err(DiffError::Invalid(errors)) => {
+                // One `error:` line per problem; stdout stays empty.
+                let text: String = errors.iter().map(|e| format!("error: {e}\n")).collect();
+                write_all(&mut std::io::stderr().lock(), &text)?;
+                return Ok(2);
+            }
+            Err(other) => return Err(other.into()),
+        };
+        let notes: String = diff.notes.iter().map(|n| format!("note: {n}\n")).collect();
+        write_all(&mut std::io::stderr().lock(), &notes)?;
+        let text = match args.format {
+            Format::Text => render_text(&diff),
+            Format::Markdown => render_markdown(&diff),
+            Format::Json => render_json(&diff),
+        };
+        write_all(&mut std::io::stdout().lock(), &text)?;
+        Ok(u8::from(!diff.changes.is_empty()))
+    }
+
+    /// Reads one file; a format other than 1 counts as failing to parse (P6, AC4).
+    fn load(file: &Path) -> anyhow::Result<Ontology> {
+        let (_, parsed) = load_ontology(file)?;
+        match parsed {
+            Parsed::Supported(ontology) => Ok(ontology),
+            Parsed::Unsupported { found, .. } => Err(DiffError::Unsupported {
+                file: file.display().to_string(),
+                found,
+            }
+            .into()),
+        }
+    }
+
+    /// Writes and flushes `text`; a failure is a `DiffError` (exit 2, not 1).
+    fn write_all(out: &mut dyn Write, text: &str) -> Result<(), DiffError> {
+        out.write_all(text.as_bytes())?;
+        out.flush()?;
+        Ok(())
     }
 }
 

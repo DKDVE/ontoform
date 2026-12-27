@@ -1,0 +1,99 @@
+format = 1
+name = "base"
+base_iri = "https://example.com/base#"
+description = "Every kind of change."
+
+[[concepts]]
+name = "claim"
+table = "Claim"
+key = ["Line", "Claim_Id"]
+description = "A request for payment under a policy."
+
+[[concepts.attributes]]
+name = "status"
+column = "Status"
+values = { O = "Opened", C = "Closed", P = "Pending" }
+description = "The claim's status."
+
+[[concepts.attributes]]
+name = "reported_on"
+renamed_from = "reported"
+column = "Reported_Date"
+
+[[concepts.attributes]]
+name = "channel"
+column = "Channel_Code"
+
+[[concepts.attributes]]
+name = "kind"
+column = "Kind_Code"
+values = { A = "" }
+
+[[concepts]]
+name = "contract"
+renamed_from = "policy"
+table = "Contract"
+key = ["Policy_Id"]
+description = "A contract of insurance."
+
+[[relationships]]
+name = "claim_policy"
+from = "claim"
+to = "policy"
+cardinality = "many-to-one"
+join = [{ from = "Policy_Id", to = "Contract_Id" }]
+description = "The policy a claim is made under."
+
+[[metrics]]
+name = "open_claims"
+concept = "claim"
+aggregation = "count"
+measure = "Claim_Number"
+filter = "Status_Code = 'O'"
+grain = ["status", "channel"]
+description = "Claims not yet closed, per status."
+
+[[rules]]
+name = "closed_has_date"
+statement = "Every closed claim has a close date."
+predicate = "Status_Code <> 'C' OR Close_Date IS NOT NULL"
+description = "Closure needs a date."
+
+[[concepts]]
+name = "broker"
+table = "Broker"
+
+[[relationships]]
+name = "broker_contract"
+from = "broker"
+to = "contract"
+cardinality = "many-to-many"
+
+[[relationships]]
+name = "claim_same"
+renamed_from = "claim_self"
+from = "claim"
+to = "claim"
+cardinality = "one-to-one"
+
+[[metrics]]
+name = "claim_total"
+concept = "claim"
+aggregation = "count"
+measure = "Claim_Id"
+
+[[metrics]]
+name = "claims_closed"
+renamed_from = "closed_claims"
+concept = "claim"
+aggregation = "count"
+measure = "Claim_Id"
+
+[[rules]]
+name = "positive_amount"
+statement = "Amounts are positive."
+
+[[rules]]
+name = "rule_y"
+renamed_from = "rule_x"
+statement = "Rule x."

@@ -1,0 +1,12 @@
+[[concepts]]
+name = "claim"
+table = "Claim"
+
+[[concepts]]
+name = "policy"
+table = "Policy"
+
+[[concepts.attributes]]
+name = "state"
+renamed_from = "status"
+column = "Status"

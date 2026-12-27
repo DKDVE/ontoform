@@ -197,6 +197,46 @@ never renamed or removed. "Needs DDL" codes are skipped by the schema-free check
 | `unknown-sql-column` | error | yes | a filter or predicate names a column that is in no table it can refer to |
 <!-- codes:end -->
 
+## Pull request diffs
+
+`ontoform diff` compares two versions of an ontology and prints what changed in business terms:
+a concept renamed, an attribute added, a code's meaning changed, a relationship's cardinality
+changed. Run `check` first, so the new version is valid, then `diff`:
+
+```bash
+ontoform check ontology.toml --ddl schema.sql
+ontoform diff base.toml ontology.toml
+```
+
+Entries are matched by name within their kind, and the order of entries and fields in the file is
+not a change. A rename is reported only when the renamed entry says so with
+`renamed_from = "<old name>"`; without it, a new name is one removal and one addition. `--format
+markdown` prints a list ready for a pull request comment, and `--format json` prints JSON Lines,
+one object per change, described by [`docs/diff.schema.json`](docs/diff.schema.json). Notes, such
+as a `renamed_from` left over from an earlier rename, go to stderr. Exit codes: 0 when nothing
+changed, 1 when something did, 2 when a file is missing or does not parse, or a `renamed_from`
+names nothing. Like `check`, `diff` never calls an LLM or the network.
+
+The GitHub Action at the root of this repository does both on a pull request: it runs
+`ontoform check` with the DDL, fetches the ontology at the pull request's base commit, runs
+`ontoform diff`, and posts the diff as one comment that later pushes update. An invalid ontology,
+or a `diff` error, fails the run. [`examples/github-action/ontology-diff.yml`](examples/github-action/ontology-diff.yml)
+is a workflow to copy. Its inputs are `version`, `ontology` (default `ontology.toml`), `ddl`
+(required), `base-ref` (default: the pull request's base commit; required outside a pull
+request), `deny-warnings` (default `false`) and `comment` (default `true`).
+
+- The Action installs ontoform with `cargo install --locked ontoform --version <version>
+  --no-default-features` and caches the binary. `version` defaults to the version of the
+  Action's release tag. Pinning the Action by commit SHA requires the `version` input.
+- If an `ontoform` that prints exactly that version is already on `PATH`, the Action uses it and
+  installs nothing. On GitHub-hosted runners nothing is there before the Action runs; on a
+  self-hosted runner, a local build of that version is used as it is.
+- On a pull request from a fork, the job's token cannot comment, so the Action posts no comment
+  and writes the diff to the job summary instead. The run still fails when `check` fails. Every
+  run writes the diff to the job summary.
+- The workflow needs `contents: read` and `pull-requests: write`, and nothing else. Do not run it
+  on `pull_request_target`, which gives code from a fork a token that can write.
+
 ## The experiment
 
 `ontoform eval` runs the same 44 questions from the

@@ -42,7 +42,7 @@ settle are in [BACKLOG.md](BACKLOG.md).
 | 03 | `eval`: baseline, generated and reference ontologies | [03-eval.md](03-eval.md) | Done |
 | 04 | `serve` over MCP | [04-serve-mcp.md](04-serve-mcp.md) | Done |
 | 05 | `export` to RDF/OWL (Turtle) | [05-export-turtle.md](05-export-turtle.md) | Done |
-| 06 | `diff` and a GitHub Action | [06-diff-github-action.md](06-diff-github-action.md) | Approved |
+| 06 | `diff` and a GitHub Action | [06-diff-github-action.md](06-diff-github-action.md) | Done |
 | 07 | Publish 0.1 | [07-publish-0-1.md](07-publish-0-1.md) | Approved |
 | 08 | Schema plus ontology arm | — | Not started |
 | 09 | Reference arm mapped to the SQLite copy | — | Not started |

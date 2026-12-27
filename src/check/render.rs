@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 use super::Diagnostic;
+use crate::json::json_string;
 
 /// One line per diagnostic: `<file>:<line>:<column>: <severity>[<code>]: <message>` (01.15).
 pub fn render_human(file: &str, diagnostics: &[Diagnostic]) -> String {
@@ -40,40 +41,11 @@ pub fn render_json(file: &str, diagnostics: &[Diagnostic]) -> String {
     out
 }
 
-/// `text` as a JSON string: quotes, backslashes and control characters escaped.
-fn json_string(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if u32::from(c) < 0x20 || c == '\u{7f}' => {
-                let _ = write!(out, "\\u{:04x}", u32::from(c));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::check::Code;
     use crate::ontology::Pos;
-
-    #[test]
-    fn escapes_what_json_requires() {
-        assert_eq!(json_string("plain"), "\"plain\"");
-        assert_eq!(json_string("a\"b\\c"), "\"a\\\"b\\\\c\"");
-        assert_eq!(json_string("x\ny\u{1}"), "\"x\\ny\\u0001\"");
-        assert_eq!(json_string("é"), "\"é\"");
-    }
 
     #[test]
     fn human_lines_carry_file_position_and_code() {

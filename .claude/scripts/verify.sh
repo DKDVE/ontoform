@@ -74,6 +74,11 @@ step "no RDF crates in the shipped builds" no_rdf_in_builds
 # shellcheck disable=SC2086
 step "cargo test export (no default features)" cargo test $flags --no-default-features --test export --quiet
 
+# Spec 06: `diff` and the Action's scripts pass their tests in the build without features, the
+# one the Action installs.
+# shellcheck disable=SC2086
+step "cargo test diff and action (no default features)" cargo test $flags --no-default-features --test diff --test action --quiet
+
 # Spec 04, AC5: the serve code path (`mcp` alone) has nothing that can call an LLM or query a
 # database, and the serve tests pass in that build.
 no_llm_in_mcp_build() {
@@ -174,4 +179,4 @@ replay_eval() {
 }
 step "offline replay (eval)" replay_eval
 
-printf '\nverify: all checks passed (fmt, clippy, tests, check build, export build, serve build, MSRV, codes, replay)\n'
+printf '\nverify: all checks passed (fmt, clippy, tests, check build, export build, diff build, serve build, MSRV, codes, replay)\n'

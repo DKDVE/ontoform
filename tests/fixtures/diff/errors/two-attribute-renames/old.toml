@@ -1,0 +1,6 @@
+[[concepts]]
+name = "c"
+
+[[concepts.attributes]]
+name = "x"
+column = "X"

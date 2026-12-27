@@ -1,0 +1,263 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/DKDVE/ontoform/blob/main/docs/diff.schema.json",
+  "title": "One line of `ontoform diff --format json`",
+  "description": "`ontoform diff --format json` writes JSON Lines: one object per change, keys in the order change, name, concept, attribute, old_name, fields (spec 06, plan decision P9). This schema describes one line.",
+  "type": "object",
+  "properties": {
+    "change": {
+      "enum": [
+        "ontology-changed",
+        "concept-added",
+        "concept-removed",
+        "concept-renamed",
+        "concept-changed",
+        "attribute-added",
+        "attribute-removed",
+        "attribute-renamed",
+        "attribute-changed",
+        "value-added",
+        "value-removed",
+        "value-meaning-changed",
+        "relationship-added",
+        "relationship-removed",
+        "relationship-renamed",
+        "relationship-changed",
+        "metric-added",
+        "metric-removed",
+        "metric-renamed",
+        "metric-changed",
+        "rule-added",
+        "rule-removed",
+        "rule-renamed",
+        "rule-changed"
+      ],
+      "description": "What the change is."
+    },
+    "name": {
+      "type": "string",
+      "description": "The entry's name (the new one when the entry is in the new file), or the code for a value change. Absent for `ontology-changed`."
+    },
+    "concept": {
+      "type": "string",
+      "description": "The concept of an attribute or value change."
+    },
+    "attribute": {
+      "type": "string",
+      "description": "The attribute of a value change."
+    },
+    "old_name": {
+      "type": "string",
+      "description": "The old name of a renamed entry."
+    },
+    "fields": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/field"
+      },
+      "description": "The changed fields of a `*-changed` entry, or the meaning of a value (`meaning`)."
+    }
+  },
+  "required": [
+    "change"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "change": {
+            "const": "ontology-changed"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "name"
+              ]
+            },
+            {
+              "required": [
+                "concept"
+              ]
+            },
+            {
+              "required": [
+                "attribute"
+              ]
+            },
+            {
+              "required": [
+                "old_name"
+              ]
+            }
+          ]
+        },
+        "required": [
+          "fields"
+        ]
+      },
+      "else": {
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "change": {
+            "pattern": "-renamed$"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "old_name"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "old_name"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "change": {
+            "pattern": "-changed$"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "fields"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "change": {
+            "pattern": "^(attribute|value)-"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "concept"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "concept"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "change": {
+            "pattern": "^value-"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "attribute",
+          "fields"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "attribute"
+          ]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "field": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string",
+          "description": "The field's name in ontology.toml, or `meaning` for a value."
+        },
+        "old": {
+          "$ref": "#/$defs/value"
+        },
+        "new": {
+          "$ref": "#/$defs/value"
+        },
+        "note": {
+          "type": "string",
+          "description": "Present only for a reference that still names an entry this diff renames (plan decision P7)."
+        }
+      },
+      "required": [
+        "field",
+        "old",
+        "new"
+      ],
+      "additionalProperties": false
+    },
+    "value": {
+      "oneOf": [
+        {
+          "type": "null",
+          "description": "The field is absent."
+        },
+        {
+          "type": "string",
+          "description": "A string field; for `values`, the string `malformed: <reason>` when that side is malformed."
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "`key` (ordered) or `grain` (a set), as the file wrote it."
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "description": "A relationship's `join` pairs, as the file wrote them."
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "An attribute's `values`: code to meaning."
+        }
+      ]
+    }
+  }
+}
