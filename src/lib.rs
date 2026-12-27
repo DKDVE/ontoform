@@ -13,18 +13,4 @@
 
 #![warn(missing_docs)]
 
-#[cfg(feature = "eval")]
-pub mod bench;
-pub mod check;
-pub mod diff;
-pub mod export;
-#[cfg(feature = "extract")]
-pub mod extract;
-#[cfg(any(feature = "eval", feature = "extract"))]
-mod hash;
-mod json;
-pub mod model_name;
-pub mod ontology;
-pub mod schema;
-#[cfg(feature = "mcp")]
-pub mod serve;
+include!("modules.rs");

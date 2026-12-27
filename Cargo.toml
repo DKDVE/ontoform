@@ -85,6 +85,13 @@ eval = [
 # `ontoform serve` (spec 04): the ontology over MCP on stdio.
 mcp = ["dep:rmcp", "dep:tokio", "dep:serde_json"]
 
+# The binary does not run unit tests: the module tree it shares with the library through
+# `src/modules.rs` is tested once, in the library (spec 07, P1).
+[[bin]]
+name = "ontoform"
+path = "src/main.rs"
+test = false
+
 [[test]]
 name = "harness"
 required-features = ["eval"]
