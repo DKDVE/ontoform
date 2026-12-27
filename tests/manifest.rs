@@ -221,14 +221,20 @@ fn metadata_features_licences() {
 
     let deps = manifest["dependencies"].as_table().expect("[dependencies]");
     let dag = deps["dag-agent"].as_table().expect("dag-agent is a table");
-    assert_eq!(dag.get("optional").and_then(toml::Value::as_bool), Some(true));
+    assert_eq!(
+        dag.get("optional").and_then(toml::Value::as_bool),
+        Some(true)
+    );
     assert_eq!(
         dag.get("default-features").and_then(toml::Value::as_bool),
         Some(false)
     );
     assert_eq!(features_naming(&manifest, "dag-agent"), ["eval", "extract"]);
     let rmcp = deps["rmcp"].as_table().expect("rmcp is a table");
-    assert_eq!(rmcp.get("optional").and_then(toml::Value::as_bool), Some(true));
+    assert_eq!(
+        rmcp.get("optional").and_then(toml::Value::as_bool),
+        Some(true)
+    );
     assert_eq!(features_naming(&manifest, "rmcp"), ["mcp"]);
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -239,7 +245,10 @@ fn metadata_features_licences() {
         apache.contains("Apache License") && apache.contains("Version 2.0"),
         "bench/acme/LICENSE"
     );
-    assert!(root.join("bench/acme/NOTICE").is_file(), "bench/acme/NOTICE");
+    assert!(
+        root.join("bench/acme/NOTICE").is_file(),
+        "bench/acme/NOTICE"
+    );
 }
 
 /// The pin rule rejects what it must.
