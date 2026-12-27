@@ -239,13 +239,14 @@ fn results_replay_from_readme_command() {
     let clone: PathBuf = dir.path().join("ontoform");
     let root = Path::new(ROOT);
     let target = clone.to_string_lossy().into_owned();
+    // HEAD first: a commit made while the clone runs must not change what is tested.
+    let head = run(root, "git", &["rev-parse", "HEAD"], &[]);
     run(
         root,
         "git",
         &["clone", "--quiet", "--no-local", ".", &target],
         &[],
     );
-    let head = run(root, "git", &["rev-parse", "HEAD"], &[]);
     run(
         &clone,
         "git",
