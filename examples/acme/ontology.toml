@@ -8,7 +8,7 @@
 format = 1
 name = "acme"
 base_iri = "https://example.com/acme#"
-description = "Part of the ACME property and casualty insurance schema: claims, catastrophes, coverages and party roles."
+description = "(edit 1) Part of the ACME property and casualty insurance schema: claims, catastrophes, coverages and party roles."
 
 [[concepts]]
 name = "claim"
