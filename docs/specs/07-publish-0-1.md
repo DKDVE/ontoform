@@ -12,13 +12,16 @@ Sources cited below. There is no ontoform code yet, so every `path:line` points 
 
 ## What
 
-Anyone can run `cargo install --locked ontoform`, or download a prebuilt binary for x86_64 Linux,
-macOS or Windows from GitHub Releases, and get the `ontoform` binary with `check`, `extract`,
-`serve`, `export` and `diff`. The README shows the ACME results from item 03 — schema only,
-generated, reference — with the model, temperature, date, run count and cache files behind them,
-a plain statement of what those numbers do not show, and the command that replays them from a
-clone of the repository. ontoform is MIT-licensed; the vendored benchmark keeps its Apache-2.0
+Anyone can run `cargo install --locked ontoform`, or download a prebuilt binary for x86_64
+Linux, macOS (Intel or Apple silicon) or x86_64 Windows from GitHub Releases, and get the
+`ontoform` binary with `check`, `extract`, `serve`, `export` and `diff`. The README shows the
+ACME results from item 03 — schema only, generated, reference — with the model, temperature,
+date, run count and cache files behind them, a plain statement of what those numbers do not
+show, and the command that replays them from a clone of the repository. ontoform is MIT-licensed; the vendored benchmark keeps its Apache-2.0
 licence.
+
+(2026-12-27, 07.10: this item builds and checks everything above and merges it; the tag, the
+GitHub Release and the crates.io publish that make it available are item 17.)
 
 ## Why
 
@@ -36,7 +39,8 @@ Decisions for this item (2026-12-22):
 - **07.1 — Binary only.** The crate is binary-only in 0.1; a library API comes later.
 - **07.2 — Features and MSRV.** Default features: `extract` and `mcp` on. MSRV 1.97.1, matching
   dag-agent.
-- **07.3 — Prebuilt binaries.** For x86_64 Linux, macOS and Windows, on GitHub Releases.
+- **07.3 — Prebuilt binaries.** For x86_64 Linux, x86_64 macOS, aarch64 macOS (Apple silicon) and
+  x86_64 Windows, on GitHub Releases. (Wording changed by the person, 2026-12-27, 07.8.)
 - **07.4 — Nothing from the benchmark in the crate.** No ACME data and no caches in the crate;
   replay runs from a clone.
 - **07.5 — Licences.** ontoform is MIT; `bench/acme/` keeps its Apache-2.0 `LICENSE` and `NOTICE`.
@@ -48,6 +52,21 @@ Further decisions for this item (2026-12-22, second round):
   0.1 and does not depend on this item (Decision 06.8). This item adds a prebuilt-binary
   download to the Action as an optimisation, using the binaries of 07.3 for the Action's
   `version`, with `cargo install` kept for any other platform.
+
+Decisions of the person (2026-12-27, third round):
+
+- **07.8 — aarch64 macOS.** `aarch64-apple-darwin` is added to the prebuilt binaries; 07.3,
+  What, Non-goals, AC5, AC10 and Risks are worded for the four targets, and Risks names the end
+  of `macos-15-intel` in August 2027 with its fallback.
+- **07.9 — Binary-only through a shared module list.** The published crate is binary-only through
+  a shared `src/modules.rs` (plan decision P1), on two conditions: if the measured gate time
+  grows by more than 20%, the build stops and brings it back to the person; and there is no
+  crate-wide `#[allow(dead_code)]`: allows go on individual items, each with a one-line reason.
+- **07.10 — The release is item 17.** AC5, AC10 and the post-merge sequence (tag push, draft
+  release, `cargo publish`, publishing the release, the pin commit) move to item 17 "Release
+  0.1.0" (`docs/specs/17-release-0-1-0.md`). This item keeps everything that can be built and
+  merged, including the release workflow file and the Action's download step that item 17 then
+  exercises, and all of its acceptance criteria can be met before the merge.
 
 ## Effect on the three goals
 
@@ -62,7 +81,8 @@ Further decisions for this item (2026-12-22, second round):
 - No library API in 0.1 (07.1).
 - No 1.0 stability promise: 0.x may break the format, as dag-agent says of its own API
   (`dag-agent:src/lib.rs:10`).
-- No prebuilt binaries beyond the three platforms of 07.3.
+- No prebuilt binaries beyond the four platforms of 07.3.
+- No tag, GitHub Release or crates.io publish: those are item 17 (07.10).
 - No benchmark data or caches in the crate (07.4).
 - No new features: anything not in items 00–06 waits for a later backlog.
 
@@ -88,10 +108,7 @@ Further decisions for this item (2026-12-22, second round):
   features and with `--no-default-features`, and both sizes are recorded with the date and commit
   in this spec and the README. (checked by: `scripts/release/measure-size.sh`, which builds,
   strips and prints both sizes)
-- [ ] AC5 — A release workflow builds binaries for x86_64 Linux, macOS and Windows and attaches
-  them to the GitHub Release for the tag; each binary runs `ontoform check` on the ACME example
-  with exit code 0 in that workflow. (checked by: the release run for the tag, linked in this
-  spec)
+- AC5 — Moved to item 17 as its AC1, worded for the four targets (07.8, 07.10).
 - [ ] AC6 — The README's results table shows all three arms overall and per quadrant, with
   confidence intervals, context sizes and the model, temperature, date, run count and cache
   directory, copied without change from item 03's committed expected report (the file item 03
@@ -117,12 +134,7 @@ Further decisions for this item (2026-12-22, second round):
   `dag-agent:src/nodes/provider.rs:20`, `:297`), it prints a results table byte-identical to the
   README's, which equals item 03's committed expected report. (checked by:
   `tests/readme.rs::results_replay_from_readme_command`)
-- [ ] AC10 — After the release, the Action of item 06 downloads the prebuilt binary for its
-  `version` on x86_64 Linux, macOS and Windows runners (the platforms of 07.3) instead of
-  building it, and falls back to `cargo install --locked ontoform --version <version>` on any
-  other platform (07.7). (checked by: one test pull request run per runner type, opened by a
-  person and linked in this spec, each log showing the download and no build, plus one run on
-  another platform showing the `cargo install` fallback)
+- AC10 — Moved to item 17 as its AC2, worded for the four targets (07.8, 07.10).
 
 ## Constraints from CLAUDE.md
 
@@ -146,11 +158,13 @@ Further decisions for this item (2026-12-22, second round):
   but if a later patch release derives keys differently (`ResponseCache::key`,
   `dag-agent:src/replay/mod.rs:236`), lookups miss and a replay fails or makes live calls (Open
   question 1).
-- **Apple silicon.** 07.3 names x86_64 for macOS; Apple-silicon Macs run that binary only through
-  Rosetta 2, or build with `cargo install`.
+- **Intel macOS runners end.** GitHub states that `macos-15-intel`, the last x86_64 macOS runner
+  image, is available until August 2027. The fallback after that is cross-compiling
+  `x86_64-apple-darwin` on an Apple-silicon runner (07.8).
 - **Numbers age.** A README result recorded with one model on one date reads as current long after
   the model is replaced; the date beside every number (AC6) is the only defence.
-- **Name.** The crate name `ontoform` must be free on crates.io at publish time.
+- **Name.** The crate name `ontoform` must be free on crates.io at publish time (checked by item
+  17 before any step that cannot be undone).
 
 ## Open questions
 
@@ -196,7 +210,7 @@ Given before this plan was written; recorded here as given.
    never in a patch.
 2. **07.3.** aarch64-apple-darwin is to be added to the prebuilt binaries. Claude confirms runner
    availability for every target and proposes the wording change; the person approves it
-   (see "Proposed wording change for 07.3" below).
+   (applied by the person in the second round: 07.8 and decision 7 below).
 3. **The release workflow** is its own file, triggered only by a `v*` tag push, the only
    workflow with `contents: write`, every action pinned by SHA and covered by the existing pin
    tests. Each release attaches the archives and a `SHA256SUMS` file.
@@ -209,7 +223,19 @@ Given before this plan was written; recorded here as given.
 6. **The plan lists every step that cannot be undone** (publish, tag, release), with the check
    that must pass right before each one.
 
-### Proposed wording change for 07.3 (for the person to approve)
+Second round, given after the plan was first put in review (also recorded as 07.8 to 07.10
+above):
+
+7. **The 07.3 wording change is applied** everywhere it was proposed, and Risks names the end of
+   `macos-15-intel` in August 2027 with cross-compiling on an Apple-silicon runner as the
+   fallback.
+8. **P1 is accepted on two conditions:** a gate-time growth over 20% stops the build and goes
+   back to the person; no crate-wide `#[allow(dead_code)]`, only allows on individual items,
+   each with a one-line reason.
+9. **The release is split out** into item 17: AC5, AC10 and the post-merge sequence. Decisions 5
+   and 6 above are now answered by item 17's spec, which this plan's P6, P9 and P10 serve.
+
+### Runners for the four targets of 07.3
 
 **Runner availability, checked 2026-12-27.** Each target builds natively on a standard
 GitHub-hosted runner, free on public repositories, so no cross-compilation is needed:
@@ -224,29 +250,8 @@ GitHub-hosted runner, free on public repositories, so no cross-compilation is ne
 The `macos-15-intel` label is the last x86_64 macOS image: GitHub's announcement (runner-images
 issue #13045, September 2025) says it is available "until August 2027" and that after that
 "the x86_64 architecture will not be supported on GitHub Actions". The runner reference does not
-repeat the date. 0.1 is released well before it; a release after August 2027 would have to
-cross-compile `x86_64-apple-darwin` on `macos-15` (and could no longer run that binary natively
-in AC5's smoke step), or drop it. This is added to Risks below only if the person approves.
-
-Claude does not change approved wording. Proposed, for the person to apply:
-
-- **07.3:** "For x86_64 Linux, macOS and Windows, on GitHub Releases." →
-  "For x86_64 Linux, x86_64 macOS, aarch64 macOS (Apple silicon) and x86_64 Windows, on GitHub
-  Releases."
-- **What:** "a prebuilt binary for x86_64 Linux, macOS or Windows" → "a prebuilt binary for
-  x86_64 Linux, macOS (Intel or Apple silicon) or x86_64 Windows".
-- **Non-goals:** "beyond the three platforms of 07.3" → "beyond the four platforms of 07.3".
-- **AC5:** "builds binaries for x86_64 Linux, macOS and Windows" → "builds binaries for x86_64
-  Linux, x86_64 and aarch64 macOS, and x86_64 Windows".
-- **AC10:** "on x86_64 Linux, macOS and Windows runners (the platforms of 07.3)" → "on x86_64
-  Linux, x86_64 and aarch64 macOS, and x86_64 Windows runners (the platforms of 07.3)".
-- **Risks, "Apple silicon":** replace the bullet with "**Intel macOS runners end.** GitHub
-  states that `macos-15-intel`, the last x86_64 macOS runner image, is available until August
-  2027; a later release must cross-compile `x86_64-apple-darwin` or drop it."
-
-The plan below is written for the four targets. If the person keeps 07.3 as it is, the
-`aarch64-apple-darwin` row leaves P6's matrix and P7's "exactly the four pairs", P10 drops its
-`macOS/ARM64` mapping and test case, and `macos-15` becomes a fallback runner in AC10's runs.
+repeat the date. The wording change proposed in the first round was applied by the person's
+decision (07.8; Risks).
 
 ### Answers to the plan-stage questions
 
@@ -269,7 +274,8 @@ The plan below is written for the four targets. If the person keeps 07.3 as it i
    entries stay as they are; `scripts/release/package-check.sh` checks on 1.97.1 that the
    unpacked manifest has no `[[test]]`, `[[bench]]` or `[lib]` section and that verification
    passed.
-5. **The 40-zero placeholder (Open question 5).** See P9 and the release order below.
+5. **The 40-zero placeholder (Open question 5).** P9 builds both tests in this item; the pin
+   commit that replaces the zeros is step 6 of item 17's sequence (07.10).
 
 ### Plan decisions
 
@@ -283,7 +289,7 @@ The plan below is written for the four targets. If the person keeps 07.3 as it i
   - `src/lib.rs` keeps its `//!` docs and `#![warn(missing_docs)]` and is
     `include!("modules.rs");`. It stays the library target **of the repository**, used by the
     tests and benches.
-  - `src/main.rs` gets `#![allow(dead_code)]` and `include!("modules.rs");`, and its
+  - `src/main.rs` gets `include!("modules.rs");`, and its
     `ontoform::…` paths become `crate::…` (`src/main.rs:63-74`, `:88`, `:141-143`, `:227-229`,
     `:303`, `:432-434`, `:507`, `:580`). Its inline CLI modules (`mod check {…}`, `mod diff
     {…}` and so on, `src/main.rs:81-612`) clash with the library's module names, so they move
@@ -298,12 +304,35 @@ The plan below is written for the four targets. If the person keeps 07.3 as it i
     passes with the library, `cargo package` warns "ignoring library … as `src/lib.rs` is not
     included" and verifies.
   - **Cost.** In the repository the module tree compiles twice (once in the library, once in
-    the binary) where today the binary links the library. `#![allow(dead_code)]` applies to
-    the binary only; the library build keeps the lint, so dead private code is still reported.
-    The modules hold `pub use` re-exports (for example `src/bench/mod.rs:21-56`) that the
-    binary does not use; Step 1 checks whether 1.97.1 or clippy reports them in the binary and,
-    if so, adds the one allow needed (`unused_imports`) to `src/main.rs` and names it here.
-    The cold `cargo build` time and the gate time are measured before and after (Measurements).
+    the binary) where today the binary links the library. The cold `cargo build` time and the
+    cold gate time (`bash .claude/scripts/verify.sh` after `cargo clean`) are measured three
+    times before and three times after P1, on the same machine with nothing else building; the
+    medians are compared, and all six runs are recorded (Measurements). The final gate time is
+    measured the same way again at Step 11, since later steps add tests and a `cargo tree`
+    step. 07.9's 20% rule applies to P1's own effect, the Step 1 comparison; the Step 11 time
+    is recorded with the growth it shows and is not a stop condition, since the new tests and
+    the AC8 step are part of the gate this item is meant to add. **If the gate time grows by more than 20%, the build stops after
+    Step 1 and goes back to the person** (07.9); nothing after Step 1 is built until they decide.
+  - **Lints in the binary (07.9).** Library items the binary does not use are dead code in the
+    binary build, and `pub use` re-exports it does not use (for example `src/bench/mod.rs:21-58`)
+    may be reported as `unused_imports`. There is no crate-wide `#![allow(…)]` in
+    `src/main.rs` and no allow on a module (no `#![allow(…)]` in any file under `src/`, and no
+    `#[allow(…)]` on a `mod` declaration or on `include!`). Each item that 1.97.1's `cargo clippy --all-targets -- -D warnings`
+    (default features, `--features eval`, `--no-default-features`, `--no-default-features
+    --features mcp`) reports in the binary gets its own `#[allow(dead_code)]` or
+    `#[allow(unused_imports)]` with a one-line `//` reason above it naming who uses it (for
+    example "used by the library's tests only"). An allow on a shared item also silences the
+    lint for that item in the library; the reason line says so.
+    `tests/manifest.rs::allows_are_per_item` checks this mechanically: it fails on any
+    `#![allow(` in a file under `src/`; on any `#[allow(` line whose next line other than an
+    attribute (such as `#[cfg(feature = …)]`), a doc comment or a blank line declares a module
+    (`mod`, `pub mod`, `pub(crate) mod`) or is an `include!`, whatever lint the allow names; and
+    on any `#[allow(` line naming `dead_code` or `unused_imports` that is not directly preceded
+    by a `//` reason line (a `///` or `//!` doc comment does not count). Accepted gaps, left to
+    the rust-reviewer: an allow inside `cfg_attr(…)`, and an allow on the same line as `mod`.
+    Step 1 records the count of
+    allows in Measurements. If that count makes the per-item rule impractical, the build stops
+    and asks the person rather than choosing a wider allow.
   - Considered and not taken: keeping the library in the package with no stability promise
     (needs an AC1 change, the person's call); moving the library tests into the binary (rewrites
     every one of those lines for no gain in the published crate).
@@ -336,14 +365,15 @@ The plan below is written for the four targets. If the person keeps 07.3 as it i
   `cargo build --locked --release` and `--no-default-features` into separate target
   directories, copies each binary, runs `strip`, and prints both sizes in bytes with the date
   and `git rev-parse HEAD`. Both go into Measurements and the README.
-- **P6 — Release workflow `.github/workflows/release.yml` (AC5; decision 3).**
+- **P6 — Release workflow `.github/workflows/release.yml` (decision 3; run by item 17's AC1).**
+  Built and shape-tested here (P7); its first run is item 17's tag push (07.10).
   - `on: push: tags: ['v*']` and nothing else. Top-level `permissions: contents: read`.
   - Job `build`, matrix of the four `target`/`os` pairs above, `timeout-minutes: 30`. Steps:
     checkout (`persist-credentials: false`); `dtolnay/rust-toolchain` at the SHA `ci.yml`
     already pins, with `toolchain: 1.97.1` (the declared MSRV, so the release is built with the
     toolchain AC2 checks); a step that fails unless `GITHUB_REF_NAME` equals `v` followed by
     `Cargo.toml`'s version; `cargo build --locked --release --target <target>`; the smoke
-    step of AC5: `--help` lists the five subcommands and
+    step of item 17's AC1: `--help` lists the five subcommands and
     `ontoform check examples/acme/ontology.toml --ddl bench/acme/DDL/ACME_small.ddl` exits 0,
     run from the built binary on its own runner; the archive (Answer 3; `tar` on Linux and
     macOS, `7z` on Windows, both preinstalled); `actions/upload-artifact`, pinned by SHA.
@@ -356,7 +386,7 @@ The plan below is written for the four targets. If the person keeps 07.3 as it i
     `github.repository` in `env:` (the job has no checkout). `download-artifact` runs with
     `merge-multiple: true`, so the archives land in one directory and `SHA256SUMS` lists bare
     archive names. The release is a
-    **draft**: the person publishes it (release order, step 7).
+    **draft**: the person publishes it (item 17).
   - Every value from the event reaches `run:` through `env:`, never `${{` inside `run:`,
     as item 06's P17 requires of its files.
 - **P7 — Pin and permission tests cover every workflow (decision 3).** The checks that exist
@@ -421,15 +451,16 @@ The plan below is written for the four targets. If the person keeps 07.3 as it i
     `DKDVE/ontoform@<40 hex, not all zeros> # v<version of Cargo.toml>`. Ignored, it is reported
     as `ignored` by every `cargo test`, so it stays visible.
   - The tagged commit thus passes its own tests, a checkout of `v0.1.0` passes them forever, and
-    the pin commit (release order, step 8) replaces the zeros with
+    the pin commit (step 6 of item 17's sequence) replaces the zeros with
     `git rev-parse 'v0.1.0^{commit}'`, removes the `#[ignore]`, and from then on both tests
     fail on any 40-zero SHA anywhere.
   - Once un-ignored, `example_pinned_to_release` fails when `Cargo.toml` moves to the next
     version until the example is re-pinned to that release. That is intended: each release's
     pin commit updates the example.
-  - Also the example's comment line (`examples/github-action/ontology-diff.yml:26-27`) says it
-    is replaced after the release; nothing else in it changes.
-- **P10 — Prebuilt download in the Action (AC10, 07.7).** A new script `action/download.sh`,
+  - The example file is not changed by this item. Its comment line
+    (`examples/github-action/ontology-diff.yml:26-27`), which says item 07 publishes the first
+    release, is rewritten by item 17's pin commit together with the SHA.
+- **P10 — Prebuilt download in the Action (07.7; proven by item 17's AC2).** A new script `action/download.sh`,
   called from a new step `id: download` of `action.yml` before the cache step, with
   `if: steps.resolve.outputs.installed != 'true'`, so an `ontoform` of the requested version
   already on `PATH` is still used as it is (`action/resolve.sh:53-58`, `README.md:231-233`):
@@ -440,9 +471,13 @@ The plan below is written for the four targets. If the person keeps 07.3 as it i
   it downloads `https://github.com/DKDVE/ontoform/releases/download/v<version>/<archive>` and
   `SHA256SUMS` with `curl -fsSL` (no token: the release is public), checks the archive's
   SHA-256 against its line (`sha256sum` where present, as on Linux and in Git Bash on
-  Windows, else `shasum -a 256`, as on macOS; neither present fails the run), extracts the binary into `$RUNNER_TEMP/ontoform-bin` (`tar -xzf`; on Windows `7z x`,
-  preinstalled on `windows-2025`), adds that
-  directory to `$GITHUB_PATH`, and writes `downloaded=true`. For any other pair, or a version
+  Windows, else `shasum -a 256`, as on macOS; neither present fails the run), extracts the archive into `$RUNNER_TEMP/ontoform-bin` (`tar -xzf`; on Windows `7z x`,
+  preinstalled on `windows-2025`), which by Answer 3's layout puts the binary in
+  `$RUNNER_TEMP/ontoform-bin/ontoform-<version>-<target>/`; that inner directory, which the
+  script checks holds `ontoform` (or `ontoform.exe`), is the one it adds to `$GITHUB_PATH`. The
+  path written there is built from `$RUNNER_TEMP` exactly as the runner gives it, a Windows path
+  on Windows, never converted with `cygpath -u`, so later steps resolve it; only item 17's AC2
+  runs can prove this. It then writes `downloaded=true`. For any other pair, or a version
   with no release (HTTP 404), it writes `downloaded=false` and the existing cache-and-`cargo
   install` steps run (`action.yml:56-77`, now also conditioned on
   `steps.download.outputs.downloaded != 'true'`). A checksum mismatch, or a download error other than
@@ -450,52 +485,29 @@ The plan below is written for the four targets. If the person keeps 07.3 as it i
   built it; the README says so. The prebuilt binary has the default features; `check` and
   `diff` behave the same in every build. `tests/action.rs`: the new line joins `ALLOWED_RUNS`
   (`tests/action.rs:45`); `download.sh` joins `scripts()` (`tests/action.rs:283`), so
-  `check_env_covers_scripts` covers it; `action_scripts_behave` gains cases with a stub `curl`
+  `check_env_covers_scripts` covers it; `action_scripts_behave` gains cases with a stub `curl` serving archives built with Answer 3's
+  layout (one top-level directory), so a wrong `PATH` entry fails the test
   (each mapped pair, an unmapped pair, a 404, another HTTP error, a bad checksum); and
   `action_yml_shape_pins_and_permissions` checks that the download step carries the
   `installed != 'true'` condition. The README's Action section (`README.md:228-230`), which
   says the Action always runs `cargo install`, is rewritten to say it downloads the prebuilt
   binary on the four runner types and installs with `cargo install` elsewhere.
 
-### Release order (decisions 5 and 6)
+### Release sequence
 
-Who does each step, in order. Steps marked **cannot be undone** are preceded by the check that
-must pass right before them, run by the person at that moment on the commit being released.
-
-1. **Claude, on `feat/07-publish-0-1`:** the build (Steps below), ending at `Ready to merge`.
-2. **Person:** merge to `main`. The released commit is `main`'s head after the merge; call it R.
-3. **Claude or the person, on R:** `scripts/release/preflight.sh`, which fails unless all hold:
-   the tree is clean and `HEAD` equals `origin/main`; `Cargo.toml`'s version is `0.1.0`; no
-   tag `v0.1.0` exists locally or on `origin` (`git ls-remote --tags origin v0.1.0` is empty);
-   `VERIFY_CARGO_FLAGS=--locked bash .claude/scripts/verify.sh` passes; P3, P4 and the AC9
-   replay check (`scripts/release/replay-check.sh`) pass; crates.io has no crate `ontoform`
-   (`https://crates.io/api/v1/crates/ontoform` answers 404); and the dag-agent README on its
-   default branch states the key-derivation policy of decision 1 (the script greps it and
-   prints the line). The person also confirms CI is green on R.
-4. **Person — push the tag. Cannot be undone once the release is published** (until step 7 a
-   draft release and its tag can be deleted). Right before: step 3 passed on R, and
-   `git rev-parse HEAD` is R. Then `git tag -a v0.1.0 -m "ontoform 0.1.0" R` and
-   `git push origin v0.1.0`.
-5. **The release workflow** builds the four targets, runs each smoke check, and creates the
-   **draft** release with four archives and `SHA256SUMS`. If any job fails: delete the draft
-   and the tag on `origin`, fix on a branch, and repeat from step 2 with a new R.
-6. **Person — `cargo publish`. Cannot be undone** (a version can only be yanked, never reused).
-   Right before, in a clean checkout of the tag (`git switch --detach v0.1.0`): the release
-   workflow run for the tag is green with all four smoke checks; `cargo +1.97.1 publish
-   --dry-run --locked` passes and its file list is the one recorded in Measurements; and the
-   `.cargo_vcs_info.json` in `target/package/ontoform-0.1.0.crate` names R
-   (`tar -xOzf … ontoform-0.1.0/.cargo_vcs_info.json`). Then
-   `cargo +1.97.1 publish --locked` with the person's own token. crates.io goes first so that
-   the Action's `cargo install` fallback works on every platform once the release is public.
-7. **Person — publish the draft release. Cannot be undone in practice** (once public, users and
-   the Action download it; with GitHub's immutable releases enabled it cannot be changed).
-   Right before: `cargo install --locked ontoform --version 0.1.0` works from crates.io in a
-   clean container (`scripts/release/install-check.sh --from-crates-io`); each archive of the
-   draft is downloaded and its SHA-256 matches `SHA256SUMS` (`sha256sum -c SHA256SUMS`).
-8. **Claude, on `feat/07-pin-example` from `main`, with the person's go-ahead:** the pin commit
-   of P9: the example's SHA becomes `git rev-parse 'v0.1.0^{commit}'` (R), and
-   `example_pinned_to_release` loses its `#[ignore]`; `/verify` passes. The person merges it.
-9. **Person:** AC10's test pull requests (Steps, 12) and the links into this spec.
+Moved to item 17 (07.10): the tag push, the draft release, `cargo publish`, publishing the
+release and the pin commit, each step that cannot be undone with the check that must pass right
+before it, are in `docs/specs/17-release-0-1-0.md`. This item builds the scripts that sequence
+runs (P3, P4, P5, the AC9 replay check) and `scripts/release/preflight.sh`, which checks, on the
+commit to be released: the tree is clean and `HEAD` equals `origin/main`; `Cargo.toml`'s version
+is `0.1.0`; no tag `v0.1.0` exists locally or on `origin`; `VERIFY_CARGO_FLAGS=--locked bash
+.claude/scripts/verify.sh` passes; P3, P4 and the AC9 replay check pass; crates.io has no crate
+`ontoform` (`https://crates.io/api/v1/crates/ontoform` answers 404 to a request with an
+identifying `User-Agent`, as crates.io's data-access policy asks; any other answer, including
+a refusal, fails the check rather than counting as free); and the dag-agent README on
+its default branch states the key-derivation policy of decision 1. Built and run here, it is
+expected to pass every check except those that need the merge (`HEAD` equals `origin/main`);
+the build records which.
 
 ### Design
 
@@ -509,8 +521,8 @@ pub mod check;
 // src/lib.rs: //! docs, #![warn(missing_docs)], then
 include!("modules.rs");
 
-// src/main.rs: #![allow(dead_code)], include!("modules.rs"); `ontoform::x` → `crate::x`;
-// the inline CLI modules move into `mod cli { … }`.
+// src/main.rs: include!("modules.rs"); `ontoform::x` → `crate::x`; the inline CLI modules move
+// into `mod cli { … }`; per-item allows only, each with a reason (07.9).
 ```
 
 No new types and no behaviour change in any command. `ontoform --version` prints
@@ -523,7 +535,7 @@ No new types and no behaviour change in any command. `ontoform --version` prints
 - `README.md` (P8, P10's checksum sentence, P5's sizes).
 - `.github/workflows/release.yml` (new, P6).
 - `action.yml`, `action/download.sh` (new) (P10).
-- `examples/github-action/ontology-diff.yml`: only in the pin commit (P9, release order 8).
+- `examples/github-action/ontology-diff.yml`: not in this item; item 17's pin commit (P9).
 - `scripts/release/package-check.sh`, `install-check.sh`, `measure-size.sh`,
   `replay-check.sh`, `preflight.sh` (new).
 - `tests/manifest.rs` (AC3), `tests/readme.rs` (new: AC6, AC7, AC9), `tests/release.rs` (new:
@@ -542,13 +554,13 @@ the repository's library keeps its items for the tests.
 | `scripts/release/install-check.sh` | AC2 (P4); output pasted. |
 | `tests/manifest.rs::metadata_features_licences` | AC3: `license = "MIT"`, `repository`, `description`, `rust-version = "1.97.1"`; `features.default` is exactly `["extract", "mcp"]`; every `version` in `[dependencies]` and `[dev-dependencies]` is `MAJOR.MINOR` (no patch, no `=`, no `*`); `LICENSE` starts with `MIT License`; `bench/acme/LICENSE` holds `Apache License` and `Version 2.0`; `bench/acme/NOTICE` exists. Plus P2: `include` is exactly the allowlist and `publish` is absent. |
 | `scripts/release/measure-size.sh` | AC4 (P5). |
-| Release run for `v0.1.0` | AC5; link in this spec. `tests/release.rs::release_workflow_shape` checks the file before any run. |
 | `tests/readme.rs::results_match_recorded_report` | AC6: the lines between the markers equal the report's lines from `## Shared settings` to before `## Differences (03.3)`, byte for byte; the block names all three arms and the four quadrants. |
 | `tests/readme.rs::states_limits_and_credits` | AC7: the fixed sentences of P8 and the credit. |
 | `verify.sh` step "dependency tree of the shipped builds" | AC8: with `--no-default-features`, none of `dag-agent`, `ratatui`, `crossterm`, `rig`, `rig-core`, `rmcp`, `rusqlite`; with default features, neither `ratatui` nor `crossterm`. `tests/manifest.rs::metadata_features_licences` also checks `dag-agent` is optional with `default-features = false` and named only by `extract` and `eval`, and `rmcp` only by `mcp`. |
-| `tests/readme.rs::results_replay_from_readme_command` | AC9. `#[ignore]` (a clean clone and an LTO release build take minutes and need the network to fetch); run by `scripts/release/replay-check.sh` with `--ignored`, in release order step 3. It clones `HEAD` into a temporary directory, runs `cargo fetch --locked` and `cargo build --locked --release --features eval` with network, then runs the README's command with every `*_API_KEY` and `DAG_AGENT_BASE_URL` unset, `CARGO_NET_OFFLINE=true`, under `unshare -rn` (else `unshare -n`); if neither can create a network namespace it panics naming the missing capability. The output must equal `bench/results/eval/report.md` and contain the README's block. |
-| AC10 runs | Person's test pull requests (Steps, 12). `tests/action.rs::action_scripts_behave` covers `download.sh` first. |
-| `tests/release.rs::every_workflow_pinned`, `contents_write_only_in_release`, `release_workflow_shape`, `checks_reject_bad_variants` | Decision 3 (P7). |
+| `tests/readme.rs::results_replay_from_readme_command` | AC9. `#[ignore]` (a clean clone and an LTO release build take minutes and need the network to fetch); run by `scripts/release/replay-check.sh` with `--ignored`, in Step 9 of this build and again by `preflight.sh`. It clones `HEAD` into a temporary directory, runs `cargo fetch --locked` and `cargo build --locked --release --features eval` with network, then runs the README's command with every `*_API_KEY` and `DAG_AGENT_BASE_URL` unset, `CARGO_NET_OFFLINE=true`, under `unshare -rn` (else `unshare -n`); if neither can create a network namespace it panics naming the missing capability. The output must equal `bench/results/eval/report.md` and contain the README's block. |
+| `tests/action.rs::action_scripts_behave`, `action_yml_shape_pins_and_permissions` | P10's download step, with stubs; the live runs are item 17's AC2. |
+| `tests/release.rs::every_workflow_pinned`, `contents_write_only_in_release`, `release_workflow_shape`, `checks_reject_bad_variants` | Decision 3 (P7): the release workflow file before any run; the run itself is item 17's AC1. |
+| `tests/manifest.rs::allows_are_per_item` | 07.9: no crate-wide or module-wide allow; every `dead_code` or `unused_imports` allow has a reason line (P1). |
 | `tests/release.rs::no_placeholder_sha_outside_example`, `example_pinned_to_release` | Open question 5 (P9). |
 
 No proptest invariants: nothing here takes generated input.
@@ -573,8 +585,11 @@ compiles it once.
 
 Each commits on its own, tests first where there is a test.
 
-1. P1: `src/modules.rs`, `src/lib.rs`, `src/main.rs`, `[[bin]]`; measure build and gate time
-   and binary sizes before and after; `/verify` passes.
+1. P1: measure the "before" times and sizes on the branch's commit before Step 1 (the plan
+   commits only); then `tests/manifest.rs::allows_are_per_item`, then `src/modules.rs`, `src/lib.rs`, `src/main.rs`, `[[bin]]`, the per-item allows; measure
+   build and gate time and binary sizes before and after, and the count of allows; `/verify`
+   passes. **Stop here and go back to the person if the gate time grew by more than 20%, or if
+   the per-item allows are impractical (07.9).**
 2. `tests/manifest.rs::metadata_features_licences` and P2 in `Cargo.toml`.
 3. `scripts/release/package-check.sh`; run it; file list, count and size into Measurements.
 4. `verify.sh` AC8 step.
@@ -586,33 +601,38 @@ Each commits on its own, tests first where there is a test.
 9. `tests/readme.rs::results_replay_from_readme_command` and `scripts/release/replay-check.sh`;
    run it.
 10. `tests/action.rs` cases, then `action/download.sh` and `action.yml` (P10).
-11. `scripts/release/preflight.sh`; `/verify`; rust-reviewer on `git diff main...HEAD`; fixes;
-    tick the criteria proven. The status stays `In progress`: AC5 and AC10 need the release
-    and the person's runs, and `Ready to merge` needs every criterion — unless the person
-    decides otherwise for this item, since AC5 and AC10 can only be met after the merge
-    (Plan risks).
-12. **Person, after the release:** AC10's runs, in a scratch repository using the example
-    workflow (no `ontoform` on `PATH` beforehand; this repository's own workflow installs one
-    from source, so P10 would rightly skip the download there), one test pull request per runner
-    (`ubuntu-24.04`, `macos-15-intel`, `macos-15`, `windows-2025`), each log showing the
-    download and no build, and one on `ubuntu-24.04-arm` showing the `cargo install` fallback.
+11. `scripts/release/preflight.sh`; run it and record which checks pass before the merge;
+    the final cold gate time (P1); `/verify`; rust-reviewer on `git diff main...HEAD`; fixes;
+    tick AC1–AC4 and AC6–AC9 with their checks. AC1 also needs the person's
+    `cargo +1.97.1 publish --dry-run --locked` output on the branch, which Claude cannot run:
+    the status stays `In progress` until the person pastes it, then becomes `Ready to merge`.
+    Every criterion of this item can be met before the merge (07.10).
 
 ### Plan risks
 
-- **AC5 and AC10 can only be met after the merge.** Both need the tag, which goes on `main`
-  (release order 4), but `Ready to merge` needs every criterion. The person decides how item
-  07 is gated: either `Ready to merge` with AC5 and AC10 marked "met after release", or the
-  release workflow and P10 split into a follow-up item. Claude does not decide it; until the
-  person does, the status stays `In progress` after step 11.
-- **Double compile (P1).** Raises the repository's build and gate time; measured, not guessed.
+- **Double compile (P1).** Raises the repository's build and gate time; measured, not guessed,
+  and over 20% stops the build (07.9).
+- **Code merged before its first run.** The release workflow (P6) and the download step (P10)
+  are merged on their shape and stub tests; their first real runs are item 17's. A fault in the
+  release workflow shows up before the release is published and is fixed on a branch (item 17's
+  sequence, step 3). The download step can only run once the release is public (it downloads
+  without a token), so a fault found there needs a 0.1.1 (item 17, Risks).
 - **The draft release.** Without `--verify-tag`, `gh release create` creates a missing tag
   itself; with it, the job fails if `v0.1.0` is not already on `origin`, so the workflow can
   never make a tag the person did not push.
-- **dag-agent's README statement** is a separate change in another repository; release order
-  step 3 checks it is there, and stops if it is not.
-- **Name on crates.io.** Checked in step 3; if taken, the person decides a new name before any
-  irreversible step.
+- **README ahead of the release.** Between this merge and item 17's step 5, the README on
+  `main` describes `cargo install --locked ontoform`, the prebuilt archives and the Action's
+  download, none of which exist yet. Accepted: until item 17's step 4, the README's
+  `cargo install --locked ontoform` fails, and so does the Action (its download gets a 404 and
+  its `cargo install` fallback finds no crate), exactly as the Action fails on `main` today; item
+  17 makes them true, and `main` is not what crates.io shows until step 4.
+- **dag-agent's README statement** is a separate change in another repository; `preflight.sh`
+  checks it is there.
+- **Name on crates.io.** `preflight.sh` checks it; if taken, the person decides a new name before
+  any step that cannot be undone.
 
 ### Measurements
 
-_Filled in during the build._
+_Filled in during the build: binary sizes, cold build and gate times before and after P1, the
+count of per-item allows, the package file list, count and `.crate` size, and the person's
+`cargo publish --dry-run` output._
