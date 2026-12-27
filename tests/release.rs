@@ -14,6 +14,9 @@ use workflow_text::{check_no_expressions_in_run, indent, is_pinned, top_level_bl
 /// The repository root.
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
+/// The release workflow's path from the root, the key `check_contents_write` looks for.
+const RELEASE_PATH: &str = ".github/workflows/release.yml";
+
 /// The release workflow (P6).
 const RELEASE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/.github/workflows/release.yml");
 
@@ -82,9 +85,9 @@ fn job<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
     lines
 }
 
-/// Decision 3: across `files` (name, text), `contents: write` appears exactly once, in
-/// `release.yml`'s `release` job, and `release.yml`'s top-level permissions are exactly
-/// `contents: read`.
+/// Decision 3: across `files` (path from the root, text), nothing grants `write-all`,
+/// `contents: write` appears exactly once, in `release.yml`'s `release` job, and
+/// `release.yml`'s top-level permissions are exactly `contents: read`.
 fn check_contents_write(files: &[(String, String)]) -> Result<(), String> {
     let mut writes = Vec::new();
     for (name, text) in files {
@@ -95,11 +98,14 @@ fn check_contents_write(files: &[(String, String)]) -> Result<(), String> {
         if count > 0 {
             writes.push((name.as_str(), count));
         }
+        if text.contains("write-all") {
+            return Err(format!("{name} grants write-all"));
+        }
     }
-    if writes != [("release.yml", 1)] {
+    if writes != [(RELEASE_PATH, 1)] {
         return Err(format!("contents: write appears in {writes:?}"));
     }
-    let Some((_, release)) = files.iter().find(|(n, _)| n == "release.yml") else {
+    let Some((_, release)) = files.iter().find(|(n, _)| n == RELEASE_PATH) else {
         return Err("no release.yml".to_string());
     };
     if !job(release, "release")
@@ -208,8 +214,8 @@ fn contents_write_only_in_release() {
     let files: Vec<(String, String)> = workflow_files()
         .iter()
         .map(|p| {
-            let name = p.file_name().map(|n| n.to_string_lossy().into_owned());
-            (name.unwrap_or_default(), read(p))
+            let name = p.strip_prefix(ROOT).unwrap_or(p).to_string_lossy();
+            (name.into_owned(), read(p))
         })
         .collect();
     if let Err(e) = check_contents_write(&files) {
@@ -287,10 +293,10 @@ fn checks_reject_bad_variants() {
 
     let others = vec![
         (
-            "ci.yml".to_string(),
+            ".github/workflows/ci.yml".to_string(),
             "permissions:\n  contents: read\n".to_string(),
         ),
-        ("release.yml".to_string(), release.clone()),
+        (RELEASE_PATH.to_string(), release.clone()),
     ];
     assert_eq!(check_contents_write(&others), Ok(()));
     let bad_permissions = [
@@ -298,16 +304,16 @@ fn checks_reject_bad_variants() {
             "write in another workflow",
             vec![
                 (
-                    "ci.yml".to_string(),
+                    ".github/workflows/ci.yml".to_string(),
                     "permissions:\n  contents: write\n".to_string(),
                 ),
-                ("release.yml".to_string(), release.clone()),
+                (RELEASE_PATH.to_string(), release.clone()),
             ],
         ),
         (
             "another top-level permission",
             vec![(
-                "release.yml".to_string(),
+                RELEASE_PATH.to_string(),
                 release.replace(
                     "permissions:\n  contents: read\n",
                     "permissions:\n  contents: read\n  packages: read\n",
@@ -317,7 +323,7 @@ fn checks_reject_bad_variants() {
         (
             "write in the build job",
             vec![(
-                "release.yml".to_string(),
+                RELEASE_PATH.to_string(),
                 release
                     .replace("    permissions:\n      contents: write\n", "")
                     .replace(
@@ -329,7 +335,7 @@ fn checks_reject_bad_variants() {
         (
             "write twice",
             vec![(
-                "release.yml".to_string(),
+                RELEASE_PATH.to_string(),
                 release.replace(
                     "    runs-on: ${{ matrix.os }}\n",
                     "    runs-on: ${{ matrix.os }}\n    permissions:\n      contents: write\n",
@@ -337,7 +343,24 @@ fn checks_reject_bad_variants() {
             )],
         ),
     ];
-    for (what, files) in bad_permissions {
+    let write_all = (
+        "write-all in another workflow",
+        vec![
+            (
+                ".github/workflows/ci.yml".to_string(),
+                "permissions: write-all\n".to_string(),
+            ),
+            (RELEASE_PATH.to_string(), release.clone()),
+        ],
+    );
+    let elsewhere = (
+        "a release.yml outside .github/workflows",
+        vec![(
+            "examples/github-action/release.yml".to_string(),
+            release.clone(),
+        )],
+    );
+    for (what, files) in bad_permissions.into_iter().chain([write_all, elsewhere]) {
         assert!(check_contents_write(&files).is_err(), "{what}");
     }
 

@@ -82,16 +82,18 @@ step "cargo test diff and action (no default features)" cargo test $flags --no-d
 # Spec 07, AC8: the build without features has no LLM, MCP or database crate, and no build
 # ships dag-agent's terminal UI (dag-agent is used with default-features = false).
 shipped_dependency_trees() {
-  local tree found=0 name
-  # No $flags: `cargo tree` rejects the documented --ignore-rust-version.
-  tree=$(cargo tree -e normal --no-default-features --prefix none) || return 1
+  local tree found=0 name locked=()
+  # Not all of $flags: `cargo tree` rejects the documented --ignore-rust-version. It does take
+  # --locked, so a locked gate (CI, preflight) checks the trees of the committed Cargo.lock.
+  case " $flags " in *" --locked "*) locked=(--locked) ;; esac
+  tree=$(cargo tree ${locked[@]+"${locked[@]}"} -e normal --no-default-features --prefix none) || return 1
   for name in dag-agent ratatui crossterm rig rig-core rmcp rusqlite; do
     if printf '%s\n' "$tree" | grep -q "^$name v"; then
       printf 'the --no-default-features build depends on %s\n' "$name"
       found=1
     fi
   done
-  tree=$(cargo tree -e normal --prefix none) || return 1
+  tree=$(cargo tree ${locked[@]+"${locked[@]}"} -e normal --prefix none) || return 1
   for name in ratatui crossterm; do
     if printf '%s\n' "$tree" | grep -q "^$name v"; then
       printf 'the default build depends on %s\n' "$name"

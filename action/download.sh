@@ -49,7 +49,8 @@ mkdir -p "$work"
 # Prints the HTTP status of downloading $1 into $2; 000 when no response came at all.
 fetch() {
   local code
-  # No token: the release is public. With --fail, curl still writes the status out.
+  # No token: the release is public. With --fail, curl (7.x and 8.x, as on GitHub's runners)
+  # still writes the status out for -w; item 17's live AC2 runs confirm it on each runner.
   code=$(curl -fsSL --retry 3 -o "$2" -w '%{http_code}' "$1") || true
   printf '%s' "${code:-000}"
 }

@@ -40,39 +40,97 @@ fn is_plain_comment(line: &str) -> bool {
     line.starts_with("//") && !line.starts_with("///") && !line.starts_with("//!")
 }
 
-/// Whether `line` (trimmed) declares a module or is an `include!`.
+/// Whether `line` (trimmed) declares a module, under any visibility, or is an `include!`.
 fn declares_module(line: &str) -> bool {
-    let rest = line
-        .strip_prefix("pub(crate) ")
-        .or_else(|| line.strip_prefix("pub "))
-        .unwrap_or(line);
+    let rest = match line.strip_prefix("pub") {
+        Some(after) if after.starts_with('(') => {
+            after.split_once(") ").map_or("", |(_, item)| item)
+        }
+        Some(after) => after.trim_start(),
+        None => line,
+    };
     rest.starts_with("mod ") || line.starts_with("include!")
 }
 
-/// The problems 07.9 forbids in one file's text, one message per problem (spec 07, P1): a
-/// crate- or module-wide `#![allow(`; an `#[allow(` on a `mod` or an `include!`, looking past
-/// attributes, doc and plain comments and blank lines; and a `dead_code` or `unused_imports`
-/// allow without a `//` reason line directly above it.
-fn allow_problems(file: &str, text: &str) -> Vec<String> {
+/// One piece of a source file, as `allow_problems` sees it.
+enum Piece {
+    /// An attribute, joined across its lines until its brackets balance.
+    Attribute(String),
+    /// A plain `//` comment line.
+    Comment,
+    /// A doc comment, a blank line or a line of a `/* … */` comment.
+    Skipped,
+    /// Any other line.
+    Code(String),
+}
+
+/// The file's pieces, each with its first line number.
+fn pieces(text: &str) -> Vec<(usize, Piece)> {
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    let mut in_block = false;
+    while i < lines.len() {
+        let line = lines[i];
+        let start = i + 1;
+        if in_block || line.starts_with("/*") {
+            in_block = !line.contains("*/");
+            out.push((start, Piece::Skipped));
+        } else if line.starts_with("#[") || line.starts_with("#![") {
+            let mut attribute = String::new();
+            let mut depth = 0i32;
+            loop {
+                attribute.push_str(lines[i]);
+                depth += lines[i].matches('[').count() as i32;
+                depth -= lines[i].matches(']').count() as i32;
+                if depth <= 0 || i + 1 == lines.len() {
+                    break;
+                }
+                i += 1;
+            }
+            out.push((start, Piece::Attribute(attribute)));
+        } else if is_plain_comment(line) {
+            out.push((start, Piece::Comment));
+        } else if line.is_empty() || line.starts_with("//") {
+            out.push((start, Piece::Skipped));
+        } else {
+            out.push((start, Piece::Code(line.to_string())));
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The problems 07.9 forbids in one file's text, one message per problem (spec 07, P1): a
+/// crate- or module-wide `#![allow(` or `#![expect(`; an `#[allow(` or `#[expect(` on a `mod`
+/// or an `include!`, looking past attributes (across their lines), doc, plain and block
+/// comments and blank lines; and a `dead_code` or `unused_imports` allow or expect without a
+/// `//` reason line directly above it.
+fn allow_problems(file: &str, text: &str) -> Vec<String> {
+    let pieces = pieces(text);
     let mut problems = Vec::new();
-    for (i, line) in lines.iter().enumerate() {
-        let at = format!("{file}:{}", i + 1);
-        if line.starts_with("#![allow(") {
+    for (k, (line, piece)) in pieces.iter().enumerate() {
+        let Piece::Attribute(attribute) = piece else {
+            continue;
+        };
+        let at = format!("{file}:{line}");
+        let compact: String = attribute.split_whitespace().collect();
+        if compact.starts_with("#![allow(") || compact.starts_with("#![expect(") {
             problems.push(format!("{at}: crate- or module-wide allow"));
             continue;
         }
-        if !line.starts_with("#[allow(") {
+        if !(compact.starts_with("#[allow(") || compact.starts_with("#[expect(")) {
             continue;
         }
-        let next = lines[i + 1..]
-            .iter()
-            .find(|l| !(l.is_empty() || l.starts_with("#[") || l.starts_with("//")));
-        if next.is_some_and(|l| declares_module(l)) {
+        let next = pieces[k + 1..].iter().find_map(|(_, p)| match p {
+            Piece::Code(code) => Some(code.as_str()),
+            _ => None,
+        });
+        if next.is_some_and(declares_module) {
             problems.push(format!("{at}: allow on a module or an include!"));
         }
-        let names_lint = line.contains("dead_code") || line.contains("unused_imports");
-        let reasoned = i > 0 && is_plain_comment(lines[i - 1]);
+        let names_lint = compact.contains("dead_code") || compact.contains("unused_imports");
+        let reasoned = k > 0 && matches!(pieces[k - 1].1, Piece::Comment);
         if names_lint && !reasoned {
             problems.push(format!("{at}: allow without a `//` reason line above it"));
         }
@@ -115,6 +173,13 @@ fn allow_check_rejects_bad_variants() {
         "#[allow(dead_code)]\npub fn f() {}\n",
         "/// Docs are not a reason.\n#[allow(unused_imports)]\npub use x::y;\n",
         "//! Nor are these.\n#[allow(dead_code)]\npub fn f() {}\n",
+        // An attribute over several lines is not taken for the item.
+        "// Reason.\n#[allow(dead_code)]\n#[cfg(any(\n    feature = \"a\",\n))]\nmod m;\n",
+        "/* A block\n   comment. */\n#[allow(\n    dead_code\n)]\npub fn f() {}\n",
+        "// Reason.\n#[allow(dead_code)]\n/* note */\npub(super) mod m;\n",
+        "// Reason.\n#[allow(dead_code)]\npub(in crate::a) mod m;\n",
+        "#[expect(dead_code)]\npub fn f() {}\n",
+        "#![expect(dead_code)]\n",
     ];
     for text in bad {
         assert!(

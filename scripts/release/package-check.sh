@@ -18,6 +18,7 @@ fail() {
 rustup run "$toolchain" cargo --version >/dev/null 2>&1 ||
   fail "the $toolchain toolchain is missing: rustup toolchain install $toolchain"
 
+mkdir -p target
 # Builds the archive, unpacks it into target/package/<name>/ and builds it from there.
 cargo "+$toolchain" package --locked 2>&1 | tee target/package-check.log
 list=$(cargo "+$toolchain" package --locked --list)
