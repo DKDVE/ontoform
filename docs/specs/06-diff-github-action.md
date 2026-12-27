@@ -1,6 +1,6 @@
 # 06 — `diff` and a GitHub Action
 
-**Status:** In progress
+**Status:** Ready to merge
 **Backlog item:** 06 · **Depends on:** 01 (not on item 07: Decision 06.8)
 
 Sources cited below. Every `path:line` points to:
@@ -244,7 +244,7 @@ Further decision for this item (2026-12-23, ninth round):
   documented example workflow's `permissions:` block is exactly `contents: read` and
   `pull-requests: write`. (checked by: `tests/action.rs::action_yml_shape_pins_and_permissions`,
   reading the YAML files)
-- [ ] AC7 — The repository's own CI runs the Action with ontoform installed from the checked-out
+- [x] AC7 — The repository's own CI runs the Action with ontoform installed from the checked-out
   source (`--path .`, 06.8). On test pull requests opened by a person from a branch of the same
   repository: one
   whose ontology fails `check` fails the run; one that passes, after at least 2 pushes, has
@@ -1022,3 +1022,28 @@ an acceptance criterion:
   2. `ontoform` runs without `GH_TOKEN` in its environment: `run.sh` unsets it and passes it to
      `gh` alone. Checked by `tests/action.rs::ontoform_runs_without_gh_token`, whose stand-in
      `ontoform` fails when `GH_TOKEN` is set, and which checks that every `gh` call gets it.
+- **The gate workflow on the test pull requests (2026-12-27).** Item 12's CI gate failed on all
+  three AC7 test pull requests. This is expected, not a defect: `examples/acme/ontology.toml`
+  is also a test fixture, of `tests/check.rs::acme_example_passes` (which failed on #15 and #17,
+  whose change fails `check`) and of `tests/diff.rs::formatting_only_is_empty` (which failed on
+  #16, whose change alters the description). The test pull requests were closed without
+  merging.
+
+### AC7 runs
+
+Run by the person on 2026-12-27, step 14 of the plan. Every test pull request has base
+`feat/06-diff-github-action` at `084ab98` and changes only `examples/acme/ontology.toml`; all
+three are closed without merging. Checked by Claude with `gh api` on 2026-12-27: run conclusions,
+pull request bases and heads, the comments, and the job logs.
+
+| Pull request | Change | Run | Result |
+|---|---|---|---|
+| DKDVE/ontoform#15, branch `test/diff-bad` of this repository | attribute `status` of `claim` mapped to `No_Such_Column` | [52097263993](https://github.com/DKDVE/ontoform/actions/runs/52097263993) | Failed. The log shows `error[unknown-column]` from `ontoform check` (exit code 1); the comment (id 8118466469) starts "**`ontoform check` failed**" and holds the diff. |
+| DKDVE/ontoform#16, branch `test/diff-ok` of this repository, push 1 (`29c847b`) | the ontology's description | [52097520481](https://github.com/DKDVE/ontoform/actions/runs/52097520481) | Passed; created comment 8118509116 at 10:52:30Z. |
+| DKDVE/ontoform#16, push 2 (`406c4e9`) | the description again ("(edit 2)") | [52098960596](https://github.com/DKDVE/ontoform/actions/runs/52098960596) | Passed. The pull request has exactly one ontoform comment, 8118509116, edited at 11:05:18Z and holding the "(edit 2)" diff. |
+| DKDVE/ontoform#17, from the fork `dkdve-sandbox/ontoform` | as in #15 | [52098511714](https://github.com/DKDVE/ontoform/actions/runs/52098511714) | Failed at `check` (`error[unknown-column]`). The log shows `ontoform: pull request from a fork, the diff is in the job summary instead of a comment`; the pull request has no comment. The person confirmed the diff is in the job summary (the API does not serve job summaries). |
+
+So AC7 is met: the repository's own CI runs the Action with ontoform installed by
+`cargo install --locked --path . --no-default-features`; an ontology that fails `check` fails the
+run; two pushes leave exactly one comment holding the latest diff; and on a fork `check` still
+fails the run and no comment is attempted.
