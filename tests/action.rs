@@ -556,6 +556,12 @@ fn own_workflow_pinned() {
 
 /// The stub `ontoform`: logs every call, prints canned output, exits as told.
 const STUB_ONTOFORM: &str = r#"#!/usr/bin/env bash
+# ontoform never gets the job's token (decided by the person, 2026-12-27).
+if [ -n "${GH_TOKEN+set}" ]; then
+  printf 'GH_TOKEN reached ontoform\n' >&2
+  printf 'ontoform saw GH_TOKEN\n' >>"$STUB_LOG"
+  exit 99
+fi
 printf 'ontoform %s\n' "$*" >>"$STUB_LOG"
 case $1 in
   --version) printf 'ontoform %s\n' "${STUB_VERSION:-9.9.9}" ;;
@@ -590,7 +596,7 @@ esac
 
 /// The stub `gh`: logs every call; serves the base file, the comment listing and the posts.
 const STUB_GH: &str = r#"#!/usr/bin/env bash
-printf 'gh %s\n' "$*" >>"$STUB_LOG"
+printf 'gh %s [token:%s]\n' "$*" "${GH_TOKEN:-none}" >>"$STUB_LOG"
 case "$*" in
   *--paginate*) printf '%b' "${STUB_COMMENTS:-}" ;;
   *"-X PATCH"* | *"-X POST"*)
@@ -601,6 +607,13 @@ case "$*" in
       echo 'gh: Resource not accessible by integration (HTTP 403)' >&2
       exit 1
     fi
+    ;;
+  *repos/owner/repo/commits/*)
+    if [ -n "${STUB_REF_MISSING:-}" ]; then
+      echo 'gh: No commit found for SHA: typo (HTTP 422)' >&2
+      exit 1
+    fi
+    printf '0123abc\n'
     ;;
   *contents*)
     if [ -n "${STUB_BASE_404:-}" ]; then
@@ -961,9 +974,14 @@ fn action_scripts_behave() {
     let calls = o.comment_calls();
     assert!(calls[1].contains("-X POST"), "{calls:?}");
 
-    // A 404 for the base file: diff against an empty file.
+    // A 404 for the base file at a ref that is a commit: diff against an empty file.
     let o = run_script("run.sh", &pr_env(&[("STUB_BASE_404", "1")]));
     assert_eq!(o.code, 0, "{}", o.stdout);
+    assert!(
+        o.log.contains("gh api repos/owner/repo/commits/0123abc"),
+        "{}",
+        o.log
+    );
     assert_eq!(o.base_seen.as_deref(), Some(""));
     assert!(o.stdout.contains("does not exist at the base ref"));
 
@@ -988,4 +1006,87 @@ fn action_scripts_behave() {
     assert!(body.len() <= 60_200, "{}", body.len());
     assert!(body.contains("the full diff is in the run log"));
     assert!(body.ends_with("_\n"));
+}
+
+/// An explicit `base-ref` that is not a commit fails with exit 2 and names the ref; a file not
+/// present at a ref that is a commit stays the new-file case (decided by the person,
+/// 2026-12-27).
+#[test]
+fn base_ref_must_be_a_commit() {
+    let o = run_script(
+        "run.sh",
+        &pr_env(&[
+            ("ONTOFORM_EVENT_NAME", "push"),
+            ("ONTOFORM_PR_NUMBER", ""),
+            ("ONTOFORM_BASE_REF", "mian"),
+            ("STUB_BASE_404", "1"),
+            ("STUB_REF_MISSING", "1"),
+        ]),
+    );
+    assert_eq!(o.code, 2, "{}", o.stdout);
+    assert!(
+        o.stdout.lines().any(|l| l
+            == "::error::ontoform: base-ref `mian` does not resolve to a commit of owner/repo"),
+        "{}",
+        o.stdout
+    );
+    assert!(
+        o.log.contains("gh api repos/owner/repo/commits/mian"),
+        "{}",
+        o.log
+    );
+    assert_eq!(o.base_seen, None, "diff must not run");
+    assert!(o.comment_calls().is_empty(), "{}", o.log);
+
+    // The same 404 at a ref that resolves: every entry shows as added, and the run succeeds.
+    let o = run_script(
+        "run.sh",
+        &pr_env(&[
+            ("ONTOFORM_EVENT_NAME", "push"),
+            ("ONTOFORM_PR_NUMBER", ""),
+            ("ONTOFORM_BASE_REF", "release/1.0"),
+            ("STUB_BASE_404", "1"),
+        ]),
+    );
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    assert!(
+        o.log
+            .contains("gh api repos/owner/repo/commits/release/1.0"),
+        "{}",
+        o.log
+    );
+    assert_eq!(o.base_seen.as_deref(), Some(""));
+    assert!(o.stdout.contains("does not exist at the base ref"));
+    assert!(!o.stdout.contains("does not resolve"));
+}
+
+/// `ontoform` runs without `GH_TOKEN`; only `gh` gets it (decided by the person, 2026-12-27).
+#[test]
+fn ontoform_runs_without_gh_token() {
+    let o = run_script("run.sh", &pr_env(&[]));
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    assert!(!o.log.contains("ontoform saw GH_TOKEN"), "{}", o.log);
+    let ontoform_calls = o.log.lines().filter(|l| l.starts_with("ontoform ")).count();
+    assert!(ontoform_calls >= 4, "check and three diffs: {}", o.log);
+    let gh_calls: Vec<&str> = o.log.lines().filter(|l| l.starts_with("gh ")).collect();
+    assert!(!gh_calls.is_empty());
+    for call in gh_calls {
+        assert!(
+            call.ends_with("[token:token]"),
+            "gh without the token: {call}"
+        );
+    }
+
+    // The stand-in really fails when the token reaches it.
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let stub = dir.path().join("ontoform");
+    std::fs::write(&stub, STUB_ONTOFORM).unwrap_or_else(|e| panic!("{e}"));
+    let status = Command::new("bash")
+        .arg(&stub)
+        .arg("--version")
+        .env("GH_TOKEN", "token")
+        .env("STUB_LOG", dir.path().join("log"))
+        .status()
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(status.code(), Some(99));
 }

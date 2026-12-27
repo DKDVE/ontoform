@@ -1012,7 +1012,13 @@ an acceptance criterion:
   with a tab or a backslash, which the comment listing cannot match; `all-kinds` holds every
   shape of field value and its JSON is compared value by value; two attributes renamed from one
   (P5) has its own fixture.
-- **Not done, from the review:** a 404 for the base file is taken as "the file does not exist at
-  `base-ref`" (Answer 1) even when the ref itself is wrong (an explicit `base-ref` with a typo);
-  the comment then lists every entry as added. `GH_TOKEN` is in the environment of the whole
-  `run.sh` step, `ontoform` included. Neither is a criterion; the person may want either changed.
+- **Base ref and token, decided by the person (2026-12-27).** The two review points left open
+  above were settled before AC7's runs:
+  1. When the ontology's fetch at `base-ref` gives a 404, `run.sh` asks whether the ref is a
+     commit (`gh api repos/<repo>/commits/<ref>`). If it is not (404 or 422), the Action fails
+     with exit code 2 and ``ontoform: base-ref `<ref>` does not resolve to a commit of <repo>``,
+     and runs no `diff`. A file not present at a ref that is a commit stays the new-file case
+     (Answer 1, P14). Checked by `tests/action.rs::base_ref_must_be_a_commit`.
+  2. `ontoform` runs without `GH_TOKEN` in its environment: `run.sh` unsets it and passes it to
+     `gh` alone. Checked by `tests/action.rs::ontoform_runs_without_gh_token`, whose stand-in
+     `ontoform` fails when `GH_TOKEN` is set, and which checks that every `gh` call gets it.

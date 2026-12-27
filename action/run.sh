@@ -13,8 +13,15 @@
 #   ONTOFORM_EVENT_NAME     github.event_name
 #   ONTOFORM_HEAD_REPO      the pull request's head repository, owner/name
 #   ONTOFORM_PR_NUMBER      the pull request's number
-#   GH_TOKEN                the job's token, for `gh`
+#   GH_TOKEN                the job's token, for `gh` only
 set -uo pipefail
+
+# Only `gh` gets the token: `ontoform` runs without it (decided by the person, 2026-12-27).
+gh_token=${GH_TOKEN:-}
+unset GH_TOKEN
+gh() {
+  GH_TOKEN=$gh_token command gh "$@"
+}
 
 ontology=${ONTOFORM_ONTOLOGY:?}
 ddl=${ONTOFORM_DDL:-}
@@ -69,7 +76,25 @@ base="$tmp/ontoform-base.toml"
 if ! gh api -H "Accept: application/vnd.github.raw" \
   "repos/$repo/contents/$encoded?ref=$(uri "$base_ref")" >"$base" 2>"$tmp/ontoform-gh.txt"; then
   if grep -q 'HTTP 404' "$tmp/ontoform-gh.txt"; then
-    # P14: a pull request that adds the ontology is diffed against an empty file.
+    # A 404 is either a ref that is not a commit, or a file not present at that commit. A ref
+    # that does not resolve fails with exit 2 (decided by the person, 2026-12-27).
+    encoded_ref=""
+    IFS=/ read -r -a ref_segments <<<"$base_ref"
+    for segment in "${ref_segments[@]}"; do
+      encoded_ref+="${encoded_ref:+/}$(uri "$segment")"
+    done
+    if ! gh api "repos/$repo/commits/$encoded_ref" --jq .sha >/dev/null 2>"$tmp/ontoform-gh-ref.txt"; then
+      if grep -Eq 'HTTP (404|422)' "$tmp/ontoform-gh-ref.txt"; then
+        shown=${base_ref//[$'\r\n']/ }
+        printf '::error::ontoform: base-ref `%s` does not resolve to a commit of %s\n' "$shown" "$repo"
+        exit 2
+      fi
+      untrusted "$tmp/ontoform-gh-ref.txt"
+      printf '::error::ontoform: could not look up the base ref; see the lines above\n'
+      exit 1
+    fi
+    # P14: the file is not at that commit, as in a pull request that adds the ontology; it is
+    # diffed against an empty file.
     : >"$base"
     printf '::notice::ontoform: %s does not exist at the base ref; every entry shows as added\n' "$path"
   else
