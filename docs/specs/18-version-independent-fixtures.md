@@ -14,7 +14,9 @@ that compare a replayed ACME draft with its committed `expected.toml` stop compa
 version written in the draft's header, and compare every other byte as before. A separate check
 still requires that a replayed draft names the version that is running, so the header line cannot
 silently disappear or go stale. `ontoform extract` itself does not change: it still writes the
-running version into the header.
+running version into the header. The two committed ACME drafts get back the version that recorded
+them, `0.0.0`, so each is again exactly the file `extract` wrote, and their READMEs say that the
+version on line 2 is not compared.
 
 ## Why
 
@@ -48,19 +50,48 @@ running version into the header.
   with what the fixture proves, and a release commit mixes a version bump with fixture edits that
   a reviewer must check by hand.
 
+## Decisions
+
+Decisions for this item (the person, 2026-12-28), answering the first four open questions of the
+spec's first review round:
+
+- **18.1 — Only the version value is ignored.** The tests replace only the version value on the
+  `# ontoform-version:` header line before comparing. Every other byte, the rest of line 2
+  included, is still compared.
+- **18.2 — `acme` keeps the version that recorded it.** Line 2 of
+  `tests/fixtures/extract/acme/expected.toml` goes back to `# ontoform-version: 0.0.0`, the
+  version that recorded it.
+- **18.3 — `acme-first` only gets its line 2 back.** `acme-first` is in scope only to restore its
+  line 2 to `0.0.0`, so its README's "moved here unchanged"
+  (`tests/fixtures/extract/acme-first/README.md:4`) is true again.
+- **18.4 — Later recordings and the READMEs.** A future re-recording writes the running version,
+  as `extract` does. The fixture READMEs say that line 2's version is not compared. With `0.0.0`
+  restored, `bench/generated/README.md`'s "byte-for-byte copy" holds again; this is checked, and
+  `bench/generated/acme-ontology.toml` (the eval's pinned input) is not changed.
+
+Checked by Claude, 2026-12-28, on this branch at `e5e74e1`: with line 2 set to `0.0.0`, each of
+the two fixtures is byte-identical to its version before commit `1361401`
+(`git show 1361401^:<file>`), and `acme/expected.toml` is byte-identical to
+`bench/generated/acme-ontology.toml`: 18,820 bytes, SHA-256
+`c82a9895c0a03398bc094af50ec53741904cc5b6d1b7d1086d0267fe970d5b98`, the size and hash
+`bench/generated/README.md:6-8` states. `tests/fixtures/extract/acme/` has no README today
+(it holds only `cache.jsonl` and `expected.toml`), so 18.4's note for it needs a new README there.
+
 ## Effect on the three goals
 
 | Goal | Effect (+ / 0 / −) | Reason |
 |---|---|---|
-| Reproducible | + | The committed caches and drafts stay as recorded; a release no longer rewrites a fixture; whether the evidence fixture `acme-first` is edited once more is Open question 3. |
+| Reproducible | + | A release no longer rewrites a fixture. Both committed drafts go back to the bytes `extract` recorded (18.2, 18.3), and `bench/generated/README.md`'s byte-for-byte claim holds again (18.4). The caches stay as recorded. |
 | Lightweight | 0 | Test-only change; no dependency, no change to the binary. |
 | Honest numbers | 0 | No benchmark number, cache or report changes. The eval reads `bench/generated/acme-ontology.toml`, not these fixtures, and records the ontoform version without comparing it (`src/bench/run.rs:153-154`). |
 
 ## Non-goals
 
 - Changing what `extract` writes: the header keeps its five lines and the running version.
-- Changing `bench/generated/acme-ontology.toml` or any `bench/cache/*/run.toml`; they keep 0.0.0,
-  the version that recorded them (`docs/specs/07-publish-0-1.md:845-848`).
+- Changing `bench/generated/acme-ontology.toml` (the eval's pinned input) or any
+  `bench/cache/*/run.toml`; they keep 0.0.0, the version that recorded them
+  (`docs/specs/07-publish-0-1.md:845-848`). `bench/generated/README.md` needs no change (18.4).
+- Any edit to `acme-first` other than its line 2 (18.3).
 - Re-recording any replay cache, or changing a cache file.
 - Ignoring any other header line (`# model:`, `# cache-sha256:`, `# sample-values:`) or any body
   line.
@@ -85,10 +116,12 @@ running version into the header.
   `acme_draft_passes_check`; and `grep -n '<comparison>(' tests/extract.rs`, which lists a call
   in each of the two tests; the plan names the comparison)
 - [ ] AC3 — That shared comparison fails on each of these changes to a copy of the fixture's text:
-  one byte of each of header lines 1, 3, 4 and 5; one body byte; line 2 removed; a second
-  `# ontoform-version:` line added; an extra header line added; the line ending of a line other
-  than line 2 changed from LF to CRLF. It passes when the only difference is the version value on
-  line 2. (checked by: a new test in `tests/extract.rs`, name chosen in the plan)
+  one byte of each of header lines 1, 3, 4 and 5; one body byte; one byte of line 2 outside the
+  version value (for example `# ontoform-version:` misspelled, or the space after the colon
+  removed); line 2 removed; a second `# ontoform-version:` line added; an extra header line added;
+  the line ending of any line changed from LF to CRLF. It passes when the only difference is the
+  version value on line 2 (18.1). (checked by: a new test in `tests/extract.rs`, name chosen in the
+  plan)
 - [ ] AC4 — A replayed ACME draft's header line 2 is exactly `# ontoform-version: ` followed by
   `env!("CARGO_PKG_VERSION")`, and `header_names_version_model_cache` and `header_forms` keep their
   current assertions on the running version. (checked by: `acme_draft_replays_offline` or a new
@@ -100,6 +133,17 @@ running version into the header.
 - [ ] AC6 — `src/` is unchanged by this item: `git diff main -- src/` is empty. (checked by:
   command)
 - [ ] AC7 — `bash .claude/scripts/verify.sh` passes. (checked by: command)
+- [ ] AC8 — Both fixtures are back to the bytes recorded (18.2, 18.3):
+  `git diff 1361401^ -- tests/fixtures/extract/acme/expected.toml
+  tests/fixtures/extract/acme-first/expected.toml` is empty. (checked by: command)
+- [ ] AC9 — The eval's input is untouched and the README's claim holds (18.4):
+  `git diff main -- bench/generated/` is empty, and `cmp tests/fixtures/extract/acme/expected.toml
+  bench/generated/acme-ontology.toml` exits 0. (checked by: command)
+- [ ] AC10 — `tests/fixtures/extract/acme/README.md` and
+  `tests/fixtures/extract/acme-first/README.md` each say that the version on line 2 of
+  `expected.toml` is the version that recorded it and is not compared, and that a re-recording
+  writes the running version (18.4). (checked by: `grep -l 'not compared'` on both files lists
+  both)
 
 ## Constraints from CLAUDE.md
 
@@ -115,49 +159,38 @@ running version into the header.
   failing inner executor (`tests/extract.rs:574-579`), and `acme_draft_replays_offline` still runs
   the binary with no API key and no `--record` (`tests/extract.rs:2296-2316`).
 - **No `.unwrap()` outside `tests/`:** the change is in `tests/` only (AC6).
+- **Reported numbers keep their cache file:** `bench/generated/` is untouched (AC9), so the eval's
+  pinned input SHA-256 and every recorded result stay as they are.
 
 ## Risks and catches
 
 - **Masking a real header regression.** A comparison that skips line 2 would also pass if
   `extract` stopped writing the version line, or wrote it elsewhere. AC3 (line removed or
   doubled) and AC4 (exact line equals the running version) close that.
-- **The fixture's own line 2 goes unchecked.** If the comparison skips line 2 (Open question 1(b)),
-  nothing checks what the fixture holds there; Open question 2 decides what it should hold.
-- **Stale statements nearby.** `bench/generated/README.md:6` calls `acme-ontology.toml` "a
-  byte-for-byte copy" of `acme/expected.toml` (at commit `1d55b1d`); their line 2 now differs
-  (0.0.0 against 0.1.0). `tests/fixtures/extract/acme-first/README.md:4` says its draft was "moved
-  here unchanged", which commit `1361401`'s edit of line 2 made untrue. See Open questions 3 and 4.
+- **The fixture's version value goes unchecked by the comparison.** Under 18.1 the tests never
+  read the value on the fixture's line 2, so a later edit of it would pass `cargo test`. AC8 checks
+  it once, at this item; after that only review keeps it at the version that recorded it.
+- **A re-recording changes `bench/generated/`'s claim.** A later re-recording of the `acme`
+  fixture writes a new version (18.4) and, in general, a new draft, so
+  `bench/generated/README.md`'s byte-for-byte statement then holds only for its pinned commit
+  `1d55b1d`, as it says today.
 - **Too wide a skip.** Ignoring "any line starting with `#`", or the whole header, would hide a
   changed model or cache hash. AC3 requires every other header line to be compared.
 - **Line endings.** `acme_draft_replays_offline` compares bytes (`std::fs::read`,
   `tests/extract.rs:2319-2322`), `no_call_bypasses_cache` compares a `String`
-  (`tests/extract.rs:584`). The shared comparison must keep the byte comparison for every other line, so a
-  CRLF change still fails.
-- **`acme-first` is not tested.** Whatever the fixtures decide, `acme-first` can only be kept
-  consistent by hand; no test catches a later edit to it.
+  (`tests/extract.rs:584`). The shared comparison must keep the byte comparison for every other
+  byte, so a CRLF change still fails.
+- **`acme-first` is not tested.** No test reads it, so after AC8 a later edit to it is caught only
+  in review.
 
 ## Open questions
 
-1. How the comparison ignores the version: (a) only the value after `# ontoform-version: ` on
-   line 2 is replaced before comparing, (b) the whole of line 2 is skipped and AC4 checks it
-   separately, or (c) the fixture holds a placeholder (for example
-   `# ontoform-version: {version}`) that the test fills with the running version. With (c) the
-   fixture is no longer a draft `extract` could have written, and `acme_draft_passes_check`
-   (`tests/extract.rs:2345-2354`) runs `check` on it directly; it is a comment, so `check` would
-   still pass, but the file would not be a real draft.
-2. What `tests/fixtures/extract/acme/expected.toml` line 2 holds after this item: `0.1.0` as
-   today, `0.0.0` (the version whose code recorded the cache), or the placeholder of 1(c). The
-   answer fixes the fixture's diff against `main`: nothing, or line 2 only.
-3. Whether `tests/fixtures/extract/acme-first/expected.toml` is in scope at all, since no test
-   reads it, and if so whether its line 2 goes back to `0.0.0`, the version that recorded it,
-   undoing commit `1361401`'s edit of an evidence file, so that its README's "moved here
-   unchanged" (`tests/fixtures/extract/acme-first/README.md:4`) holds again.
-4. What a later re-recording of the `acme` fixture writes on line 2 (the version that records it,
-   as `extract` does), and whether the fixture's README or spec 02's recording block should say
-   that the line is not compared; and whether `bench/generated/README.md:6`'s "byte-for-byte
-   copy" gets a note that line 2 now differs.
-5. (plan stage) Whether the comparison helper lives in `tests/extract.rs` only or in a shared
-   test module, and the name of the new test.
+Questions 1 to 4 of the first review round are settled by 18.1 to 18.4 (the person, 2026-12-28).
+
+1. (plan stage) Whether the comparison lives in `tests/extract.rs` only or in a shared test
+   module, its name, and the name of the new test of AC3.
+2. (plan stage) Which test checks AC4's exact version line: `acme_draft_replays_offline` or a new
+   one.
 
 ## How
 
