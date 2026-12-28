@@ -440,8 +440,8 @@ fn tracked_text_files() -> Vec<(String, String)> {
         .collect()
 }
 
-/// Open question 5, P9: no 40-zero SHA anywhere but on the example's `uses:` line, until item
-/// 17's pin commit replaces it there too.
+/// Open question 5, P9: no 40-zero SHA anywhere but on the example's `uses:` line. Item 17's
+/// pin commit replaced it there too, which `example_pinned_to_release` checks.
 #[test]
 fn no_placeholder_sha_outside_example() {
     let files = tracked_text_files();

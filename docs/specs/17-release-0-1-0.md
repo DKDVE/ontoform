@@ -132,7 +132,7 @@ the moment of release).
 
 ## Acceptance criteria
 
-- [ ] AC1 — (item 07's AC5, worded for 07.8) A release workflow builds binaries for x86_64
+- [x] AC1 — (item 07's AC5, worded for 07.8) A release workflow builds binaries for x86_64
   Linux, x86_64 and aarch64 macOS, and x86_64 Windows and attaches them to the GitHub Release
   for the tag; each binary runs `ontoform check` on the ACME example with exit code 0 in that
   workflow. (checked by: the release run for the tag, linked in this spec)
@@ -147,7 +147,7 @@ the moment of release).
   `ontoform --version` printing `ontoform 0.1.0`; and the README's command run after step 4 in a
   clean container, with `ontoform --version` printing `ontoform 0.1.0`, its output pasted into
   this spec with date)
-- [ ] AC3 — The GitHub Release `v0.1.0` is published with the four archives and `SHA256SUMS`;
+- [x] AC3 — The GitHub Release `v0.1.0` is published with the four archives and `SHA256SUMS`;
   crates.io lists `ontoform` 0.1.0; and the published crate was built from the tagged commit.
   (checked by, output pasted into this spec: `gh release view v0.1.0 --json isDraft,tagName,assets`
   showing `isDraft: false` and the five files; `sha256sum -c SHA256SUMS` on the downloaded
@@ -156,13 +156,13 @@ the moment of release).
   downloaded from `https://static.crates.io/crates/ontoform/ontoform-0.1.0.crate` and
   `tar -xzOf ontoform-0.1.0.crate ontoform-0.1.0/.cargo_vcs_info.json`, whose `git.sha1` equals
   `git rev-parse 'v0.1.0^{commit}'`)
-- [ ] AC4 — After the pin commit, no tracked text file holds a run of 40 `0` characters bounded by
+- [x] AC4 — After the pin commit, no tracked text file holds a run of 40 `0` characters bounded by
   non-hex characters, the example workflow pins the Action to the commit of the tag `v0.1.0`, and
   `example_pinned_to_release` runs (not ignored) and passes. (checked by:
   `tests/release.rs::no_placeholder_sha_outside_example`,
   `tests/release.rs::example_pinned_to_release`, and `git rev-parse 'v0.1.0^{commit}'` compared
   with the example's `uses:` line)
-- [ ] AC5 — For steps 2, 4 and 5 of the Release sequence, the output of the check run right
+- [x] AC5 — For steps 2, 4 and 5 of the Release sequence, the output of the check run right
   before the step is recorded in this spec, with date and commit. (checked by: those records)
 
 ## Constraints from CLAUDE.md
@@ -543,7 +543,7 @@ Claude's commits, each on `feat/17-release-0-1-0`:
 
 ### Release records
 
-Recorded by Claude on 2026-12-28 (C2) from the person's logs in `~/ontoform-release-logs/`. Each log
+Recorded by Claude on 2026-12-28 (C2) from the person's logs in `~/ontoform-release-logs/`. Each check log
 starts with the UTC time and the commit it ran at; R is
 `85377cad53520e90b50438ec7e03d7c83ddf14e9`, `main`'s head after merge 1 (pull request #20).
 Long outputs are cut to their checked lines; nothing else is changed.
@@ -643,8 +643,9 @@ archive instead. `step4-vcs-info.log` (2026-12-28T07:19:52Z, R):
 `sha1` is R, and there is no `"dirty"` key. The `.crate` is 207,609 bytes, and crates.io reports
 `crate_size` 207609 for the published 0.1.0 (AC3 below), so the archive checked is, by size, the
 one published. Byte equality was not checked: the person compared sizes, and below Claude compares
-the published `.crate`'s `.cargo_vcs_info.json`. This check ran from 07:19:52Z; crates.io records
-the upload at 2026-12-28T07:20:47Z (`created_at`), so it ran before the publish.
+the published `.crate`'s `.cargo_vcs_info.json`. This check ran from 07:19:52Z and its log was last
+written at 07:20:00Z (file time); crates.io records the upload at 2026-12-28T07:20:47Z
+(`created_at`), so it ran before the publish.
 
 **Step 4 — `cargo +1.97.1 publish --locked`** (`step4-publish.log`; this log has no time and
 commit header, as the plan wrote it): the same 15 `warning: ignoring` lines, `Packaged 69 files,
@@ -653,8 +654,9 @@ commit header, as the plan wrote it): the same 15 `warning: ignoring` lines, `Pa
 \`crates-io\``.
 
 **Step 5 — checks before publishing the release (AC5, and the README part of AC2)**
-(`step5-checks.log`, 2026-12-28T07:21:53Z, R). Cut to the checked lines (cargo's `Compiling` and
-`Downloaded` lines left out):
+(`step5-checks.log`, 2026-12-28T07:21:53Z, R). Cut to the checked lines (left out: cargo's
+`Compiling`, `Downloading crates …` and `Downloaded` lines, and two further `Updating crates.io
+index` lines):
 
 ```text
 {"assets":["ontoform-0.1.0-aarch64-apple-darwin.tar.gz","ontoform-0.1.0-x86_64-apple-darwin.tar.gz","ontoform-0.1.0-x86_64-pc-windows-msvc.zip","ontoform-0.1.0-x86_64-unknown-linux-gnu.tar.gz","SHA256SUMS"],"isDraft":true,"tagName":"v0.1.0"}
@@ -671,8 +673,9 @@ ontoform-0.1.0-x86_64-unknown-linux-gnu.tar.gz: OK
 ontoform-0.1.0-x86_64-pc-windows-msvc.zip: OK
 ```
 
-The container is `rust:1.97.1@sha256:b1b3c9c0d921d7fa0a6d1f9ec7e4eab87f8c8ec97644c3d791450f131dec813f`
-and the command is the README's with `--version 0.1.0` (17.10): `cargo install --locked ontoform
+The log does not print the image; the plan's command runs
+`rust:1.97.1@sha256:b1b3c9c0d921d7fa0a6d1f9ec7e4eab87f8c8ec97644c3d791450f131dec813f`, and the
+install path `/usr/local/cargo/bin` fits that image. The command is the README's with `--version 0.1.0` (17.10): `cargo install --locked ontoform
 --version 0.1.0`, after step 4. The release was then published (`step5-publish.log`:
 <https://github.com/DKDVE/ontoform/releases/tag/v0.1.0>).
 
@@ -711,3 +714,51 @@ In order: the release is published with the four archives and `SHA256SUMS`; ever
 matches `SHA256SUMS`; the crates.io API answers 200 for ontoform 0.1.0; the published `.crate`
 is 207,609 bytes; its `.cargo_vcs_info.json` names R; `git rev-parse 'v0.1.0^{commit}'` is R.
 The last line, from the same API (not in the plan), gives the size, upload time and MSRV.
+
+### Pin commit checks (C4)
+
+Run by Claude on 2026-12-28 on `feat/17-release-0-1-0`.
+
+**AC4**, at `29f2c6c` with the pin in the working tree (committed unchanged as `04159cf`):
+
+```text
+2026-12-28T07:33:37Z
+29f2c6cc689ebda3d441755a8003281ba81e2f50
+git grep exit: 1
+compare exit: 0
+```
+
+`git grep -nE '(^|[^0-9A-Fa-f])0{40}([^0-9A-Fa-f]|$)'` finds no tracked line (exit 1, no
+output); the example's `uses:` SHA equals `git rev-parse 'v0.1.0^{commit}'` (exit 0).
+`cargo test --test release`: 6 passed, 0 ignored, `example_pinned_to_release` and
+`no_placeholder_sha_outside_example` included. Before the pin, with only the `#[ignore]`
+removed, `example_pinned_to_release` failed with `still the placeholder` (C3).
+
+**`/verify`** passed: `verify: all checks passed (fmt, clippy, tests, check build, export
+build, diff build, shipped trees, serve build, MSRV, codes, replay)`. Its "codes stable since the
+last release" step now compares against `v0.1.0` (no longer `no release tag yet: skipped`) and
+passes. A first run failed 4 tests of `tests/eval.rs` with `this ontoform was built without the
+\`eval\` feature`: the rust-reviewer ran `cargo test --test release` in the same `target/` at the
+same time and rebuilt the binary without the feature. Run again alone, it passed.
+
+**Rust-reviewer** on `git diff main...HEAD` (C1 to C3): no blocking issue. Its suggestions were
+applied: wording in the records above (which log lines are left out, the step 5 image, the
+step 4 file time, "each check log") and the doc comment of `no_placeholder_sha_outside_example`,
+which no longer says the pin is still to come. It also noted that the test's exemption for the
+example's `uses:` line (`tests/release.rs:405-406`) now matches nothing; it is left as it is,
+since removing it is a test change outside this plan's Files touched.
+
+**Binary size**: `git diff main...HEAD -- src Cargo.toml Cargo.lock` is empty.
+`scripts/release/measure-size.sh` (stripped release binary, x86_64-unknown-linux-gnu):
+
+| Commit | Date | default | `--no-default-features` |
+|---|---|---:|---:|
+| `85377ca` (`main`, R) | 2026-12-28 | 11,304,408 bytes | 3,539,736 bytes |
+| `04159cf` (this branch) | 2026-12-28 | 11,304,408 bytes | 3,539,736 bytes |
+
+**Criteria.** Met and ticked: AC1 (Release records, step 3: run 52243627970, four smoke checks),
+AC3 (Release records, AC3), AC4 (`tests/release.rs::example_pinned_to_release`,
+`tests/release.rs::no_placeholder_sha_outside_example`, and the commands above), AC5 (Release
+records, steps 2, 4 and 5, each with date and commit; step 4 with deviation 1). Not met: AC2. Its
+README part is recorded (step 5's container run), but its five Action runs wait for Stage D,
+after merge 2. Status stays `In progress`.
