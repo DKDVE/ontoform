@@ -46,7 +46,7 @@ settle are in [BACKLOG.md](BACKLOG.md).
 | 07 | Publish 0.1 | [07-publish-0-1.md](07-publish-0-1.md) | Done |
 | 17 | Release 0.1.0 | [17-release-0-1-0.md](17-release-0-1-0.md) | Done |
 | 18 | Version-independent extract fixtures | [18-version-independent-fixtures.md](18-version-independent-fixtures.md) | Done |
-| 19 | Release 0.1.1: the Action's checksum on Windows | — | Not started |
+| 19 | Release 0.1.1: the Action's checksum on Windows | [19-release-0-1-1.md](19-release-0-1-1.md) | In review |
 | 08 | Schema plus ontology arm | — | Not started |
 | 09 | Reference arm mapped to the SQLite copy | — | Not started |
 | 10 | Output-token limit | — | Not started |

@@ -1,6 +1,6 @@
 # 19 — Release 0.1.1: the Action's checksum on Windows
 
-**Status:** Draft
+**Status:** In review
 **Backlog item:** 19 · **Depends on:** 17 (its release sequence), 18 (extract fixtures need no edit on a version bump)
 
 Sources cited below: the files of this repository at `main` `de92a3c`;
@@ -63,7 +63,7 @@ Decisions of the person, 2026-12-28, given with the request for this spec:
   SHA, on every pull request and every push to `main`. Its `timeout-minutes` comes from a
   measured run: the cold run time plus 50%, rounded up to a whole multiple of 5 minutes, as in
   item 12 (`docs/specs/12-ci.md:521-522`). (Note by Claude, 2026-12-28: the cited tests check
-  one gate *step*, `GATE_STEP` (`tests/ci.rs:20`), and that no other line of `ci.yml` names
+  one gate *step*, `GATE_STEP` (`tests/ci.rs:20`, checked at `tests/ci.rs:57-65`), and that no other line of `ci.yml` names
   `cargo` (`tests/ci.rs:71-81`); they do not count jobs. Either way, a `cargo test --test action`
   line in `ci.yml` would fail them.)
 - **19.2 — The Windows job proves `7z` too.** A stand-in `.zip` goes through `download.sh`'s real
@@ -124,7 +124,7 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
 
 - [ ] AC1 — `action/download.sh` hashes the archive from standard input in both branches, so no
   file name reaches `sha256sum` or `shasum`: each of the two hash lines reads the archive with
-  `<` and names no file argument. (checked by: `grep -cF '< "$work/$archive"' action/download.sh` prints `2`, and
+  `<` and names no file argument. (checked by: `grep -cE '< ?"\$work/\$archive"' action/download.sh` prints `2`, and
   `grep -nE '(sha256sum|shasum -a 256) "' action/download.sh` prints nothing; and AC2)
 - [ ] AC2 — A new stand-in case in `tests/action.rs` runs `download.sh` for `Windows/X64` with a
   `RUNNER_TEMP` whose path contains a backslash, on Linux as well as on Windows. It passes with
@@ -254,9 +254,9 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   question (Open question 3); AC6 is the proof.
 - **Line endings on a Windows checkout.** `.gitattributes` sets `-text` only for `bench/acme/**`
   and `tests/fixtures/extract/**`. If the Windows job's checkout converts `action/*.sh` to CRLF,
-  `bash` fails on the `\r` before any test of the fix runs. Users of the Action are not affected
-  in the same way only if the runner fetches the Action without that conversion; the 0.1.0 run
-  did reach the checksum line (`docs/specs/17-release-0-1-0.md:810-814`), so the scripts ran
+  `bash` fails on the `\r` before any test of the fix runs. The Action's users are affected only
+  if the runner converts the scripts when it fetches the Action; the 0.1.0 run reached the
+  checksum line (`docs/specs/17-release-0-1-0.md:810-814`), so the scripts ran
   there. Plan question (Open question 3).
 - **`shasum` may be missing.** `download.sh` uses `shasum -a 256` only when `sha256sum` is absent
   (`action/download.sh:69-72`). Whether Git Bash on `windows-2025` has `shasum`, and how a test
