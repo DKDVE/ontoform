@@ -1,6 +1,6 @@
 # 18 — Version-independent extract fixtures
 
-**Status:** In progress
+**Status:** Ready to merge
 **Backlog item:** 18 · **Depends on:** none (item 19 benefits from it)
 
 Sources cited below: the files of this repository at `main` `9b576c6`, and
@@ -106,47 +106,47 @@ the two fixtures is byte-identical to its version before commit `1361401`
 
 ## Acceptance criteria
 
-- [ ] AC1 — With `Cargo.toml`'s `version` changed from `0.1.0` to `0.1.1` and no other file
+- [x] AC1 — With `Cargo.toml`'s `version` changed from `0.1.0` to `0.1.1` and no other file
   edited by hand, `cargo test --test extract` (without `--locked`; the rewrite of `Cargo.lock`'s
   ontoform version line that Cargo makes is expected) passes. (checked by: command, run once during
   the build in a scratch copy and its result recorded in this spec's Build notes; the change is
   not committed)
-- [ ] AC2 — `no_call_bypasses_cache` and `acme_draft_replays_offline`, the two tests that compare
+- [x] AC2 — `no_call_bypasses_cache` and `acme_draft_replays_offline`, the two tests that compare
   a replayed ACME draft with `tests/fixtures/extract/acme/expected.toml`, both make that
   comparison through one shared comparison, and no other comparison with that fixture remains in
   them. (checked by: command, `grep -n 'acme_fixture("expected.toml")' tests/extract.rs`, which
   lists only the shared comparison and the two readers that do not compare, `acme_model` and
   `acme_draft_passes_check`; and `grep -n '<comparison>(' tests/extract.rs`, which lists a call
   in each of the two tests; the plan names the comparison)
-- [ ] AC3 — That shared comparison fails on each of these changes to a copy of the fixture's text:
+- [x] AC3 — That shared comparison fails on each of these changes to a copy of the fixture's text:
   one byte of each of header lines 1, 3, 4 and 5; one body byte; one byte of line 2 outside the
   version value (for example `# ontoform-version:` misspelled, or the space after the colon
   removed); line 2 removed; a second `# ontoform-version:` line added; an extra header line added;
   the line ending of any line changed from LF to CRLF. It passes when the only difference is the
   version value on line 2 (18.1). (checked by: a new test in `tests/extract.rs`, name chosen in the
   plan)
-- [ ] AC4 — A replayed ACME draft's header line 2 is exactly `# ontoform-version: ` followed by
+- [x] AC4 — A replayed ACME draft's header line 2 is exactly `# ontoform-version: ` followed by
   `env!("CARGO_PKG_VERSION")`, and `header_names_version_model_cache` and `header_forms` keep their
   current assertions on the running version. (checked by: `acme_draft_replays_offline` or a new
   test named in the plan; `tests/extract.rs::header_names_version_model_cache`;
   `src/extract/toml_out.rs::tests::header_forms`)
-- [ ] AC5 — No replay cache changes: `git diff main -- 'tests/fixtures/extract/*/cache.jsonl'
+- [x] AC5 — No replay cache changes: `git diff main -- 'tests/fixtures/extract/*/cache.jsonl'
   'bench/cache'` is empty, and the existing before/after byte checks in `no_call_bypasses_cache`
   and `acme_draft_replays_offline` still pass. (checked by: command; those two tests)
-- [ ] AC6 — `src/` is unchanged by this item: `git diff main -- src/` is empty. (checked by:
+- [x] AC6 — `src/` is unchanged by this item: `git diff main -- src/` is empty. (checked by:
   command)
-- [ ] AC7 — `bash .claude/scripts/verify.sh` passes. (checked by: command)
-- [ ] AC8 — Both fixtures are back to the bytes recorded (18.2, 18.3):
+- [x] AC7 — `bash .claude/scripts/verify.sh` passes. (checked by: command)
+- [x] AC8 — Both fixtures are back to the bytes recorded (18.2, 18.3):
   `git diff 1361401^ -- tests/fixtures/extract/acme/expected.toml
   tests/fixtures/extract/acme-first/expected.toml` is empty. (checked by: command)
-- [ ] AC9 — The eval's input is untouched and the README's claim holds (18.4):
+- [x] AC9 — The eval's input is untouched and the README's claim holds (18.4):
   `git diff main -- bench/generated/` is empty, and `cmp tests/fixtures/extract/acme/expected.toml
   bench/generated/acme-ontology.toml` exits 0. (checked by: command, once, at this item; a later
   re-recording may end the match, see Risks)
-- [ ] AC10 — `tests/fixtures/extract/acme/README.md` exists and says that the version on line 2 of
+- [x] AC10 — `tests/fixtures/extract/acme/README.md` exists and says that the version on line 2 of
   `expected.toml` is not compared (18.4). (checked by: `grep -c 'not compared'
   tests/fixtures/extract/acme/README.md` prints at least 1)
-- [ ] AC11 — `acme-first` changes only on line 2 of `expected.toml` (18.3, 18.5):
+- [x] AC11 — `acme-first` changes only on line 2 of `expected.toml` (18.3, 18.5):
   `git diff main --stat -- tests/fixtures/extract/acme-first/` lists only `expected.toml`.
   (checked by: command)
 
@@ -356,3 +356,38 @@ Each step is one commit, tests first.
   exactly that set, so this cannot happen without Cargo changing.
 - **`acme-first` stays untested.** Step 3 edits it by hand. AC8 checks that edit once; nothing
   catches a later one (Risks, "`acme-first` is not tested").
+
+### Build notes
+
+Built 2026-12-28 on `feat/18-version-independent-fixtures`, steps 1 to 4 as planned (`a62ac80`,
+`da7d771`, `92fb709`, `b00539b`), plus `54a2a11` after the rust-reviewer (below). Results at
+`54a2a11` unless said:
+
+| Criterion | Proven by | Result |
+|---|---|---|
+| AC1 | the plan's worktree command at `54a2a11`, `Cargo.toml` at 0.1.1 | `cargo test --test extract`: 32 passed, 0 failed; the worktree's diff was `Cargo.toml` and `Cargo.lock`, one line each; worktree removed. (Also run at `b00539b`: 32 passed.) |
+| AC2 | `grep -n 'acme_fixture("expected.toml")' tests/extract.rs` | three hits: `acme_draft_bytes`, `acme_model`, `acme_draft_passes_check` |
+| AC2 | `grep -n 'assert_matches_acme_draft(' tests/extract.rs` | the definition, one call in `no_call_bypasses_cache`, one in `acme_draft_replays_offline` |
+| AC3 | `tests/extract.rs::only_the_version_value_is_ignored` | passes |
+| AC4 | `tests/extract.rs::acme_draft_replays_offline`, `tests/extract.rs::header_names_version_model_cache`, `src/extract/toml_out.rs::tests::header_forms` | pass; the last two unchanged |
+| AC5 | `git diff main -- 'tests/fixtures/extract/*/cache.jsonl' 'bench/cache'`; `no_call_bypasses_cache`, `acme_draft_replays_offline` | empty; pass |
+| AC6 | `git diff main -- src/` | empty |
+| AC7 | `bash .claude/scripts/verify.sh` | `verify: all checks passed (fmt, clippy, tests, check build, export build, diff build, shipped trees, serve build, MSRV, codes, replay)` |
+| AC8 | `git diff 1361401^ -- tests/fixtures/extract/acme/expected.toml tests/fixtures/extract/acme-first/expected.toml` | empty |
+| AC9 | `git diff main -- bench/generated/`; `cmp tests/fixtures/extract/acme/expected.toml bench/generated/acme-ontology.toml` | empty; exit 0 |
+| AC10 | `grep -c 'not compared' tests/fixtures/extract/acme/README.md` | 1 |
+| AC11 | `git diff main --stat -- tests/fixtures/extract/acme-first/` | only `expected.toml`, 1 line changed |
+
+1. **Binary size.** Stripped release binary, default features, `cargo build --release` then
+   `strip` and `stat -c %s`: 11,304,408 bytes at `main` (`9b576c6`, built in a scratch worktree)
+   and 11,304,408 bytes at `b00539b`; the two files are byte-identical (`cmp`), as expected with
+   `src/` unchanged. `54a2a11` changes only `tests/extract.rs`, so the binary is the same there.
+2. **rust-reviewer.** No blocking issue; verdict "ready to merge (the code diff)". Taken from its
+   suggestions in `54a2a11`: the AC3 test now also checks each failing case with the arguments
+   swapped (a malformed line 2 on the `expected` side), and pins the reason of six cases
+   (`line 2 is not a version line` on either side, `line 3 differs`, `line 6 differs`,
+   `line 1 differs`). Not taken: rewriting `without_version`'s `is_none()` check as a `let … else`
+   (cosmetic).
+3. **Step 2 note.** The doc comment of `acme_draft_replays_offline` now says the draft is
+   byte-identical to the committed one "but for the version value on line 2 (spec 18)".
+
