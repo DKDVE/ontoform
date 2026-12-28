@@ -265,6 +265,10 @@ request), `deny-warnings` (default `false`) and `comment` (default `true`).
 - The workflow needs `contents: read` and `pull-requests: write`, and nothing else. Do not run it
   on `pull_request_target`, which gives code from a fork a token that can write.
 
+**Known issue in 0.1.0.** The Action fails on Windows runners. The cause is the checksum
+comparison in its download script, not the binary: the Windows archive and its `SHA256SUMS`
+line are correct. The fix ships in 0.1.1. Until then, run the Action on a Linux or macOS runner.
+
 ## The experiment
 
 `ontoform eval` runs the same 44 questions from the

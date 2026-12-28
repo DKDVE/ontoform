@@ -1,6 +1,6 @@
 # 17 — Release 0.1.0
 
-**Status:** In progress
+**Status:** Ready to merge
 **Backlog item:** 17 (split from item 07 by the person, 2026-12-27, Decision 07.10; no `BACKLOG.md` entry, its goal is this spec's What) · **Depends on:** 07
 
 Sources cited below:
@@ -136,7 +136,7 @@ the moment of release).
   Linux, x86_64 and aarch64 macOS, and x86_64 Windows and attaches them to the GitHub Release
   for the tag; each binary runs `ontoform check` on the ACME example with exit code 0 in that
   workflow. (checked by: the release run for the tag, linked in this spec)
-- [ ] AC2 — (item 07's AC10, worded for 07.8 and 17.10) After the release, the Action of item 06
+- [x] AC2 — (item 07's AC10, worded for 07.8 and 17.10) After the release, the Action of item 06
   downloads the prebuilt binary for its `version` on x86_64 Linux, x86_64 and aarch64 macOS, and
   x86_64 Windows runners (the platforms of 07.3) instead of building it, and falls back to
   `cargo install --locked ontoform --version <version> --no-default-features` on any other
@@ -147,6 +147,8 @@ the moment of release).
   `ontoform --version` printing `ontoform 0.1.0`; and the README's command run after step 4 in a
   clean container, with `ontoform --version` printing `ontoform 0.1.0`, its output pasted into
   this spec with date)
+  Met on four of five runners; Windows failed in 0.1.0's Action (see Stage D runs and AC2 (E1));
+  fixed under item 19 (0.1.1). Decided by the person, 2026-12-28.
 - [x] AC3 — The GitHub Release `v0.1.0` is published with the four archives and `SHA256SUMS`;
   crates.io lists `ontoform` 0.1.0; and the published crate was built from the tagged commit.
   (checked by, output pasted into this spec: `gh release view v0.1.0 --json isDraft,tagName,assets`
@@ -766,3 +768,80 @@ AC3 (Release records, AC3), AC4 (`tests/release.rs::example_pinned_to_release`,
 records, steps 2, 4 and 5, each with date and commit; step 4 with deviation 1). Not met: AC2. Its
 README part is recorded (step 5's container run), but its five Action runs wait for Stage D,
 after merge 2. Status stays `In progress`.
+
+### Stage D runs and AC2 (E1)
+
+Recorded by Claude on 2026-12-28 from
+`gh run view 52259698612 --repo DKDVE/ontoform-action-check --json …` and `--log` (colour codes
+stripped). Run <https://github.com/DKDVE/ontoform-action-check/actions/runs/52259698612>: event
+`pull_request`, pull request DKDVE/ontoform-action-check#1 from the branch `test-change`
+(head `e335cbc`, base `6224ee4`), created 2026-12-28T08:47:03Z, the Action used at
+`DKDVE/ontoform@85377cad53520e90b50438ec7e03d7c83ddf14e9`, `version: 0.1.0`. The first and only
+run of that workflow in that repository. Run conclusion: `failure` (windows-2025).
+
+| Runner | Job | Result | Evidence in the log |
+|---|---|---|---|
+| ubuntu-24.04 | [161610250127](https://github.com/DKDVE/ontoform-action-check/actions/runs/52259698612/job/161610250127) | success | `downloaded ontoform 0.1.0 for x86_64-unknown-linux-gnu`; the `cargo install` step `outcome=skipped`; `ontoform 0.1.0` |
+| macos-15-intel | [161610250413](https://github.com/DKDVE/ontoform-action-check/actions/runs/52259698612/job/161610250413) | success | `downloaded ontoform 0.1.0 for x86_64-apple-darwin`; `cargo install` skipped; `ontoform 0.1.0` |
+| macos-15 | [161610250226](https://github.com/DKDVE/ontoform-action-check/actions/runs/52259698612/job/161610250226) | success | `downloaded ontoform 0.1.0 for aarch64-apple-darwin`; `cargo install` skipped; `ontoform 0.1.0` |
+| windows-2025 | [161610249767](https://github.com/DKDVE/ontoform-action-check/actions/runs/52259698612/job/161610249767) | **failure** | the download step failed on the checksum comparison (below); every later step skipped |
+| ubuntu-24.04-arm (fallback) | [161610250243](https://github.com/DKDVE/ontoform-action-check/actions/runs/52259698612/job/161610250243) | success | the fallback, below |
+
+On each successful job the Action then ran `ontoform check` (exit code 0, the `party` warning)
+and `ontoform diff` (exit code 1: `concept \`claim\` changed`, the description line), and its
+`run.sh` step ended `success`.
+
+**The fallback run (ubuntu-24.04-arm)**: the three pieces of evidence agreed with the person
+(Question 1, 2026-12-28), from job 161610250243:
+
+```text
+08:47:19.2242438Z no prebuilt ontoform for Linux/ARM64; installing with cargo install
+08:47:19.6051789Z cargo install --locked ontoform --version "$VERSION" --no-default-features
+08:47:19.6076240Z   VERSION: 0.1.0
+08:47:19.7406377Z   Installing ontoform v0.1.0
+08:48:19.4921802Z    Installed package `ontoform v0.1.0` (executable `ontoform`)
+08:48:22.3350959Z ontoform 0.1.0
+```
+
+The command as written in the step, `VERSION: 0.1.0` in the step's settings, and cargo's
+`Installing ontoform v0.1.0` and ``Installed package `ontoform v0.1.0` `` lines; then
+`ontoform --version` prints `ontoform 0.1.0`.
+
+**The Windows failure (windows-2025), job 161610249767:**
+
+```text
+08:47:17.6763034Z ##[error]ontoform: ontoform-0.1.0-x86_64-pc-windows-msvc.zip does not match SHA256SUMS (expected 542fb8602886f49e1484072fab29344ec05073597e287108cbd20baaf33622c3, got \542fb8602886f49e1484072fab29344ec05073597e287108cbd20baaf33622c3)
+08:47:17.6784723Z ##[error]Process completed with exit code 1.
+```
+
+Cause: `action/download.sh:70` hashes `"$work/$archive"`, a path under `$RUNNER_TEMP`, which on
+Windows is a Windows path with backslashes (`action/download.sh:20,45`; the job's temporary
+directory is `D:\a\_temp\…`). GNU `sha256sum` escapes a file name that contains a backslash and
+then starts its output line with `\`, so `awk '{ print $1 }'` takes `\<hash>` instead of the
+hash. Reproduced by Claude on GNU coreutils 9.4: `sha256sum 'a\b'` prints `\2d71…  a\\b`, and
+`sha256sum < 'a\b'` prints `2d71…  -`. The archive itself is correct: the hash after the `\` is
+the release's `SHA256SUMS` line for it (Release records, step 3), and step 5's and AC3's
+`sha256sum -c` passed on it. The stand-in tests (`tests/action.rs::action_scripts_behave`) did
+not catch this: their Windows case runs with a Unix `RUNNER_TEMP` (`tests/action.rs:771`),
+which has no backslash. Item 07's Build notes 2 left Windows extraction to these runs. The
+Action never reaches the Windows archive's extraction (`7z`), so that part of the Windows path
+is still unproven.
+
+**AC2, decided by the person (2026-12-28):** recorded as met on four of the five runners:
+the download on x86_64 Linux and both macOS runners, the fallback on ubuntu-24.04-arm, and the
+README's command (step 5's clean container, Release records). **It is not met on x86_64 Windows:**
+the Action at `85377ca` fails there, whatever its `version` input: observed once, in run
+52259698612, and expected on every run from the cause, which is deterministic and was
+reproduced. The bug is in the Action's script, not in the binary, so the fix is a new Action
+commit, released with 0.1.1 under item 19 (`docs/specs/BACKLOG.md`), which repeats this
+five-runner check on 0.1.1.
+Until then, a Windows user of the Action at v0.1.0 gets a failed step, not a fallback: a checksum
+mismatch is not a fallback by design (`action/download.sh:9-10`).
+
+**E1 checks**, 2026-12-28, on `feat/17-release-0-1-0` cut from `main` at `f24af56` (after merge
+2). `/verify`: `verify: all checks passed (fmt, clippy, tests, check build, export build, diff
+build, shipped trees, serve build, MSRV, codes, replay)`. The rust-reviewer on
+`git diff main...HEAD` (this record, the status and the index; spec only): no blocking issue;
+it checked every quoted log line and cited line against the run and the code. Its suggestions
+were applied (the Windows wording above, the item 07 citation, these results, item 19 committed
+on this branch). AC1 to AC5 are ticked. Status `Ready to merge`.
