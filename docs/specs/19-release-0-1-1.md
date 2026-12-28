@@ -237,7 +237,7 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   tag at or below the version exists. No `#[ignore]` is added (`git grep -n '#\[ignore'
   tests/release.rs` prints nothing). (checked by: `tests/release.rs::example_pinned_to_release` on
   R and in CI; a test of the rule's cases with given tag lists, name chosen in the plan)
-- [ ] AC16 — The pin commit: the example's `uses:` line pins `DKDVE/ontoform` to
+- [x] AC16 — The pin commit: the example's `uses:` line pins `DKDVE/ontoform` to
   `git rev-parse 'v0.1.1^{commit}'` with ` # v0.1.1` after it, its comment line names `v0.1.1`,
   and its `version:` input is `0.1.1`; `example_pinned_to_release` and
   `no_placeholder_sha_outside_example` pass (19.4). (checked by:
@@ -1035,7 +1035,8 @@ added `grep -n` of `Cargo.toml`'s version, the last line). The check greps the C
 
 **Step 3 — the release workflow (AC11)**: run
 <https://github.com/DKDVE/ontoform/actions/runs/52296692904> (`step3-run.json`: `conclusion`
-`success`, `headSha` R; created 12:38:43Z, updated 12:49:59Z). Each build job's `Smoke test` step
+`success`, `headSha` R; created 12:38:43Z and updated 12:49:59Z per Claude's read-only
+`gh run list --commit 1dcccd6…`, not that file). Each build job's `Smoke test` step
 (`success`, from `gh run view 52296692904 --json jobs`) ran `ontoform check` on the ACME example,
 which printed its one expected warning (`step3-run.log`):
 
@@ -1146,7 +1147,9 @@ ontoform-0.1.1-x86_64-pc-windows-msvc.zip: OK
 {'num': '0.1.1', 'crate_size': 207605, 'created_at': '2026-12-28T13:58:30.999051Z', 'rust_version': '1.97.1', 'yanked': False}
 ```
 
-In order: the release is published, titled `ontoform 0.1.1`, with the four archives and
+The archives checked are those in `~/ontoform-release-logs/0.1.1/draft/`, which the person
+downloaded at 14:05 after the publish; its `SHA256SUMS` is byte-identical to the published one
+(checked by the rust-reviewer). In order: the release is published, titled `ontoform 0.1.1`, with the four archives and
 `SHA256SUMS`; every archive matches; crates.io answers 200 for 0.1.1; the published `.crate` is
 207,605 bytes and its `.cargo_vcs_info.json` names R; `git rev-parse 'v0.1.1^{commit}'` is R.
 The release's notes (`gh release view v0.1.1 --json body`) equal `release-notes.md` (`diff`
@@ -1169,7 +1172,9 @@ apply to; they point to the README for the results. Their statements match this 
 **AC17 — the v0.1.0 notes**, read by Claude on 2026-12-28 at R:
 `gh release view v0.1.0 --json body --jq .body | grep -F 'releases/tag/v0.1.1'` prints
 `**Update:** fixed in [0.1.1](https://github.com/DKDVE/ontoform/releases/tag/v0.1.1).`, the
-person's line, added after the existing "Known issue" paragraph, which is unchanged.
+person's line, added after the existing "Known issue" paragraph, which is unchanged. (AC17 is
+recorded here, in S10, not in Stage E as the plan's table put it: the person added the line
+before publishing 0.1.1, so it could be read now.)
 
 **AC14 — no source or dependency change, and the binary size.**
 `git diff --stat v0.1.0 'v0.1.1^{commit}' -- src` is empty (exit 0), and
@@ -1183,7 +1188,20 @@ person's line, added after the existing "Known issue" paragraph, which is unchan
 | `1dcccd6` (R, `v0.1.1`) | 2026-12-28 | 11,304,408 bytes | 3,539,736 bytes |
 
 Target `x86_64-unknown-linux-gnu`. The binary's size does not change; only its version string
-does.
+does. The two runs' outputs, as printed (2026-12-28):
+
+```text
+date: 2026-12-28
+commit: 85377cad53520e90b50438ec7e03d7c83ddf14e9
+target: x86_64-unknown-linux-gnu
+default: 11304408 bytes
+no-default-features: 3539736 bytes
+date: 2026-12-28
+commit: 1dcccd624aa2943b75eb688793d0957f31393f5d
+target: x86_64-unknown-linux-gnu
+default: 11304408 bytes
+no-default-features: 3539736 bytes
+```
 
 **Criteria after S10.** Met and ticked:
 - AC8: the `git grep` printed nothing (S8), and step 1's `PASS:` lines name `0.1.1`.
@@ -1201,3 +1219,45 @@ does.
 - AC17: the line above.
 
 Not met yet: AC15 (Stage D) and AC16 (merge 2's CI; checked locally in S12 below).
+
+### Pin commit checks (Stage C, S12)
+
+Run by Claude on 2026-12-28 on `feat/19-release-0-1-1`, cut from `main` at R after step 5
+(C0: `git ls-remote origin 'refs/tags/v0.1.1^{}'` printed R, `gh release view v0.1.1 --json
+isDraft` said `false`, `main` equalled `origin/main` at R, `git fetch --tags origin` brought
+`v0.1.1`, and `git rev-parse 'v0.1.1^{commit}'` is R; the merged local branch was deleted with
+`git branch -d` first).
+
+**The red window, seen locally (S11).** Before the pin, with the local tag `v0.1.1` present,
+`cargo test --no-default-features --test release example_pinned_to_release` failed:
+
+```text
+examples/github-action/ontology-diff.yml: the example pins 85377cad53520e90b50438ec7e03d7c83ddf14e9, not 1dcccd624aa2943b75eb688793d0957f31393f5d, the commit of v0.1.1 (the newest tag at or below 0.1.1):       - uses: DKDVE/ontoform@85377cad53520e90b50438ec7e03d7c83ddf14e9 # v0.1.0
+```
+
+**AC16** after the pin (`189a269`): `grep -c '0\.1\.0' examples/github-action/ontology-diff.yml`
+prints `0`, `grep -c '0\.1\.1'` prints `3` (the comment, the `uses:` line, the `version:` input);
+`test "$(git rev-parse 'v0.1.1^{commit}')" = "$(sed -n 's/.*DKDVE\/ontoform@\([0-9a-f]\{40\}\).*/\1/p'
+examples/github-action/ontology-diff.yml)"` exits 0; `cargo test --test release`: 9 passed,
+`example_pinned_to_release` and `no_placeholder_sha_outside_example` included. No other tracked
+file outside `docs/specs/` names the old SHA (`git grep -n 85377cad -- ':!docs/specs'` prints
+nothing), and none of `README.md`, `examples/`, `action/`, `action.yml` names `v0.1.0`.
+AC16 is ticked.
+
+**`/verify`** after the pin: `verify: all checks passed (fmt, clippy, tests, check build, export
+build, diff build, shipped trees, serve build, MSRV, codes, replay)`.
+
+**Rust-reviewer** on `git diff main...HEAD` (`df3fa8d`, `189a269`): no blocking issue. It checked
+every quoted log line and number against the person's logs, GitHub and crates.io, and the pin.
+Its suggestions were applied in this commit: the source of the release run's two times, where
+AC12's archives came from, AC17 recorded before Stage E, the two size runs' raw output, and
+this record of the red window.
+
+**Criteria.** Met: AC1 to AC14, AC16, AC16a, AC17. Not met: AC15, the five-runner check of
+Stage D (its README part is recorded in step 5). Status stays `In progress`.
+
+**Next, the person (merge 2, then Stage D).** Push this branch, open its pull request, see CI
+pass (the gate now passes `example_pinned_to_release` with `v0.1.1`), and merge it: **the red
+window closes**. Then: `git fetch --tags` in any clone. Stage D: copy the example from `main`
+into `DKDVE/ontoform-action-check` with item 17's three changes, on a new branch and pull
+request; the first run of that workflow at 0.1.1 is AC15's. Send Claude the run URL.
