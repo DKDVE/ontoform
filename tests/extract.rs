@@ -2399,7 +2399,35 @@ fn only_the_version_value_is_ignored() {
             same_but_version(text, &fixture).is_err(),
             "{case}: compared as equal"
         );
+        // A malformed line 2 is refused on either side.
+        assert!(
+            same_but_version(&fixture, text).is_err(),
+            "{case}, swapped: compared as equal"
+        );
     }
+    // Each kind of case fails for its own reason.
+    let reason = |case: &str| {
+        let (_, text) = failing
+            .iter()
+            .find(|(name, _)| name == case)
+            .unwrap_or_else(|| panic!("no case {case}"));
+        same_but_version(text, &fixture).expect_err(case)
+    };
+    for case in ["prefix misspelled", "line 2 removed", "CRLF on line 2"] {
+        assert!(
+            reason(case).starts_with("actual: line 2 is not a version line"),
+            "{case}: {}",
+            reason(case)
+        );
+    }
+    assert!(
+        same_but_version(&fixture, &with_line(1, b"# ontoform-version: \n"))
+            .expect_err("empty value, expected side")
+            .starts_with("expected: line 2 is not a version line")
+    );
+    assert!(reason("version line doubled").starts_with("line 3 differs"));
+    assert!(reason("extra header line").starts_with("line 6 differs"));
+    assert!(reason("line 1 changed").starts_with("line 1 differs"));
 
     assert_eq!(same_but_version(&fixture, &fixture), Ok(()));
     for version in ["0.1.1", "10.20.30-rc.1+build.5"] {
