@@ -1,6 +1,6 @@
 # 19 — Release 0.1.1: the Action's checksum on Windows
 
-**Status:** Plan approved
+**Status:** In progress
 **Backlog item:** 19 · **Depends on:** 17 (its release sequence), 18 (extract fixtures need no edit on a version bump)
 
 Sources cited below: the files of this repository at `main` `de92a3c`;
