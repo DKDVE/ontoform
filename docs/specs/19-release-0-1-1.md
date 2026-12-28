@@ -81,6 +81,18 @@ Decisions of the person, 2026-12-28, given with the request for this spec:
   (`docs/specs/17-release-0-1-0.md:319-443`), with the same check right before each step that
   cannot be undone (pushing the tag, `cargo publish`, publishing the release).
 
+Answers of the person to this spec's Open questions 1 and 2, 2026-12-28:
+
+- **19.6 — What `example_pinned_to_release` requires (Open question 1, option (a)).** The
+  example's pin names the highest existing `v*` tag that is not above `Cargo.toml`'s version, and
+  the pinned SHA is that tag's commit. On R (`Cargo.toml` 0.1.1, newest tag `v0.1.0`) the `v0.1.0`
+  pin passes; once `v0.1.1` exists, the test requires the pin commit. No `#[ignore]` toggling.
+- **19.7 — Preflight's crates.io and version checks (Open question 2).** The "crate name free on
+  crates.io" check is dropped: the name is ours permanently. Preflight instead checks that this
+  version is not yet on crates.io (a 404 for ontoform's version, sent with an identifying
+  `User-Agent`; any other status fails the check), and that the version is strictly higher than
+  the newest `v*` tag, by semver comparison.
+
 ## Release sequence
 
 Item 17's sequence (19.5), with `0.1.0` read as `0.1.1` and these differences. The exact commands
@@ -91,7 +103,7 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
    bump in `Cargo.toml` and `Cargo.lock`, the README note removed). The Windows job's measured
    timeout (19.1) is set before Stage A's merge, so R carries it.
 2. **Stage B**, steps 1 to 5, the person's, on R: as item 17, with `preflight.sh` reading the
-   version (19.3), and CI green on R for both workflows, the gate and the Windows job.
+   version (19.3) and running 19.7's checks, and CI green on R for both workflows, the gate and the Windows job.
 3. **Stage C**, Claude's pin commit after step 5: the example's `uses:` SHA, its comment and its
    `version:` input name 0.1.1 (19.4).
 4. **Stage D**, the person's: item 17's five-runner check repeated on 0.1.1, in the same test
@@ -164,9 +176,20 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
 - [ ] AC7 — `ci.yml` is unchanged and item 12's checks still pass: `git diff main --
   .github/workflows/ci.yml` is empty and `cargo test --test ci` passes. (checked by: command)
 - [ ] AC8 — `scripts/release/` names no version: `git grep -nE '0[._]1[._]0' -- scripts/release`
-  prints nothing (this also catches the function name `version_is_0_1_0`, `preflight.sh:34,76`). `preflight.sh` reads the version from `Cargo.toml` and checks that no tag
-  `v<version>` exists locally or on `origin`; the check names it prints include that version
-  (19.3). (checked by: the `git grep`; step 1's preflight log, whose `PASS:` lines name `0.1.1`)
+  prints nothing (this also catches the function name `version_is_0_1_0`, `preflight.sh:34,76`).
+  `preflight.sh` reads the version from `Cargo.toml` and checks that no tag `v<version>` exists
+  locally or on `origin`; the check names it prints include that version (19.3). (checked by: the
+  `git grep`; step 1's preflight log, whose `PASS:` lines name `0.1.1`)
+- [ ] AC8a — Preflight's crates.io and version checks (19.7): `preflight.sh` has no check that the
+  crate name is free (`git grep -n 'name_free_on_crates_io\|crate name free' --
+  scripts/release` prints nothing). Its crates.io check requests
+  `https://crates.io/api/v1/crates/ontoform/<version>` with an identifying `User-Agent` and passes
+  only on HTTP 404; any other status, or no answer, fails it. Its version check passes only when
+  `<version>` is strictly higher, by semver comparison, than the newest `v*` tag: for example, with
+  newest tag `v0.1.0`, `0.1.1`, `0.2.0` and `1.0.0` pass and `0.1.0` and `0.0.9` fail, and with
+  newest tag `v0.9.0`, `0.10.0` passes (a string comparison would fail it). (checked by: step 1's
+  preflight log, whose `PASS:` lines for both checks name `0.1.1`; and the version comparison's
+  cases, by a test or a recorded command named in the plan)
 - [ ] AC9 — `Cargo.toml`'s `version` is `0.1.1`, `Cargo.lock` agrees, and
   `VERIFY_CARGO_FLAGS=--locked bash .claude/scripts/verify.sh` passes on R; on R's push to `main`,
   both `ci.yml`'s gate and the Windows workflow end `success`. (checked by: step 1's preflight
@@ -201,6 +224,14 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   `ontoform 0.1.1`. All five jobs succeed. And the README's command with `--version 0.1.1` installs
   ontoform 0.1.1 from crates.io in a clean container, after step 4. (checked by: the run and each
   job's link in this spec, the quoted log lines; the container output from step 5's checks)
+- [ ] AC16a — `example_pinned_to_release` follows 19.6: it passes when the example's `uses:` line
+  pins the commit of the highest local `v*` tag not above `Cargo.toml`'s version, with
+  ` # v<that tag's version>` after it, and fails otherwise. On R (`Cargo.toml` 0.1.1, newest tag
+  `v0.1.0`) it passes with the `v0.1.0` pin; with a tag `v0.1.1` present and the pin still at
+  `v0.1.0`, it fails; it also fails when the pinned SHA is not that tag's commit, and when no `v*`
+  tag at or below the version exists. No `#[ignore]` is added (`git grep -n '#\[ignore'
+  tests/release.rs` prints nothing). (checked by: `tests/release.rs::example_pinned_to_release` on
+  R and in CI; a test of the rule's cases with given tag lists, name chosen in the plan)
 - [ ] AC16 — The pin commit: the example's `uses:` line pins `DKDVE/ontoform` to
   `git rev-parse 'v0.1.1^{commit}'` with ` # v0.1.1` after it, its comment line names `v0.1.1`,
   and its `version:` input is `0.1.1`; `example_pinned_to_release` and
@@ -231,19 +262,31 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
 
 ## Risks and catches
 
-- **The full suite fails on R as things stand.** `tests/release.rs::example_pinned_to_release`
+- **The full suite would fail on R as the test stands today.** `tests/release.rs::example_pinned_to_release`
   requires the example's pin comment to name `Cargo.toml`'s version
   (`tests/release.rs:483`), and the pin can name `v0.1.1` only after the tag exists (item 17's 17.5:
   a commit cannot contain its own SHA). So on R, with `version = "0.1.1"` and the example still at
-  `v0.1.0`, that test fails, the gate fails, CI on R is red, and `preflight.sh`'s gate check fails
-  (`scripts/release/preflight.sh:50-52,78`). Item 17 avoided this because the test was
-  `#[ignore]`d until its pin commit; item 18 left the test as it is on purpose
-  (`docs/specs/18-version-independent-fixtures.md`, Non-goals). See Open question 1.
+  `v0.1.0`, that test would fail, the gate would fail, CI on R would be red, and `preflight.sh`'s
+  gate check would fail (`scripts/release/preflight.sh:50-52,78`). Item 17 avoided this because
+  the test was `#[ignore]`d until its pin commit; item 18 left the test as it is on purpose
+  (`docs/specs/18-version-independent-fixtures.md`, Non-goals). Settled by 19.6 (AC16a).
+- **19.6 makes the test depend on local tags.** The test already runs `git`
+  (`tests/release.rs:429-434`, `git ls-files`), but until now not tags. CI's checkout fetches every
+  tag (`.github/workflows/ci.yml:21-23`). In a clone with no tags, or one whose tags are behind
+  `origin`, the test sees no `v*` tag (and fails, AC16a) or an older one. `tests/release.rs` is not
+  in the published crate (`Cargo.toml:15`, `include`), so a user building from crates.io never
+  runs it.
 - **The crate-name check fails for every release after the first.**
   `scripts/release/preflight.sh:56-62` passes only on a 404 from
   `https://crates.io/api/v1/crates/ontoform`, and is run at `:82`. Since 0.1.0 is published
-  (item 17, AC3), that request answers 200, so preflight fails on 0.1.1 whatever else is right.
-  See Open question 2.
+  (item 17, AC3), that request answers 200, so preflight would fail on 0.1.1 whatever else is
+  right. Settled by 19.7 (AC8a).
+- **Which tags 19.7's version check sees.** `preflight.sh` already fetches `origin`'s `main`
+  (`scripts/release/preflight.sh:27`) and lists `origin`'s tags for one name (`:46`). Whether the
+  "newest `v*` tag" is read from local tags, from `origin`'s, or from both is a plan question
+  (Open question 5); `git tag --sort=-version:refname`, as `verify.sh` uses
+  (`.claude/scripts/verify.sh:145`), is git's version sort, and whether it serves as 19.7's semver
+  comparison is part of that question. No release so far has a pre-release suffix.
 - **The script tests may not run on Windows as written.** `run_script` joins the stub directory
   and the host `PATH` with `:` (`tests/action.rs:768`), while a Windows `PATH` uses `;`; it runs
   `chmod` (`tests/action.rs:752-756`) and `Command::new("bash")` (`tests/action.rs:761`), and which
@@ -286,7 +329,8 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
 
 ## Open questions
 
-1. **How R passes `example_pinned_to_release`.** On R, `Cargo.toml` says 0.1.1 and the example
+1. **How R passes `example_pinned_to_release`.** (**Answered by the person, 2026-12-28: option
+   (a), worded as 19.6.**) On R, `Cargo.toml` says 0.1.1 and the example
    still pins `v0.1.0`; the test fails (Risks). Options: (a) the test accepts, as the example's
    version, `Cargo.toml`'s version when a local tag `v<version>` exists, and otherwise the latest
    local `v*` tag (CI fetches tags, `.github/workflows/ci.yml:21-23`), so it fails again once the
@@ -295,7 +339,9 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
    later commit (R then holds 0.1.0 and the release workflow refuses the tag, `.github/workflows/release.yml:48-54`,
    so this needs a change to the sequence). This changes what a committed test enforces between a
    bump and its pin, which is why it is listed here and not in the plan.
-2. **What replaces the crate-name check.** `preflight.sh`'s "crate name free on crates.io" fails
+2. **What replaces the crate-name check.** (**Answered by the person, 2026-12-28: 19.7.** The
+   name check is dropped, so option (c), and option (a) is added, with the strictly-higher semver
+   check.) `preflight.sh`'s "crate name free on crates.io" fails
    on every release after 0.1.0 (Risks). Options: (a) it becomes "version `<version>` not yet on
    crates.io", passing only on a 404 from `https://crates.io/api/v1/crates/ontoform/<version>`;
    (b) it keeps the name check for a first release only (when no `v*` tag exists) and adds (a);
@@ -312,6 +358,8 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
    exists on each host, and whether the job builds with `--no-default-features` (Risks).
 4. (plan stage) The new workflow file's name, and whether it uses a Rust cache action as `ci.yml`
    does (`.github/workflows/ci.yml:32`), which decides whether AC5 records a warm run.
+5. (plan stage) Where 19.6's test and 19.7's preflight check read the `v*` tags from (local tags,
+   `origin`'s, or both), and how the semver comparison is done in each (Risks).
 
 ## How
 
