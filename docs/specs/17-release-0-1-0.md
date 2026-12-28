@@ -1,6 +1,6 @@
 # 17 — Release 0.1.0
 
-**Status:** Approved
+**Status:** Plan in review
 **Backlog item:** 17 (split from item 07 by the person, 2026-12-27, Decision 07.10; no `BACKLOG.md` entry, its goal is this spec's What) · **Depends on:** 07
 
 Sources cited below:
@@ -187,8 +187,8 @@ the moment of release).
 - **The install check needs Docker.** Both of item 07's preflight runs failed the install check
   (no Docker daemon reachable on that machine); the second, on 2026-12-28 at `583c692`, failed
   only that check and the expected `HEAD` check (`docs/specs/07-publish-0-1.md:808-813`). The
-  person then set up native docker-ce in this WSL distro, and `install-check.sh` passed on 2026-12-28 at `ffce20c`
-  (`docs/specs/07-publish-0-1.md:762-764`). (Updated at the person's request, 2026-12-28.) Step 1
+  person then set up native docker-ce in this WSL distro, and `install-check.sh` passed on
+  2026-12-28 at `ffce20c` (`docs/specs/07-publish-0-1.md:762-764`). (Updated at the person's request, 2026-12-28.) Step 1
   and step 5 each need a clean container and run on this machine. The daemon does not start by
   itself: after each reboot the person runs `service docker start` (as root, or with `sudo`)
   before step 1 and step 5 (How, step B0).
@@ -337,8 +337,10 @@ Stage C or E, with the date and commit the log shows.
 - **Step 2 (cannot be undone once step 4 is done).** The check right before, logged to
   `step2-check.log`: `grep -Fx 'preflight: every check passed'
   ~/ontoform-release-logs/step1-preflight.log; grep -c '^FAIL:'
+  ~/ontoform-release-logs/step1-preflight.log; grep -o '"conclusion":"[a-z]*"\|"headSha":"[0-9a-f]*"'
   ~/ontoform-release-logs/step1-preflight.log; git status --short` (the first prints the line,
-  the second prints `0`, the status is empty, and the header's commit is R). Then `git tag -a v0.1.0 -m 'ontoform 0.1.0' && git push origin refs/tags/v0.1.0`,
+  the second prints `0`, the third prints `"conclusion":"success"` and `"headSha":"<R>"`, the
+  status is empty, and the header's commit is R). Then `git tag -a v0.1.0 -m 'ontoform 0.1.0' && git push origin refs/tags/v0.1.0`,
   and, logged to `step2-tag.log`, `git rev-parse 'v0.1.0^{commit}'` (R).
 - **Step 3 (release workflow).** The push starts `release.yml`. When it ends:
   `gh run list --workflow release.yml --event push --limit 1 --json databaseId,headSha,conclusion,url | tee ~/ontoform-release-logs/step3-run.json`,
@@ -400,7 +402,9 @@ Stage C or E, with the date and commit the log shows.
   The first shows `isDraft: true`, `tagName: v0.1.0` and the five files; the second prints R;
   the container prints `ontoform 0.1.0` (the image is `install-check.sh`'s, which has the C
   compiler the default build needs, `scripts/release/install-check.sh:7-10`); every line of
-  `sha256sum -c` says `OK`. Then:
+  `sha256sum -c` says `OK`. crates.io's index can lag a minute or so behind `cargo publish`: if
+  the container's `cargo install` does not find 0.1.0, the person waits and runs the whole group
+  again; only a complete run counts as the AC5 record. Then:
   `gh release edit v0.1.0 --draft=false`. The container run is also AC2's README check: it runs
   the README's command with `--version 0.1.0` (17.10) after step 4, in a clean container.
 
@@ -423,7 +427,8 @@ commit goes on a new branch of the same name, cut from `main` after step 5.
   sequence), and AC2 is recorded after it (Stage E).
 
 **Stage D — step 7, the person.** After merge 2: creates the test repository of answer 6, with
-the example copied from `main`, and opens its pull request; the five jobs of its first workflow
+the example copied from `main`, and opens its pull request from a branch of that repository,
+not from a fork (from a fork the Action posts no comment, `examples/github-action/ontology-diff.yml:5`); the five jobs of its first workflow
 run, one per runner type, are AC2's, and E1 records each job's URL. Each job posts or updates the
 pull request's comment, so several jobs racing may leave more than one comment; that is
 expected and is not a failure of AC2. The person sends Claude the run URL (`gh run view <id> --log` output may be saved
@@ -509,6 +514,12 @@ Claude's commits, each on `feat/17-release-0-1-0`:
   change to `action.yml`, which this item does not make (Non-goals). Whether that counts as the
   log "showing the fallback command" of AC2 is the person's call: Question for the person below.
 - **The test repository's first run** must be the recorded one (answer 6: the Action's cache).
+- **A gate step runs for the first time.** Once `v0.1.0` exists, `verify.sh`'s "codes stable
+  since the last release" step compares `tests/fixtures/codes.txt` with the tag's copy
+  (`.claude/scripts/verify.sh:141-161`); until now it was skipped. It runs in C4 and E1 and in
+  merge 2's CI, which fetches tags (`.github/workflows/ci.yml:21-23`). It should pass, since this
+  item does not change that file; C0 confirms after `git fetch origin` that the local tag
+  `v0.1.0` exists, so the local `/verify` runs the step too.
 - **A failure in Stage D** means a 0.1.1 (Risks: "a failure in AC2's runs needs a 0.1.1"), which
   is a new item, not a re-run of this one.
 
