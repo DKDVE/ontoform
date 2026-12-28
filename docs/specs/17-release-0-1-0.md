@@ -1,6 +1,6 @@
 # 17 — Release 0.1.0
 
-**Status:** Ready to merge
+**Status:** Done
 **Backlog item:** 17 (split from item 07 by the person, 2026-12-27, Decision 07.10; no `BACKLOG.md` entry, its goal is this spec's What) · **Depends on:** 07
 
 Sources cited below:
