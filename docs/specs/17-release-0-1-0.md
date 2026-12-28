@@ -186,8 +186,8 @@ the moment of release).
   token from a public release), so a failure in AC2's runs needs a 0.1.1.
 - **The install check needs Docker.** Both of item 07's preflight runs failed the install check
   (no Docker daemon reachable on that machine); the second, on 2026-12-28 at `583c692`, failed
-  only that check and the expected `HEAD` check (item 07, Preflight). The person then set up
-  native docker-ce in this WSL distro, and `install-check.sh` passed on 2026-12-28 at `ffce20c`
+  only that check and the expected `HEAD` check (`docs/specs/07-publish-0-1.md:808-813`). The
+  person then set up native docker-ce in this WSL distro, and `install-check.sh` passed on 2026-12-28 at `ffce20c`
   (`docs/specs/07-publish-0-1.md:762-764`). (Updated at the person's request, 2026-12-28.) Step 1
   and step 5 each need a clean container and run on this machine. The daemon does not start by
   itself: after each reboot the person runs `service docker start` (as root, or with `sudo`)
@@ -299,7 +299,8 @@ No public API change, no dependency, no change under `src/`, to `Cargo.toml` or 
 
 ### Order of merges and steps
 
-R is `main`'s head right after merge 1. Every log the person saves goes to
+R is `main`'s head when step 1 runs (Release sequence): normally merge 1's commit, and in any
+case the commit `preflight.sh` checks against `origin/main`. Every log the person saves goes to
 `~/ontoform-release-logs/`, outside the repository, so the tree stays clean for `preflight.sh`.
 Each saved check is run inside a group that first prints the date and the commit, so the log
 itself carries both (AC5):
@@ -315,10 +316,12 @@ Stage C or E, with the date and commit the log shows.
 
 - A1. Claude (this stage): the How is committed on `feat/17-release-0-1-0`, Status `Plan in
   review`.
-- A2. Person: reviews the plan, sets `Plan approved`, commits on this branch, pushes it, opens
+- A2. Person: reviews the plan, sets `Plan approved` in this spec and in the index of
+  `docs/specs/README.md`, commits on this branch, pushes it, opens
   the pull request, sees CI pass, and merges it into `main` (**merge 1**). The branch is then
   deleted on GitHub.
-- A3. Person: `git switch main && git pull --ff-only`; R is `git rev-parse HEAD`. The spec on
+- A3. Person: `git switch main && git pull --ff-only`; R is `git rev-parse HEAD` (if another
+  merge lands before step 1, R moves with it). The spec on
   `main` now says `Plan approved`, so steps 1 to 5 may start (17.9).
 
 **Stage B — release, the person's steps 1 to 5, on R.**
@@ -329,11 +332,13 @@ Stage C or E, with the date and commit the log shows.
 - **Step 1 (check).** In the checkout at R, logged to `step1-preflight.log`:
   `bash scripts/release/preflight.sh; gh run list --workflow ci.yml --branch main --event push --limit 1 --json headSha,conclusion,url`.
   The preflight must end with `preflight: every check passed`; the CI run shows `headSha` R and
-  `conclusion` `success`.
+  `conclusion` `success` (if the run is still going, `conclusion` is empty: the person waits for
+  it to finish and runs step 1 again).
 - **Step 2 (cannot be undone once step 4 is done).** The check right before, logged to
-  `step2-check.log`: `tail -n 1 ~/ontoform-release-logs/step1-preflight.log; git status --short`
-  (the preflight line is `preflight: every check passed`, the status is empty, and the header's
-  commit is R). Then `git tag -a v0.1.0 -m 'ontoform 0.1.0' && git push origin refs/tags/v0.1.0`,
+  `step2-check.log`: `grep -Fx 'preflight: every check passed'
+  ~/ontoform-release-logs/step1-preflight.log; grep -c '^FAIL:'
+  ~/ontoform-release-logs/step1-preflight.log; git status --short` (the first prints the line,
+  the second prints `0`, the status is empty, and the header's commit is R). Then `git tag -a v0.1.0 -m 'ontoform 0.1.0' && git push origin refs/tags/v0.1.0`,
   and, logged to `step2-tag.log`, `git rev-parse 'v0.1.0^{commit}'` (R).
 - **Step 3 (release workflow).** The push starts `release.yml`. When it ends:
   `gh run list --workflow release.yml --event push --limit 1 --json databaseId,headSha,conclusion,url | tee ~/ontoform-release-logs/step3-run.json`,
@@ -341,8 +346,10 @@ Stage C or E, with the date and commit the log shows.
   `conclusion` `success`, `headSha` R, and all five jobs (`build` for the four targets and
   `release`) succeeded, each `build` job's `Smoke test` step included. **Recovery** if anything
   failed: `gh release delete v0.1.0 --yes` (if a draft exists),
-  `git push origin :refs/tags/v0.1.0`, `git tag -d v0.1.0`; a fix goes in on a branch, and
-  the sequence starts again from Stage B with a new R.
+  `git push origin :refs/tags/v0.1.0`, `git tag -d v0.1.0`; the logs of the failed attempt are
+  moved, not overwritten (`mkdir ~/ontoform-release-logs/failed-<date> && mv
+  ~/ontoform-release-logs/step* ~/ontoform-release-logs/failed-<date>/`), and Claude records them
+  too; a fix goes in on a branch, and the sequence starts again from Stage B with a new R.
 - **Step 4 (cannot be undone).** In a clean checkout of the tag, from which the publish then
   runs:
   ```text
@@ -350,6 +357,8 @@ Stage C or E, with the date and commit the log shows.
   cd ~/ontoform-v0.1.0
   git rev-parse HEAD                                    # R
   { date -u +%FT%TZ; git rev-parse HEAD
+    gh run view <databaseId> --json headSha,conclusion,jobs \
+      --jq '{headSha, conclusion, jobs: [.jobs[] | {name, conclusion, smoke: ([.steps[] | select(.name == "Smoke test") | .conclusion] | first)}]}'
     cargo +1.97.1 publish --dry-run --locked
     tar -xzOf target/package/ontoform-0.1.0.crate ontoform-0.1.0/.cargo_vcs_info.json
   } 2>&1 | tee ~/ontoform-release-logs/step4-dry-run.log   # "sha1" is R, no "dirty"
@@ -365,7 +374,9 @@ Stage C or E, with the date and commit the log shows.
       printf '%s %s\n' "$d" "$(grep -cE "^src/$d/.*\.rs$" ~/ontoform-release-logs/step4-list.txt)"
     done; } 2>&1 | tee ~/ontoform-release-logs/step4-list-check.log
   ```
-  The checks right before: step 3 green; the dry run ends `aborting upload due to dry run` and
+  The checks right before: step 3 green, from the `gh run view` lines of `step4-dry-run.log`
+  (`<databaseId>` from step 3): `headSha` R, `conclusion` `success`, five jobs `success`, and
+  `smoke` `success` for each of the four `build` jobs; the dry run ends `aborting upload due to dry run` and
   says `Packaged 69 files`, with the same `warning: ignoring` lines as item 07's record
   (`docs/specs/07-publish-0-1.md:708-735`); the file list is item 07's
   (`docs/specs/07-publish-0-1.md:700-704`): 69 lines; outside `src/` exactly
@@ -412,8 +423,10 @@ commit goes on a new branch of the same name, cut from `main` after step 5.
   sequence), and AC2 is recorded after it (Stage E).
 
 **Stage D — step 7, the person.** After merge 2: creates the test repository of answer 6, with
-the example copied from `main`, and opens its pull request; the five runs of its first workflow
-run are AC2's. The person sends Claude the run URL (`gh run view <id> --log` output may be saved
+the example copied from `main`, and opens its pull request; the five jobs of its first workflow
+run, one per runner type, are AC2's, and E1 records each job's URL. Each job posts or updates the
+pull request's comment, so several jobs racing may leave more than one comment; that is
+expected and is not a failure of AC2. The person sends Claude the run URL (`gh run view <id> --log` output may be saved
 to `~/ontoform-release-logs/step7-runs.log`). The README's command for AC2 already ran in step 5.
 
 **Stage E — records of step 7 (merge 3).** Claude cuts `feat/17-release-0-1-0` from `main`
@@ -506,4 +519,4 @@ Claude's commits, each on `feat/17-release-0-1-0`:
    block shows `VERSION: 0.1.0`, followed by cargo's `Installing ontoform v0.1.0` (Plan risks).
    The plan counts these together as the log showing AC2's fallback command. If you want the
    expanded command line itself, that needs a change to `action.yml` and so a 0.1.1, outside
-   this item.
+   this item, and AC2 cannot be ticked in this item.
