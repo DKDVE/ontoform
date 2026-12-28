@@ -150,7 +150,7 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   on which hosts each branch ran. (checked by: the new test,
   name chosen in the plan; the run against 0.1.0's script done once during the build, its output
   recorded in this spec's Build notes, not committed)
-- [ ] AC3 — The stand-in `.zip` of the Windows case is a real zip archive with the layout of
+- [x] AC3 — The stand-in `.zip` of the Windows case is a real zip archive with the layout of
   item 07's Answer 3 (one top-level directory `ontoform-<version>-x86_64-pc-windows-msvc/` holding
   `ontoform.exe`), and its bytes contain at least one CR LF pair, so a hash read in text mode would
   differ. In the Windows job, `download.sh` extracts it with the runner's own `7z`, not the stub,
@@ -167,12 +167,12 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   checks have; `tests/release.rs::every_workflow_pinned` and
   `tests/release.rs::contents_write_only_in_release`, which read every file in
   `.github/workflows/`)
-- [ ] AC5 — The Windows job's `timeout-minutes` is the measured cold run time plus 50%, rounded up
+- [x] AC5 — The Windows job's `timeout-minutes` is the measured cold run time plus 50%, rounded up
   to a whole multiple of 5 minutes (19.1). The cold run (no cache restored), its date, commit,
   runner image, link and time are recorded under "Measurements" in this spec, with at least one
   warm run if the job uses a cache. (checked by: that record, and `grep -n 'timeout-minutes'` on
   the workflow file, whose value equals the computed one)
-- [ ] AC6 — On a pull request of this item, the Windows job passes, with every test of
+- [x] AC6 — On a pull request of this item, the Windows job passes, with every test of
   `tests/action.rs` passed and none ignored, and its log shows AC2's and AC3's cases running.
   The gate job of `ci.yml` passes on the same commit. (checked by: both runs, linked in this spec)
 - [x] AC7 — `ci.yml` is unchanged and item 12's checks still pass: `git diff main --
@@ -895,9 +895,73 @@ Proven in part, not ticked:
   (`Cargo.toml` 0.1.1, newest local tag `v0.1.0` at `85377ca`); "on R and in CI" waits for merge 1.
 - AC11 to AC17: Stages B to E.
 
-Status stays `In progress` (A4, A5 and the release stages are open).
+Status stays `In progress` (A4, A5 and the release stages are open). (Superseded for AC3, AC5
+and AC6 by "Measurements and the Windows runs (A5)" below.)
 
 **Next, the person (A4).** Push `feat/19-release-0-1-1`, open its pull request, and send Claude
 the URL of the first `Action scripts on Windows` run (the cold run) and, after it passes, of a
 re-run of that job (the warm run). Claude then reads the gate run, records AC3, AC5 and AC6, and
 sets the measured timeout (A5, S9).
+
+### Measurements and the Windows runs (A5)
+
+Recorded by Claude on 2026-12-28 from `gh run view 52286348186` and both jobs' logs
+(`gh api repos/DKDVE/ontoform/actions/jobs/<id>/logs`, read-only). Run
+<https://github.com/DKDVE/ontoform/actions/runs/52286348186>, workflow "Action scripts on
+Windows", event `pull_request`, branch `feat/19-release-0-1-1`, commit `211d629`
+(`211d629909787488af47a41022ce7320fa98b7ba`). Runner image `windows-2025-vs2026`, version
+`20261213.340.1` (each job's "Set up job" log).
+
+| Attempt | Date (UTC) | Cache | Run time | Job (started → completed) | `cargo test` step | Tests | Result |
+|---|---|---|---|---|---|---|---|
+| [1](https://github.com/DKDVE/ontoform/actions/runs/52286348186/attempts/1), job 161698683628 | 2026-12-28 11:33 | cold: `No cache found.` | 3 min 38 s | 11:33:52 → 11:37:26 | 2 min 35 s (build `Finished … in 2m 20s`) | 12 passed, 0 failed, 0 ignored | success |
+| [2](https://github.com/DKDVE/ontoform/actions/runs/52286348186/attempts/2), job 161700888367 | 2026-12-28 11:38 | warm: `Cache restored successfully`, key `v0-rust-action-scripts-Windows_NT-x64-c8515d86-fde3a26d`, full match | 3 min 18 s | 11:38:04 → 11:41:18 | 2 min 22 s (build `Finished … in 2m 02s`) | 12 passed, 0 failed, 0 ignored | success |
+
+Run time and the `cargo test` step are the times the person gave from the run page; the job
+times and log lines were read by Claude. **Timeout (AC5, 19.1):** the cold run time, 3 min 38 s,
+plus 50% is 5 min 27 s; rounded up to a whole multiple of 5 minutes, `timeout-minutes: 10`,
+replacing 60 (S9). Using the job's own time, 3 min 34 s, gives the same 10.
+
+**On the same commit** (`gh run list --commit 211d629…`): CI
+<https://github.com/DKDVE/ontoform/actions/runs/52286348064> `success` (the gate, AC6); Ontology
+diff <https://github.com/DKDVE/ontoform/actions/runs/52286348028> `success`.
+
+**The 12 tests in the Windows log** (attempt 1; attempt 2 the same): `action_yml_shape_pins_and_permissions`,
+`checks_reject_bad_variants`, `download_windows_zip_extracts`, `download_hash_ignores_backslash_path`,
+`no_pull_request_target`, `no_expressions_in_run`, `own_workflow_pinned`, `readme_and_example`,
+`windows_host_is_git_bash`, `base_ref_must_be_a_commit`, `ontoform_runs_without_gh_token`,
+`action_scripts_behave`: each `ok`; `test result: ok. 12 passed; 0 failed; 0 ignored`. Twelve,
+not Linux's eleven: `windows_host_is_git_bash` is compiled only on Windows, so the test binary
+was built with `cfg(windows)` true. (The line `GH_TOKEN reached ontoform` is the stub's stderr
+in `ontoform_runs_without_gh_token`, which checks that the stub refuses the token.)
+
+**The "unverified" Windows facts of answer 3, settled.** The tests ran without `--nocapture`
+(the workflow's one cargo line, AC4), so the lines the tests print (`… branch ran: …`,
+`extracted with the runner's 7z`, `shasum branch not run: …`) are **not** in the log; nor is
+any tool's path. What the log does prove comes from assertions that passed:
+
+| Fact | Settled? | Evidence |
+|---|---|---|
+| The step's shell is Git Bash | yes | `shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}` |
+| The tests' `bash` is Git Bash, not WSL's | yes | `windows_host_is_git_bash ... ok` (`uname -s` starts with `MINGW` or `MSYS`) |
+| Git's tools (`chmod`, `tar`, `gzip`, `sha256sum`, `awk`, `od`, `cp`) are found | yes | `release_dir`, `run_script` and every script test pass; each fails if a tool is missing |
+| LF checkout (`core.autocrlf false`) | yes | `readme_and_example ... ok`: it splits on `"\n## Pull request diffs\n"`, which a CRLF README would not match |
+| The real `7z` extracted the stand-in `.zip` | yes | `download_windows_zip_extracts ... ok` under `cfg(windows)`: no `7z` stub is installed on Windows, the test asserts no `7z ` line in `STUB_LOG`, and `ontoform.exe` is on `PATH` with its CR LF bytes. `action_scripts_behave` (`download_cases`) asserts the same for the Windows target. **Which** `7z` (its path) is not shown |
+| `jq` is present and its output kept no CR | yes, for the paths the tests run | every `run.sh` test passes; `run.sh` calls `jq` for each path segment (`run.sh:66-67,73,77`), and the stubs exit 97 on a CR in any argument while `run_script` asserts no `\r` in `STUB_LOG`. The 404 path, `run.sh:84,86`, runs in `base_ref_must_be_a_commit` (`STUB_BASE_404`, `tests/action.rs:1270-1271,1296`). **Which** `jq` (Git's or the image's `jq.exe`) is not shown |
+| `sha256sum` branch with a backslash `RUNNER_TEMP` | yes | `download_hash_ignores_backslash_path ... ok`: it asserts the one hash line in `STUB_LOG` is exactly `sha256sum` (the wrapper of the host's `sha256sum`, no argument), and that the Windows `RUNNER_TEMP` contains `\` |
+| `shasum -a 256` branch on Windows | **no** | the test passes either when the branch ran or when the host has no `shasum` (it then prints `shasum branch not run: no shasum on this host`); the log shows neither line, so whether Git Bash has `shasum` and whether that branch ran on Windows is not known |
+
+**Criteria.** AC3 is met: the real-zip and CR LF assertions run on every host, and on Windows the
+test passed with no stub installed (`download_windows_zip_extracts`). AC5 is met: the cold and
+warm runs above, `timeout-minutes: 10` (`grep -n 'timeout-minutes'
+.github/workflows/action-windows.yml` prints `19:    timeout-minutes: 10`). AC6 is met: the
+Windows job passed with 12 passed and 0 ignored, its log names AC2's and AC3's tests, and the
+gate passed on the same commit. **AC2 is not ticked:** its `shasum -a 256` branch is proven on
+Linux only, and on Windows the log cannot tell a run of that branch from a skip, so the Build
+notes cannot record "on which hosts each branch ran" as AC2 asks. Settling it needs the test's
+Windows result to be visible in a log; that is a change to the test or the workflow, for the
+person to decide.
+
+**`/verify` after S9** (2026-12-28, with the timeout change): `verify: all checks passed (fmt,
+clippy, tests, check build, export build, diff build, shipped trees, serve build, MSRV, codes,
+replay)`. Status stays `In progress` until the release (Stages B to E).

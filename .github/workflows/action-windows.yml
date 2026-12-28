@@ -16,7 +16,7 @@ permissions:
 jobs:
   action-scripts:
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 10
     steps:
       # Check out LF as committed: bash fails on CRLF scripts (spec 19, answer 3).
       - run: git config --global core.autocrlf false
