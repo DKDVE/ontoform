@@ -365,11 +365,15 @@ fn checks_reject_bad_variants() {
     }
 
     let tracked = vec![
-        (EXAMPLE.to_string(), example_line(&"0".repeat(40))),
+        (EXAMPLE.to_string(), example_line(&"a".repeat(40))),
         ("README.md".to_string(), "text\n".to_string()),
     ];
     assert_eq!(placeholder_hits(&tracked), Vec::<String>::new());
     for (what, files) in [
+        (
+            "on the example's `uses:` line",
+            vec![(EXAMPLE.to_string(), example_line(&"0".repeat(40)))],
+        ),
         (
             "in another file",
             vec![("src/x.rs".to_string(), format!("// {}\n", "0".repeat(40)))],
@@ -402,8 +406,6 @@ fn placeholder_hits(files: &[(String, String)]) -> Vec<String> {
     let mut hits = Vec::new();
     for (path, text) in files {
         for (i, line) in text.lines().enumerate() {
-            let allowed =
-                path == EXAMPLE && line.trim_start().starts_with("- uses: DKDVE/ontoform@");
             let bytes = line.as_bytes();
             let mut from = 0;
             while let Some(found) = line[from..].find(&zeros) {
@@ -412,7 +414,7 @@ fn placeholder_hits(files: &[(String, String)]) -> Vec<String> {
                 let before = start.checked_sub(1).map(|j| bytes[j]);
                 let after = bytes.get(end).copied();
                 let bounded = |b: Option<u8>| !b.is_some_and(|b| b.is_ascii_hexdigit());
-                if bounded(before) && bounded(after) && !allowed {
+                if bounded(before) && bounded(after) {
                     hits.push(format!("{path}:{}", i + 1));
                 }
                 from = start + 1;
@@ -440,8 +442,8 @@ fn tracked_text_files() -> Vec<(String, String)> {
         .collect()
 }
 
-/// Open question 5, P9: no 40-zero SHA anywhere but on the example's `uses:` line, until item
-/// 17's pin commit replaces it there too.
+/// Open question 5, P9, and item 17's AC4: no 40-zero SHA in any tracked text file. Item 17's
+/// pin commit replaced the last one, on the example's `uses:` line.
 #[test]
 fn no_placeholder_sha_outside_example() {
     let files = tracked_text_files();
@@ -456,7 +458,6 @@ fn no_placeholder_sha_outside_example() {
 /// Open question 5, P9: the example pins the Action to the commit of the release of
 /// `Cargo.toml`'s version.
 #[test]
-#[ignore = "un-ignored by the pin commit after the v0.1.0 tag (spec 07, P9)"]
 fn example_pinned_to_release() {
     let manifest = read(&Path::new(ROOT).join("Cargo.toml"));
     let version = manifest
