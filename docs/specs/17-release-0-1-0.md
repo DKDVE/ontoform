@@ -820,17 +820,26 @@ hash. Reproduced by Claude on GNU coreutils 9.4: `sha256sum 'a\b'` prints `\2d71
 `sha256sum < 'a\b'` prints `2d71…  -`. The archive itself is correct: the hash after the `\` is
 the release's `SHA256SUMS` line for it (Release records, step 3), and step 5's and AC3's
 `sha256sum -c` passed on it. The stand-in tests (`tests/action.rs::action_scripts_behave`) did
-not catch this: their Windows case runs with a Unix `RUNNER_TEMP` (`tests/action.rs:771`) with no backslash (item 07,
-Build notes 2). The Action never reaches the Windows archive's extraction (`7z`), so that part of
-the Windows path is still unproven.
+not catch this: their Windows case runs with a Unix `RUNNER_TEMP` (`tests/action.rs:771`),
+which has no backslash. Item 07's Build notes 2 left Windows extraction to these runs. The
+Action never reaches the Windows archive's extraction (`7z`), so that part of the Windows path
+is still unproven.
 
 **AC2, decided by the person (2026-12-28):** recorded as met on four of the five runners:
 the download on x86_64 Linux and both macOS runners, the fallback on ubuntu-24.04-arm, and the
 README's command (step 5's clean container, Release records). **It is not met on x86_64 Windows:**
-the Action fails there on every run, for the cause above, until 0.1.1. The fix ships in 0.1.1
-under item 19 (`docs/specs/BACKLOG.md`), which repeats this five-runner check on 0.1.1.
+the Action at `85377ca` fails there, whatever its `version` input: observed once, in run
+52259698612, and expected on every run from the cause, which is deterministic and was
+reproduced. The bug is in the Action's script, not in the binary, so the fix is a new Action
+commit, released with 0.1.1 under item 19 (`docs/specs/BACKLOG.md`), which repeats this
+five-runner check on 0.1.1.
 Until then, a Windows user of the Action at v0.1.0 gets a failed step, not a fallback: a checksum
 mismatch is not a fallback by design (`action/download.sh:9-10`).
 
-**E1 checks.** `/verify` and the rust-reviewer on `git diff main...HEAD` (this record, the
-status and the index only); results below. AC1 to AC5 are ticked. Status `Ready to merge`.
+**E1 checks**, 2026-12-28, on `feat/17-release-0-1-0` cut from `main` at `f24af56` (after merge
+2). `/verify`: `verify: all checks passed (fmt, clippy, tests, check build, export build, diff
+build, shipped trees, serve build, MSRV, codes, replay)`. The rust-reviewer on
+`git diff main...HEAD` (this record, the status and the index; spec only): no blocking issue;
+it checked every quoted log line and cited line against the run and the code. Its suggestions
+were applied (the Windows wording above, the item 07 citation, these results, item 19 committed
+on this branch). AC1 to AC5 are ticked. Status `Ready to merge`.

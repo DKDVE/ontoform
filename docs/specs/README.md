@@ -54,3 +54,4 @@ settle are in [BACKLOG.md](BACKLOG.md).
 | 14 | `check`: possible missing relationship | — | Not started |
 | 15 | `search_concepts` matches codes | — | Not started |
 | 16 | R2RML checked against the data | — | Not started |
+| 19 | Release 0.1.1: the Action's checksum on Windows | — | Not started |

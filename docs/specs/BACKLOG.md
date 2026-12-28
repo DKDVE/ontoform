@@ -315,3 +315,37 @@ To settle in the spec:
   committed as an expected result.
 - That the generated draft and its exported mapping are used as committed, unedited, and how a
   later re-extraction that changes the draft updates the check.
+
+## 19 — Release 0.1.1: the Action's checksum on Windows
+
+**Goal:** the Action of item 06 downloads and checks the prebuilt binary on x86_64 Windows
+runners, as it already does on x86_64 Linux and both macOS runners, released as 0.1.1. Added
+2026-12-28 by the person: in item 17's AC2 runs on 0.1.0
+(<https://github.com/DKDVE/ontoform-action-check/actions/runs/52259698612>), the windows-2025 job
+failed in `action/download.sh` with `ontoform-0.1.0-x86_64-pc-windows-msvc.zip does not match
+SHA256SUMS (expected 542fb86…, got \542fb86…)`. GNU `sha256sum` escapes a file name that
+contains backslashes and starts its output line with `\`, so the first field is not the bare
+hash; `$RUNNER_TEMP` on Windows is a backslash path. The archive itself is correct (item 17,
+"Stage D runs and AC2").
+
+What the item includes (the person, 2026-12-28):
+- `action/download.sh` hashes the archive from stdin, so no file name is escaped (`sha256sum`
+  and the `shasum -a 256` branch alike).
+- A stand-in test in `tests/action.rs` whose archive path contains a backslash, which fails on
+  0.1.0's script.
+- A `windows-2025` CI job that runs the Action's script tests, so the stand-ins also run under
+  Git Bash on Windows.
+- The 0.1.1 release by item 17's sequence (preflight, tag, release workflow, `cargo publish`,
+  release, pin commit).
+- The five-runner check of item 17's AC2 repeated on 0.1.1.
+
+To settle in the spec:
+- Which tests run in the windows-2025 job (only the Action's script tests, or more), how long it
+  may take against CI's `timeout-minutes: 10` (item 12), and whether it runs on every pull request
+  or only when `action/**` changes.
+- Whether the Windows job also proves the `7z` extraction, which 0.1.0's run never reached
+  (item 17, "Stage D runs and AC2").
+- What `preflight.sh` and the version checks need for 0.1.1 (they check `0.1.0` today,
+  `scripts/release/preflight.sh:34-48`), and whether the extract fixtures' version header changes
+  again (item 07, Build notes 5).
+- What the README and the example workflow say about Windows at 0.1.0 until 0.1.1 is out.
