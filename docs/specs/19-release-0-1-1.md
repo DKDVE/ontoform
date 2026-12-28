@@ -140,7 +140,7 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   `grep -nE '(sha256sum|shasum -a 256) "' action/download.sh` prints nothing; and AC2)
   Met (Build notes, S8): the greps print `2` and nothing; `download_hash_ignores_backslash_path`
   also asserts at run time that the hash tool got no argument.
-- [ ] AC2 — A new stand-in case in `tests/action.rs` runs `download.sh` for `Windows/X64` with a
+- [x] AC2 — A new stand-in case in `tests/action.rs` runs `download.sh` for `Windows/X64` with a
   `RUNNER_TEMP` whose path contains a backslash, on Linux as well as on Windows. It passes with
   the fixed script, through the `sha256sum` branch and through the `shasum -a 256` branch. Run
   once with `action/download.sh` replaced by `git show v0.1.0:action/download.sh`, its
@@ -150,6 +150,9 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   on which hosts each branch ran. (checked by: the new test,
   name chosen in the plan; the run against 0.1.0's script done once during the build, its output
   recorded in this spec's Build notes, not committed)
+  Met by the person's decision (2026-12-28, "Accept sha256sum only"): on Linux both branches
+  ran and passed; on Windows the `sha256sum` branch is proven, and the `shasum -a 256` branch is
+  not known to have run (Measurements and the Windows runs (A5)).
 - [x] AC3 — The stand-in `.zip` of the Windows case is a real zip archive with the layout of
   item 07's Answer 3 (one top-level directory `ontoform-<version>-x86_64-pc-windows-msvc/` holding
   `ontoform.exe`), and its bytes contain at least one CR LF pair, so a hash read in text mode would
@@ -965,3 +968,10 @@ person to decide.
 **`/verify` after S9** (2026-12-28, with the timeout change): `verify: all checks passed (fmt,
 clippy, tests, check build, export build, diff build, shipped trees, serve build, MSRV, codes,
 replay)`. Status stays `In progress` until the release (Stages B to E).
+
+**AC2, decided by the person (2026-12-28):** "Accept sha256sum only". AC2 is ticked on this
+evidence: on Linux, both the `sha256sum` and the `shasum -a 256` branch ran and passed with a
+backslash `RUNNER_TEMP` (Build notes); on Windows, the `sha256sum` branch ran and passed with
+the runner's backslash `RUNNER_TEMP` (`download_hash_ignores_backslash_path`, run 52286348186).
+Whether Git Bash on `windows-2025` has `shasum`, and so whether that branch ran there, remains
+unknown; no test or workflow change is made for it.
