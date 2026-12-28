@@ -1,6 +1,6 @@
 # 19 — Release 0.1.1: the Action's checksum on Windows
 
-**Status:** Approved
+**Status:** Plan in review
 **Backlog item:** 19 · **Depends on:** 17 (its release sequence), 18 (extract fixtures need no edit on a version bump)
 
 Sources cited below: the files of this repository at `main` `de92a3c`;
@@ -379,8 +379,12 @@ if one is wrong.
      the parent's `PATH`, so `tar` would be `System32\tar.exe` and `bash` could be WSL's
      launcher. Every `Command` in `tests/action.rs` that runs a host tool (`chmod` at `:752`,
      `tar` and `sha256sum` in `release_dir`, `bash` in `ontoform_runs_without_gh_token` at
-     `:1181`) therefore gets the same explicit `PATH` as `run_script`, through one helper
-     `host_command(name)`, so all of them resolve as `run_script`'s do. `jq` and `7z` come from the
+     `:1181`) therefore gets an explicit `PATH` through one helper `host_command(name)`: the host
+     `PATH` only, rebuilt with `split_paths` and `join_paths`, without any stub directory, so
+     `release_dir`'s `sha256sum` is the host tool and not a logging wrapper. `release_dir`'s
+     `tar -czf` (`tests/action.rs:1211-1218`) runs with `.current_dir(dir.path())` and a
+     relative archive name, as its `sha256sum` call already does (`:1221-1223`), because Git's
+     GNU `tar` would read `C:\…` as `host:file`. `jq` and `7z` come from the
      runner image (unverified; `download.sh:82` already relies on `7z` there).
    - **Which `bash`.** `run_script` sets the child's `PATH` (`tests/action.rs:768`); Rust on
      Windows searches a `PATH` set for the child before the system directories, so the `bash`
@@ -429,7 +433,8 @@ if one is wrong.
      holds logging wrappers `sha256sum` and `shasum`, which append `sha256sum` or `shasum -a 256`
      with their arguments to `$STUB_LOG` and then run the host tool by the absolute path the
      test found for it before the stub directory was put first (`command -v` under the host
-     `PATH`). `command -v sha256sum` in `download.sh` then finds the wrapper, so the hook is what
+     `PATH`). A wrapper is installed only when its host tool is found, so on a host without
+     `shasum` the script's `command -v shasum` fails as it would without the stubs. `command -v sha256sum` in `download.sh` then finds the wrapper, so the hook is what
      decides the branch. The `shasum` case asserts a `shasum -a 256` line and no `sha256sum` line
      in `STUB_LOG`; the `sha256sum` case the opposite. If the hook has no effect, the `shasum`
      case fails. That case runs only where `shasum` exists on the host (it does
@@ -477,7 +482,8 @@ No change under `src/`. The changes, with the reason for each:
 - **`action/download.sh:70,72`** (AC1): `actual=$(sha256sum <"$work/$archive" | awk '{ print $1 }')`
   and the same with `shasum -a 256 <"$work/$archive"`. Read from standard input, the tools
   print `<hash>  -`, with no file name to escape. The script's comment above the hash lines
-  says why, in words that contain neither `sha256sum "` nor `<"$work/$archive"`, so AC1's two
+  says why, in words that contain neither `sha256sum "` nor `<"$work/$archive"` nor
+  `< "$work/$archive"`, so AC1's two
   greps count only the two hash lines. Nothing else in the script changes.
 - **`tests/action.rs`** (AC2, AC3, AC6): the harness changes of answer 3 (`join_paths`, the
   Windows environment, `BASH_ENV` for the `shasum` case, no `7z` stub on Windows, the `unzip`
@@ -500,12 +506,15 @@ No change under `src/`. The changes, with the reason for each:
   Windows one. The `7z` log check (`tests/action.rs:1289`) becomes host-dependent: off Windows,
   the stub's `7z x -y -o` line appears for the Windows target only, as today; on Windows, no
   `7z ` line appears for any target (no stub), and the Windows target's binary on `PATH` is
-  the evidence that the real `7z` ran.
+  the evidence that the real `7z` ran. `Outcome.runner` (`tests/action.rs:795`) follows an
+  overridden `RUNNER_TEMP` (AC2's `run\ner`, the Git Bash form for Unix targets on Windows)
+  instead of always naming `run_script`'s default directory.
 - **CR in stub arguments** (Plan risks, `jq` on Windows): the stub `gh`, `ontoform` and `curl`
   exit 97 with `stub got a CR in an argument` on stderr, and log `CR in argument`, when any
   argument contains `\r`; `run_script` asserts that `STUB_LOG` contains no `\r`. A script that
-  passes a CR-tainted value to a tool, such as `run.sh:67`'s `jq -rn` output used in `run.sh:86`'s
-  `gh api` path, then fails the Windows job before Stage B instead of showing up first in AC15.
+  passes a CR-tainted value to a tool, such as `run.sh:67`'s `jq -rn` output used in the
+  `gh api` paths (`run.sh:73,77`, the base file's contents path, which every `run.sh` test
+  reaches, and `run.sh:86` on a 404), then fails the Windows job before Stage B instead of showing up first in AC15.
 - **`.github/workflows/action-windows.yml`** (AC4, AC5), new:
 
   ```yaml
@@ -653,8 +662,9 @@ HEAD; …; } 2>&1 | tee …` form of item 17 (`docs/specs/17-release-0-1-0.md:30
 - A5. Claude: records both under "Measurements" (date, commit, runner image from the job's
   "Set up job" log, link, cache state from rust-cache's log, the job's time) and replaces
   `timeout-minutes: 60` by the cold time plus 50%, rounded up to a multiple of 5 (19.1), in one
-  commit (S9). Records AC6 (both runs' links; the three new tests and `download_cases` in the
-  Windows log, `test result: ok`, `0 ignored`).
+  commit (S9). Records AC6 (both runs' links; the three new tests and `action_scripts_behave`, which
+  calls `download_cases` (`tests/action.rs:1098`), in the Windows log, `test result: ok`,
+  `0 ignored`).
 - A6. Person: pushes, sees both workflows pass on the new head, merges (**merge 1**). The branch
   is merged at `In progress`, as item 17's was (`docs/specs/17-release-0-1-0.md:428-431`): its
   release criteria wait for Stages B to D (memory of this project: a branch stays `In progress`
@@ -744,10 +754,12 @@ test file run:
 
 - **S1.** `docs(specs): item 19 in progress` — Status, index.
 - **S2.** `fix(action): hash the downloaded archive from stdin` — first
-  `download_hash_ignores_backslash_path` and the `BASH_ENV` hook (fails on the `sha256sum`
+  `download_hash_ignores_backslash_path`, the `BASH_ENV` hook, the `sha256sum` and `shasum`
+  logging wrappers, and `Outcome.runner` following an overridden `RUNNER_TEMP` (fails on the `sha256sum`
   branch; output kept for Build notes), then `download.sh:70,72`.
-- **S3.** `test(action): run the script tests on Windows hosts; a real zip` — `join_paths`, the
-  Windows environment, the zip writer, the `unzip` stub, no stub on Windows, Git Bash paths for
+- **S3.** `test(action): run the script tests on Windows hosts; a real zip` — `join_paths`,
+  `host_command` for every host tool (`release_dir`'s `tar` run from its directory), the stubs'
+  CR check and `run_script`'s no-`\r` assertion, the Windows environment, the zip writer, the `unzip` stub, no stub on Windows, Git Bash paths for
   Unix targets on Windows, `download_windows_zip_extracts` (first failing on the CR LF and zip
   signature assertions with today's tar-based stand-in), `windows_host_is_git_bash`, module doc.
 - **S4.** `ci: run the Action's script tests on windows-2025` — first `windows_workflow_shape`
@@ -793,7 +805,8 @@ Stage E:
   `run.sh` with Windows paths for the first time. A failure there that is a real bug of the
   Action on Windows is handled as the previous point says; the plan cannot know before the run.
 - **`jq` on Windows may write CR LF.** `run.sh:65-68` builds each path segment of the base ref
-  with `jq -rn … '$s|@uri'`, and `run.sh:86` puts the result in the `gh api` path. On
+  with `jq -rn … '$s|@uri'`; `run.sh:73,77` puts the result in the first `gh api` path of
+  every run, and `run.sh:86` in the commit check after a 404. On
   `windows-2025`, `jq` is the image's native `jq.exe`; jq's manual says a native Windows `jq`
   under MSYS2 or Cygwin writes CR LF unless given `-b` (unverified on this image). Command
   substitution keeps the `\r`, so the real `gh` would get `…/commits/<ref>\r`. The stubs' CR
