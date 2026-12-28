@@ -579,10 +579,7 @@ async fn no_call_bypasses_cache() {
         .expect("replay");
     assert_eq!(failing.calls(), 0);
     assert_eq!(extraction.live_calls, 0);
-    assert_eq!(
-        extraction.draft,
-        std::fs::read_to_string(acme_fixture("expected.toml")).expect("read draft")
-    );
+    assert_matches_acme_draft(extraction.draft.as_bytes());
     assert_eq!(
         std::fs::read(acme_fixture("cache.jsonl")).expect("read cache"),
         before
@@ -2317,6 +2314,13 @@ fn same_but_version(actual: &[u8], expected: &[u8]) -> Result<(), String> {
     ))
 }
 
+/// Panics unless `actual` is the committed ACME draft but for the version value on line 2.
+fn assert_matches_acme_draft(actual: &[u8]) {
+    if let Err(difference) = same_but_version(actual, &acme_draft_bytes()) {
+        panic!("the draft differs from the committed ACME draft: {difference}");
+    }
+}
+
 /// The draft's lines, each with its `\n`.
 fn byte_lines(text: &[u8]) -> Vec<Vec<u8>> {
     text.split_inclusive(|&b| b == b'\n')
@@ -2440,8 +2444,8 @@ async fn acme_replay() -> (ontoform::extract::Extraction, tempfile::TempDir) {
 }
 
 /// AC1: the binary, with no API key and no `--record`, replays the committed ACME cache to a
-/// draft byte-identical to the committed one, which names exactly the two sampled columns; the
-/// cache is unchanged.
+/// draft byte-identical to the committed one but for the version value on line 2 (spec 18),
+/// which names the running version and exactly the two sampled columns; the cache is unchanged.
 #[test]
 fn acme_draft_replays_offline() {
     let before = std::fs::read(acme_fixture("cache.jsonl")).expect("read cache");
@@ -2467,11 +2471,14 @@ fn acme_draft_replays_offline() {
     let (code, stderr) = code_and_stderr(&run);
     assert_eq!(code, 0, "{stderr}");
     let written = std::fs::read(&output).expect("draft");
-    assert_eq!(
-        written,
-        std::fs::read(acme_fixture("expected.toml")).expect("read draft")
-    );
+    assert_matches_acme_draft(&written);
     let text = String::from_utf8(written).expect("utf-8");
+    // Spec 18, AC4: line 2 names the running version. After the byte comparison, which rules
+    // out a CRLF that `lines()` would drop.
+    assert_eq!(
+        text.lines().nth(1),
+        Some(concat!("# ontoform-version: ", env!("CARGO_PKG_VERSION")))
+    );
     let line = text
         .lines()
         .find_map(|l| l.strip_prefix(ontoform::extract::SAMPLE_VALUES_PREFIX))
