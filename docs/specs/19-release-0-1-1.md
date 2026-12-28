@@ -363,4 +363,406 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
 
 ## How
 
-_Left empty until Status is `Approved`._
+Written 2026-12-28 on `feat/19-release-0-1-1` at `a46cbeb` (the person's `Approved`). Facts about
+Windows runners and Git for Windows that this repository cannot show are marked "unverified"
+and are proven or refuted by the Windows job's first run (AC6); Plan risks says what happens
+if one is wrong.
+
+### Answers to the plan-stage questions
+
+3. **How `tests/action.rs` runs on `windows-2025` (Open question 3).**
+   - **Shell and tools.** The job's test step runs with `shell: bash`, which is Git Bash on
+     Windows runners. A native program started from Git Bash gets Git's `usr\bin` on its `PATH`
+     (unverified), so `cargo test`, and every `Command` the tests start, find Git Bash's `bash`,
+     `chmod`, `tar`, `gzip`, `sha256sum`, `awk`, `od` and `cp`. `jq` and `7z` come from the
+     runner image (unverified; `download.sh:82` already relies on `7z` there).
+   - **Which `bash`.** `run_script` sets the child's `PATH` (`tests/action.rs:768`); Rust on
+     Windows searches a `PATH` set for the child before the system directories, so the `bash`
+     found is the first on that `PATH`, Git's. A new Windows-only test, `windows_host_is_git_bash`,
+     runs `bash -c 'uname -s'` the way `run_script` does and requires `MINGW` or `MSYS` at the
+     start, so a different `bash` fails one named test instead of many confusing ones.
+   - **The `PATH` separator.** `run_script` builds the child's `PATH` with
+     `std::env::join_paths` (stub directory first, then `std::env::split_paths` of the host
+     `PATH`) instead of `format!("{}:{system_path}")` (`tests/action.rs:768`), so it uses `;` on
+     Windows and `:` elsewhere. Git Bash turns a Windows `PATH` into its own form at start.
+   - **The environment.** `run_script` keeps `env_clear()`, and on Windows only passes
+     `SYSTEMROOT`, `WINDIR`, `TEMP` and `TMP` back in, which native Windows programs such as
+     `7z.exe` may need. Nothing else of the host leaks in.
+   - **Line endings.** The workflow's first step is `git config --global core.autocrlf false`,
+     before the checkout, so `action/*.sh`, `action.yml`, the README and the example are checked
+     out with LF as committed (`git ls-files --eol` shows every text file `i/lf` except the
+     `-text` data under `bench/acme/`). Needed beyond the scripts: `check_readme` splits on
+     `"\n## Pull request diffs\n"` (`tests/action.rs:533`), which a CRLF README would not match.
+     `.gitattributes` does not change.
+   - **The `.zip`.** `release_dir` (`tests/action.rs:1194-1236`) writes the Windows archive as a
+     real zip archive with a small writer in `tests/action.rs` (stored entries, no compression,
+     CRC-32 computed in the test; about 60 lines): no new dependency (AC14) and no host tool.
+     Entries: `ontoform-<version>-x86_64-pc-windows-msvc/`, `…/ontoform.exe` holding
+     `prebuilt x86_64-pc-windows-msvc\r\n` and `…/LICENSE`. Stored entries keep the bytes as
+     written, so the archive contains a CR LF pair (AC3); a test asserts it. The three `.tar.gz`
+     archives stay as today.
+   - **Extraction.** On Windows the `7z` stub is not installed, so `download.sh:82` runs the
+     runner's `7z`; a Windows-only assertion requires `STUB_LOG` to have no `7z ` line and the
+     binary to be in the `PATH` entry. Elsewhere the stub stays and extracts with
+     `unzip -q -o "$file" -d "$dir"` instead of `tar` (`tests/action.rs:687-700`); `unzip` is
+     added to the module doc's host requirements (`tests/action.rs:5-6`), next to `7z` on
+     Windows. `unzip` is on this machine (`/usr/bin/unzip`) and on `ubuntu-24.04` (unverified).
+   - **Unix targets on a Windows host.** `download_cases` also runs the three Linux and macOS
+     targets, whose `.tar.gz` goes through `tar -xzf` (`download.sh:84`). GNU `tar` reads a
+     name like `C:\…` as `host:file`, so on a Windows host those three cases get `RUNNER_TEMP` in
+     Git Bash's form (`/c/Users/…`), as a Unix runner gives a Unix path; `Outcome` maps the
+     `GITHUB_PATH` entry back to a Windows path to read the binary. The Windows target always
+     gets the Windows path, which is what AC2 and AC3 are about.
+   - **The `shasum -a 256` branch.** `download.sh:69` takes `sha256sum` whenever it exists. A
+     case that sets `STUB_HIDE_SHA256SUM=1` makes `run_script` set `BASH_ENV` to a file in the
+     test's temporary directory defining
+     `command() { if [ "$1" = -v ] && [ "$2" = sha256sum ]; then return 1; fi; builtin command "$@"; }`,
+     which non-interactive `bash` reads before the script, so `command -v sha256sum` fails and
+     the `shasum` branch runs. That case runs only where `shasum` exists on the host (it does
+     here, `/usr/bin/shasum`; on Git Bash, unverified); where it does not, the test prints
+     `shasum branch not run: no shasum on this host` and the Build notes record it (AC2).
+   - **Features.** The job runs `cargo test --locked --no-default-features --test action`:
+     `tests/action.rs` runs only scripts and stubs and has no `required-features`
+     (`Cargo.toml:137-138`); without default features the binary Cargo builds for the
+     integration test leaves out dag-agent, rmcp and the HTTP stack.
+4. **The workflow file and its cache (Open question 4).** `.github/workflows/action-windows.yml`,
+   with `Swatinem/rust-cache` at `ci.yml`'s SHA (`.github/workflows/ci.yml:32`), so AC5 records a
+   cold and a warm run.
+5. **Where the tags come from (Open question 5).** Preflight runs `git fetch --quiet --tags origin`
+   as its first check and then reads local tags only, for the tag check and the version
+   comparison. `example_pinned_to_release` reads local tags only (tests never use the network);
+   CI's checkout has every tag (`.github/workflows/ci.yml:21-23`). The semver comparison is done
+   by numbers, component by component, in both places; git's `version:refname` sort is not
+   used. Only `vX.Y.Z` tags and `X.Y.Z` versions are accepted: a `v*` tag of another form, or a
+   version of another form, fails the check or the test with a message naming it (no release so
+   far has another form).
+
+### Answers to the person's plan input (2026-12-28)
+
+- **The red window.** From step 2 (the push of `v0.1.1`) until the pin commit is merged
+  (merge 2), every pull request's gate on `main` fails: CI fetches tags
+  (`.github/workflows/ci.yml:21-23`), the newest tag not above 0.1.1 is then `v0.1.1`, and the
+  example still pins `v0.1.0` (19.6). That is intended. So Stage C comes right after step 5, and
+  no other pull request is merged into `main` between step 2 and merge 2, Dependabot's
+  included. The release workflow is not affected: it builds and smoke-tests and runs no
+  `cargo test` (`.github/workflows/release.yml`). If step 3 fails and its recovery deletes the
+  tag, the window closes with it.
+- **Tags in clones.** Preflight fetches tags first (answer 5). The test uses local tags only.
+  After the pin commit, a clone must run `git fetch --tags` (a `git pull` that brings the pin
+  commit normally brings the tag too, since it points into `main`'s history, but only an
+  explicit fetch is sure): a clone that has the pin commit but not the tag `v0.1.1` picks
+  `v0.1.0` and fails `example_pinned_to_release`, with a message that says to fetch tags.
+- **AC8a's checks.** A non-404 answer and no answer from crates.io, and the case of no `v*` tag
+  yet, are tested (Test plan). The version and crates.io cases live in `tests/release.rs`, so
+  AC8's `git grep` over `scripts/release/` does not catch them.
+
+### Design
+
+No change under `src/`. The changes, with the reason for each:
+
+- **`action/download.sh:70,72`** (AC1): `actual=$(sha256sum <"$work/$archive" | awk '{ print $1 }')`
+  and the same with `shasum -a 256 <"$work/$archive"`. Read from standard input, the tools
+  print `<hash>  -`, with no file name to escape. The script's comment above the hash lines
+  says why. Nothing else in the script changes.
+- **`tests/action.rs`** (AC2, AC3, AC6): the harness changes of answer 3 (`join_paths`, the
+  Windows environment, `BASH_ENV` for the `shasum` case, no `7z` stub on Windows, the `unzip`
+  stub elsewhere, Git Bash paths for Unix targets on a Windows host), the zip writer in
+  `release_dir`, and three tests:
+  - `download_hash_ignores_backslash_path` (AC2): `download.sh` for `Windows/X64` with a
+    `RUNNER_TEMP` containing a backslash: on Unix a directory named `run\ner` under the test's
+    temporary directory, on Windows the temporary directory itself (asserted to contain `\`).
+    It passes through the `sha256sum` branch and, where `shasum` exists, through the `shasum`
+    branch: exit 0, `downloaded=true`, the binary in the `PATH` entry.
+  - `download_windows_zip_extracts` (AC3): the stand-in `.zip` starts with the zip signature
+    `PK\x03\x04`, contains `\r\n`, lists the three entries; `download.sh` puts
+    `ontoform-<version>-x86_64-pc-windows-msvc/ontoform.exe` with its bytes on `PATH`; on Windows
+    the stub log has no `7z ` line.
+  - `windows_host_is_git_bash` (`#[cfg(windows)]`): answer 3.
+  These are separate `#[test]` functions, so the Windows job's log names each one (AC6).
+  `download_cases` keeps its cases and assertions; its Windows case now uses the real zip.
+- **`.github/workflows/action-windows.yml`** (AC4, AC5), new:
+
+  ```yaml
+  name: Action scripts on Windows
+
+  # The Action's script tests (tests/action.rs) under Git Bash on Windows, on every push to main
+  # and every pull request (spec 19, 19.1). ci.yml keeps the one gate (spec 12).
+  on:
+    push:
+      branches: [main]
+    pull_request:
+
+  permissions:
+    contents: read
+
+  # Every action is pinned to a full commit SHA, with its version as a comment;
+  # Dependabot proposes updates (.github/dependabot.yml).
+
+  jobs:
+    action-scripts:
+      runs-on: windows-2025
+      timeout-minutes: 60
+      steps:
+        # Check out LF as committed: bash fails on CRLF scripts (spec 19, answer 3).
+        - run: git config --global core.autocrlf false
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          with:
+            persist-credentials: false
+        - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+          with:
+            toolchain: stable
+        - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        - shell: bash
+          run: cargo test --locked --no-default-features --test action
+  ```
+
+  `timeout-minutes: 60` holds only until the measured value replaces it (A5), as item 12 started
+  at 90 (`docs/specs/12-ci.md:328-330`). The SHAs are `ci.yml`'s (`.github/workflows/ci.yml:20,26,32`).
+- **`tests/ci.rs`** (AC4): a constant for the new file and a check `check_windows_workflow`:
+  the `on:` block equals `EXPECTED_ON` (`tests/ci.rs:23`); `runs-on: windows-2025` on its one
+  job; exactly one line names `cargo`, and it is
+  `run: cargo test --locked --no-default-features --test action`; no `continue-on-error`, no
+  `if:`, no `pull_request_target`; plus the existing `check_pinned` and
+  `check_no_secrets_read_only` (`tests/ci.rs:92,137`) applied to the new file. Test
+  `windows_workflow_shape`, and rejected variants added to `checks_reject_bad_workflows`
+  (`tests/ci.rs:198`): a second cargo line, another test file, `--test action` dropped, an `if:`,
+  `continue-on-error`, `runs-on: ubuntu-24.04`, a missing `pull_request:`, `secrets.X`,
+  `contents: write`, an unpinned action, `persist-credentials` dropped.
+- **`scripts/release/version-newer.sh`** (AC8a), new: `bash version-newer.sh <version>` reads tag
+  names on standard input, one per line. It fails if `<version>` is not `X.Y.Z` (digits only) or
+  any line is not `vX.Y.Z`; with no line it prints `no v* tag yet` and passes; otherwise it
+  passes only if `<version>` is greater than every tag, comparing major, minor and patch as
+  numbers (`10#` arithmetic), and prints the newest tag either way.
+- **`scripts/release/crates-io-version-free.sh`** (AC8a), new: `bash crates-io-version-free.sh
+  <version>` requests `https://crates.io/api/v1/crates/ontoform/<version>` with
+  `curl -sS -o /dev/null -w '%{http_code}'` and the header `User-Agent: ontoform-release-preflight
+  (https://github.com/DKDVE/ontoform)` (`preflight.sh:59`'s); passes only on `404`; a curl
+  failure counts as `000`; any other code fails with `crates.io answered HTTP <code> for
+  ontoform <version>`.
+- **`scripts/release/preflight.sh`** (AC8, AC8a): `version` is read once from `Cargo.toml` at the
+  start (the `sed` of `:36`), and preflight stops if it is empty. Checks, in order:
+  `tags fetched from origin` (`git fetch --quiet --tags origin`); `clean tree`;
+  `HEAD equals origin/main`; `version <v> higher than the newest v* tag`
+  (`git tag --list 'v*' | bash scripts/release/version-newer.sh "$version"`);
+  `no tag v<v> locally or on origin` (`:40-48` with `$version`); the gate, package, install and
+  replay checks as today; `version <v> not yet on crates.io`
+  (`bash scripts/release/crates-io-version-free.sh "$version"`); dag-agent's README as today.
+  `version_is_0_1_0` and `name_free_on_crates_io` (`:34-38`, `:56-62`) are removed. The tags
+  are fetched before the clean-tree check so a fetch failure is reported, not hidden by a later
+  check.
+- **`tests/release.rs`** (AC8a, AC16a):
+  - `version_newer_cases`: runs `version-newer.sh` with given standard input. Newest `v0.1.0`:
+    `0.1.1`, `0.2.0`, `1.0.0` pass, `0.1.0`, `0.0.9` fail. Newest `v0.9.0`: `0.10.0` passes.
+    Tags `v0.1.0`, `v0.10.0`, `v0.9.0` in that order: `0.10.1` passes, `0.10.0` and `0.9.1`
+    fail. No tag: `0.1.1` passes with `no v* tag yet`. A tag `vnext`: fails. Version
+    `0.1.1-rc.1`: fails.
+  - `crates_io_check_cases`: runs `crates-io-version-free.sh 0.1.1` with a stub `curl` first on
+    `PATH` that logs its arguments and answers as `STUB_CODE` says: `404` passes; `200`, `500`
+    and a network failure (exit 6, no output) fail with the code (`000` for the last). Each run's
+    log holds the URL `https://crates.io/api/v1/crates/ontoform/0.1.1` and the `User-Agent`
+    header. No network.
+  - `example_pinned_to_release` (`tests/release.rs:461-484`) becomes 19.6's rule through a pure
+    function `check_example_pin(example, version, tags) -> Result<(), String>`, where `tags`
+    lists `(name, commit)`: the chosen tag is the highest `vX.Y.Z` not above `version` (none:
+    error `no v* tag at or below <version>; fetch tags with git fetch --tags`); the example's
+    `uses: DKDVE/ontoform@` SHA must be that tag's commit, followed by ` # <tag>`, and its
+    `version:` input must be the tag's version. The test gathers local tags with
+    `git tag --list 'v*'` and `git rev-parse <tag>^{commit}`, as `tracked_text_files` runs `git`
+    (`tests/release.rs:429-434`).
+  - `example_pin_rule_cases` (AC16a): `check_example_pin` on fixed texts and tag lists: R's case
+    (version 0.1.1, tags `v0.1.0`; the `v0.1.0` pin passes), the tag present and the pin not
+    moved (tags `v0.1.0`, `v0.1.1`; fails), the moved pin (passes), a SHA that is not the tag's
+    commit (fails), a comment naming another tag (fails), a `version:` input that differs
+    (fails), no tag at or below the version (fails, with the fetch hint), and a higher tag
+    above the version ignored (version 0.1.1, tags `v0.1.0`, `v0.2.0`; the `v0.1.0` pin
+    passes).
+- **`Cargo.toml`**: `version = "0.1.1"`; **`Cargo.lock`**: ontoform's own `version` line, as
+  Cargo rewrites it (AC9, AC14).
+- **`README.md:268-270`**, and the blank line before them: removed (AC10).
+- **`examples/github-action/ontology-diff.yml:26-30`**, in Stage C only (AC16): the SHA becomes
+  `git rev-parse 'v0.1.1^{commit}'`, ` # v0.1.1`, `version: 0.1.1`, and the comment says
+  `This SHA is the commit of the tag v0.1.1;`.
+
+### Files touched
+
+| File | Change | Stage |
+|---|---|---|
+| `action/download.sh` | hash from standard input (AC1) | A |
+| `tests/action.rs` | harness for Windows, zip writer, three tests (AC2, AC3, AC6) | A |
+| `.github/workflows/action-windows.yml` | new Windows job (AC4, AC5) | A |
+| `tests/ci.rs` | its shape check and rejected variants (AC4) | A |
+| `scripts/release/preflight.sh` | version read, tags fetched, new checks (AC8, AC8a) | A |
+| `scripts/release/version-newer.sh`, `scripts/release/crates-io-version-free.sh` | new (AC8a) | A |
+| `tests/release.rs` | 19.6's pin rule, cases for both new scripts (AC8a, AC16a) | A |
+| `Cargo.toml`, `Cargo.lock` | version 0.1.1 (AC9) | A |
+| `README.md` | known-issue note removed (AC10) | A |
+| `examples/github-action/ontology-diff.yml` | pin to `v0.1.1` (AC16) | C |
+| `docs/specs/19-release-0-1-1.md`, `docs/specs/README.md` | this How, records, statuses | A, C, E |
+
+No public API change: nothing under `src/` changes, no command, flag or output of `ontoform`
+changes. The Action's inputs, outputs and messages do not change. No dependency is added.
+
+### Order of merges and steps
+
+Item 17's stages (19.5), with these contents. Logs go to `~/ontoform-release-logs-0.1.1/`
+(a new directory, so 0.1.0's logs stay as they are), in the `{ date -u +%FT%TZ; git rev-parse
+HEAD; …; } 2>&1 | tee …` form of item 17 (`docs/specs/17-release-0-1-0.md:309-315`).
+
+**Stage A — the build and the measured timeout (merge 1).**
+
+- A1. Claude (this stage): this How, Status `Plan in review`.
+- A2. Person: sets `Plan approved`.
+- A3. Claude, at `/next-feature`: Status `In progress`; Steps S1 to S8 below on this branch;
+  `/verify`; the rust-reviewer on `git diff main...HEAD`.
+- A4. Person: pushes the branch and opens the pull request. Its first run of
+  `action-windows.yml` is the cold run (no cache exists for this workflow yet); a re-run of that
+  job after it passed is the warm run. The person sends Claude both run URLs.
+- A5. Claude: records both under "Measurements" (date, commit, runner image from the job's
+  "Set up job" log, link, cache state from rust-cache's log, the job's time) and replaces
+  `timeout-minutes: 60` by the cold time plus 50%, rounded up to a multiple of 5 (19.1), in one
+  commit (S9). Records AC6 (both runs' links; the three new tests and `download_cases` in the
+  Windows log, `test result: ok`, `0 ignored`).
+- A6. Person: pushes, sees both workflows pass on the new head, merges (**merge 1**). The branch
+  is merged at `In progress`, as item 17's was (`docs/specs/17-release-0-1-0.md:428-431`): its
+  release criteria wait for Stages B to D (memory of this project: a branch stays `In progress`
+  while criteria wait).
+
+**Stage B — steps 1 to 5, the person, on R** (R: `main`'s head after merge 1). As item 17's
+Stage B (`docs/specs/17-release-0-1-0.md:331-413`), with `0.1.0` read as `0.1.1`, logs in the new
+directory, and these changes:
+
+- Step 1: `bash scripts/release/preflight.sh; gh run list --workflow ci.yml --branch main --event
+  push --limit 1 --json headSha,conclusion,url; gh run list --workflow action-windows.yml
+  --branch main --event push --limit 1 --json headSha,conclusion,url`. Both runs: `headSha` R,
+  `conclusion` `success` (AC9). The preflight's `PASS:` lines name `0.1.1` (AC8, AC8a).
+- Step 2's check greps both `conclusion` lines. **The red window opens with the tag push.**
+- Step 4: the file list item 17 checked (69 files, the same names and counts,
+  `docs/specs/17-release-0-1-0.md:372-392`) is expected unchanged, since only `Cargo.toml`,
+  `Cargo.lock` and `README.md` change among packaged files; any difference stops the sequence.
+  The tar step reads `.cargo_vcs_info.json` from `cargo +1.97.1 package --locked --no-verify`'s
+  archive, as item 17's Deviation 1 did (`docs/specs/17-release-0-1-0.md:628-650`), instead of
+  after the dry run.
+- Step 5's container installs `--version 0.1.1` and prints `ontoform 0.1.1` (AC15's README part).
+  Before publishing, the person sets the title and notes (Plan risks); AC12 records them.
+
+**Stage C — the pin commit, right after step 5 (merge 2).** As item 17's C0
+(`docs/specs/17-release-0-1-0.md:419-426`), with `v0.1.1`, plus `git fetch --tags origin`, and a
+check that `git rev-parse 'v0.1.1^{commit}'` is R. On a new `feat/19-release-0-1-1` cut from
+`main`: S10 (records), S11 (the pin), S12 (checks). The person merges it (**merge 2**) as soon as
+CI passes; **the red window closes**. No other pull request is merged between step 2 and merge
+2.
+
+**Stage D — the person.** In `DKDVE/ontoform-action-check`: the example copied from `main` after
+merge 2 (with item 17's three changes, `docs/specs/17-release-0-1-0.md:242-250`), on a new branch
+and pull request; the first run of that workflow file at 0.1.1 is AC15's. Then the v0.1.0 notes
+get a line linking to `https://github.com/DKDVE/ontoform/releases/tag/v0.1.1` (AC17), with
+`gh release edit v0.1.0 --notes-file …`; the person writes it. The person sends Claude the run
+URL.
+
+**Stage E — records (merge 3).** As item 17's (`docs/specs/17-release-0-1-0.md:441-443`): Claude
+records AC15 and AC17 (S13), sets `Ready to merge`; the person merges and sets `Done`.
+
+### Test plan
+
+| Criterion | Checked by | When |
+|---|---|---|
+| AC1 | `grep -cE '< ?"\$work/\$archive"' action/download.sh` (`2`) and `grep -nE '(sha256sum\|shasum -a 256) "' action/download.sh` (nothing) | S2, S8 |
+| AC2 | `tests/action.rs::download_hash_ignores_backslash_path`; written first and run against the unchanged script, which is 0.1.0's (`git diff v0.1.0 -- action/` is empty at `a46cbeb`): it must fail on the `sha256sum` branch with `does not match SHA256SUMS` and `got \`, output recorded in Build notes; the `shasum` branch's result on 0.1.0's script recorded | S2 |
+| AC3 | `tests/action.rs::download_windows_zip_extracts`; on Windows the no-stub assertion; the Windows log | S3, A5 |
+| AC4 | `tests/ci.rs::windows_workflow_shape`, `checks_reject_bad_workflows`; `tests/release.rs::every_workflow_pinned`, `contents_write_only_in_release` | S4 |
+| AC5 | Measurements; `grep -n 'timeout-minutes' .github/workflows/action-windows.yml` | A5 |
+| AC6 | the Windows and gate runs of the pull request, linked | A5 |
+| AC7 | `git diff main -- .github/workflows/ci.yml` empty; `cargo test --test ci` | S8 |
+| AC8 | `git grep -nE '0[._]1[._]0' -- scripts/release` (nothing); step 1's `PASS:` lines | S8, S10 |
+| AC8a | `tests/release.rs::version_newer_cases`, `crates_io_check_cases` (non-404, no answer, no tag yet); `git grep -n 'name_free_on_crates_io\|crate name free' -- scripts/release` (nothing); step 1's log | S5, S10 |
+| AC9 | step 1's log and its two `gh run list` lines | S10 |
+| AC10 | `grep -c 'Known issue' README.md` (`0`) | S7 |
+| AC11–AC14 | item 17's commands with `0.1.1` (`docs/specs/17-release-0-1-0.md:455-470`), `gh release view v0.1.1 --json name,body`; `git diff v0.1.0 'v0.1.1^{commit}' -- src` and `-- Cargo.lock`; `measure-size.sh` on `v0.1.0` and R | S10 |
+| AC15 | Stage D's run, each job's link and log lines | S13 |
+| AC16 | `example_pinned_to_release`, `no_placeholder_sha_outside_example`; the two `grep -c` of AC16; item 17's AC4 comparison with `v0.1.1` | S11, S12 |
+| AC16a | `tests/release.rs::example_pin_rule_cases`; `example_pinned_to_release` on R and in CI; `git grep -n '#\[ignore' tests/release.rs` (nothing) | S6 |
+| AC17 | `gh release view v0.1.0 --json body --jq .body \| grep -F 'releases/tag/v0.1.1'` | S13 |
+
+Each new test is written before the code it checks and seen failing first. No proptest: the
+version comparison has a small rule, and its boundary cases (equal, one component higher, a
+two-digit component, no tag, malformed input) are listed.
+
+### Cache and determinism
+
+No LLM call is added or changed, no replay cache is touched, and `ontoform check` is untouched
+(no `src/` change). Every new test is offline: the scripts run with stub `curl`, and the tag
+rule reads local tags only. `cargo test` on Linux needs `unzip` in addition to today's tools
+(module doc).
+
+### Binary size and build time
+
+No dependency is added and `src/` does not change; only the version string in the binary
+changes. AC14 records `scripts/release/measure-size.sh` on `v0.1.0` and on R (default and
+`--no-default-features`), as CLAUDE.md asks. Build time: the Windows job adds its measured
+minutes to every pull request and push to `main` (AC5); the gate job is unchanged.
+
+### Steps
+
+Claude's commits on `feat/19-release-0-1-1` (Stage A), each with `cargo check` and the touched
+test file run:
+
+- **S1.** `docs(specs): item 19 in progress` — Status, index.
+- **S2.** `fix(action): hash the downloaded archive from stdin` — first
+  `download_hash_ignores_backslash_path` and the `BASH_ENV` hook (fails on the `sha256sum`
+  branch; output kept for Build notes), then `download.sh:70,72`.
+- **S3.** `test(action): run the script tests on Windows hosts; a real zip` — `join_paths`, the
+  Windows environment, the zip writer, the `unzip` stub, no stub on Windows, Git Bash paths for
+  Unix targets on Windows, `download_windows_zip_extracts` (first failing on the CR LF and zip
+  signature assertions with today's tar-based stand-in), `windows_host_is_git_bash`, module doc.
+- **S4.** `ci: run the Action's script tests on windows-2025` — first `windows_workflow_shape`
+  and its variants (fails: no file), then the workflow.
+- **S5.** `fix(release): preflight reads the version; checks crates.io for it and orders tags` —
+  first `version_newer_cases` and `crates_io_check_cases` (fail: no scripts), then the two
+  scripts and `preflight.sh`.
+- **S6.** `test(release): the example pins the newest release not above the version` — first
+  `example_pin_rule_cases` (fails: no function), then `check_example_pin` and
+  `example_pinned_to_release` rewritten; it passes at 0.1.0 with tag `v0.1.0`.
+- **S7.** `chore: version 0.1.1; drop the 0.1.0 known-issue note` — `Cargo.toml`, `Cargo.lock`,
+  `README.md`. `example_pinned_to_release` still passes (newest tag not above 0.1.1 is
+  `v0.1.0`), and the extract tests pass unchanged (item 18).
+- **S8.** `docs(specs): item 19 build notes` — `/verify` passes; the rust-reviewer on
+  `git diff main...HEAD`, blocking issues fixed; AC1, AC2, AC4, AC7, AC8 (its grep), AC10,
+  AC16a ticked with their checks; Build notes (AC2's run on 0.1.0's script, which hosts ran
+  each hash branch). Status stays `In progress`.
+- **S9.** (A5) `ci: Windows job timeout from the measured cold run` — the timeout and
+  Measurements; AC3, AC5, AC6 ticked.
+
+Stage C, on the branch cut again after step 5:
+
+- **S10.** `docs(specs): item 19 release records` — steps 1 to 5 (AC8, AC8a, AC9, AC11 to AC14,
+  the README part of AC15).
+- **S11.** `fix(example): pin the Action to the v0.1.1 commit` — the example; before it, with the
+  local tag `v0.1.1` present, `example_pinned_to_release` fails (the red window, seen locally).
+- **S12.** `docs(specs): item 19 pin checked` — `/verify`, the rust-reviewer, AC16 ticked.
+
+Stage E:
+
+- **S13.** `docs(specs): item 19 five-runner check; ready to merge` — AC15, AC17; `/verify`; the
+  rust-reviewer; Status `Ready to merge`.
+
+### Plan risks
+
+- **An unverified Windows fact is wrong** (Git's `usr\bin` on `PATH`, `jq` or `7z` on the image,
+  Rust finding Git's `bash`, `shasum` in Git Bash). The first Windows run shows it. A change to
+  the test harness or the workflow goes in as a further commit in Stage A and is recorded in
+  Build notes. A change to any `action/*.sh` beyond `download.sh:70,72`, or to `action.yml`,
+  stops the build and goes to the person, because it changes the Action users run.
+- **The other script tests on Windows.** `action_scripts_behave`, `base_ref_must_be_a_commit`
+  and `ontoform_runs_without_gh_token` (`tests/action.rs:855,1112,1162`) run `resolve.sh` and
+  `run.sh` with Windows paths for the first time. A failure there that is a real bug of the
+  Action on Windows is handled as the previous point says; the plan cannot know before the run.
+- **The red window** (answers above) depends on the person merging nothing else between step 2
+  and merge 2; Dependabot may open pull requests then, which are left open.
+- **Cold time.** If the measured cold time plus 50% is above 60, the first runs may already have
+  hit `timeout-minutes: 60`; the person then raises it on the branch to 90 for one run, and A5
+  uses that run.
+- **The release title and notes** are set by the person before step 5's publish, as for 0.1.0
+  (`docs/specs/17-release-0-1-0.md:684-692`); AC12 records them and checks any benchmark number
+  in them names model, date, run count and cache.
+- **`BASH_ENV` in the `shasum` case** is honoured by non-interactive `bash` only; `download.sh`
+  is run as `bash <script>` (`tests/action.rs:761`), which is non-interactive.
