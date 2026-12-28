@@ -16,8 +16,7 @@ still requires that a replayed draft names the version that is running, so the h
 silently disappear or go stale. `ontoform extract` itself does not change: it still writes the
 running version into the header. The two committed ACME drafts get back the version that recorded
 them, `0.0.0`, so each is again exactly the file `extract` wrote, and the `acme` fixture's README
-says that the version on line 2 is not compared (whether `acme-first`'s README says so too is Open
-question 1).
+says that the version on line 2 is not compared (18.5).
 
 ## Why
 
@@ -69,6 +68,9 @@ spec's first review round:
   as `extract` does. The fixture READMEs say that line 2's version is not compared. With `0.0.0`
   restored, `bench/generated/README.md`'s "byte-for-byte copy" holds again; this is checked, and
   `bench/generated/acme-ontology.toml` (the eval's pinned input) is not changed.
+- **18.5 — Only `acme`'s README gets the note.** 18.4's "fixture READMEs" means the `acme`
+  fixture's README only; `tests/fixtures/extract/acme-first/README.md` is not changed, as 18.3
+  says (the person, 2026-12-28, answering the second review round's open question).
 
 Checked by Claude, 2026-12-28, on this branch at `e5e74e1`: with line 2 set to `0.0.0`, each of
 the two fixtures is byte-identical to its version before commit `1361401`
@@ -92,7 +94,7 @@ the two fixtures is byte-identical to its version before commit `1361401`
 - Changing `bench/generated/acme-ontology.toml` (the eval's pinned input) or any
   `bench/cache/*/run.toml`; they keep 0.0.0, the version that recorded them
   (`docs/specs/07-publish-0-1.md:845-848`). `bench/generated/README.md` needs no change (18.4).
-- Any edit to `acme-first` other than its line 2 (18.3).
+- Any edit to `acme-first` other than its line 2, its README included (18.3, 18.5).
 - Re-recording any replay cache, or changing a cache file.
 - Ignoring any other header line (`# model:`, `# cache-sha256:`, `# sample-values:`) or any body
   line.
@@ -143,8 +145,10 @@ the two fixtures is byte-identical to its version before commit `1361401`
   re-recording may end the match, see Risks)
 - [ ] AC10 — `tests/fixtures/extract/acme/README.md` exists and says that the version on line 2 of
   `expected.toml` is not compared (18.4). (checked by: `grep -c 'not compared'
-  tests/fixtures/extract/acme/README.md` prints at least 1) If Open question 1 is answered "yes",
-  the same check applies to `tests/fixtures/extract/acme-first/README.md`.
+  tests/fixtures/extract/acme/README.md` prints at least 1)
+- [ ] AC11 — `acme-first` changes only on line 2 of `expected.toml` (18.3, 18.5):
+  `git diff main --stat -- tests/fixtures/extract/acme-first/` lists only `expected.toml`.
+  (checked by: command)
 
 ## Constraints from CLAUDE.md
 
@@ -186,17 +190,12 @@ the two fixtures is byte-identical to its version before commit `1361401`
 
 ## Open questions
 
-Questions 1 to 4 of the first review round are settled by 18.1 to 18.4 (the person, 2026-12-28).
+Questions 1 to 4 of the first review round are settled by 18.1 to 18.4, and the second round's
+question by 18.5 (the person, 2026-12-28).
 
-1. Does 18.4's "the fixture READMEs say that line 2's version is not compared" include
-   `tests/fixtures/extract/acme-first/README.md`? 18.3 puts `acme-first` in scope "only to restore
-   its line 2", and the Non-goals follow 18.3, so as written only `acme`'s new README gets the note.
-   No test reads `acme-first` at all (`tests/fixtures/extract/acme-first/README.md`, last
-   paragraph). If the answer is yes, 18.3's wording is the person's to widen; AC10 and the
-   Non-goal then follow.
-2. (plan stage) Whether the comparison lives in `tests/extract.rs` only or in a shared test
+1. (plan stage) Whether the comparison lives in `tests/extract.rs` only or in a shared test
    module, its name, and the name of the new test of AC3.
-3. (plan stage) Which test checks AC4's exact version line: `acme_draft_replays_offline` or a new
+2. (plan stage) Which test checks AC4's exact version line: `acme_draft_replays_offline` or a new
    one.
 
 ## How
