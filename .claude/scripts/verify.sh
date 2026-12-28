@@ -79,6 +79,31 @@ step "cargo test export (no default features)" cargo test $flags --no-default-fe
 # shellcheck disable=SC2086
 step "cargo test diff and action (no default features)" cargo test $flags --no-default-features --test diff --test action --quiet
 
+# Spec 07, AC8: the build without features has no LLM, MCP or database crate, and no build
+# ships dag-agent's terminal UI (dag-agent is used with default-features = false).
+shipped_dependency_trees() {
+  local tree found=0 name locked=()
+  # Not all of $flags: `cargo tree` rejects the documented --ignore-rust-version. It does take
+  # --locked, so a locked gate (CI, preflight) checks the trees of the committed Cargo.lock.
+  case " $flags " in *" --locked "*) locked=(--locked) ;; esac
+  tree=$(cargo tree ${locked[@]+"${locked[@]}"} -e normal --no-default-features --prefix none) || return 1
+  for name in dag-agent ratatui crossterm rig rig-core rmcp rusqlite; do
+    if printf '%s\n' "$tree" | grep -q "^$name v"; then
+      printf 'the --no-default-features build depends on %s\n' "$name"
+      found=1
+    fi
+  done
+  tree=$(cargo tree ${locked[@]+"${locked[@]}"} -e normal --prefix none) || return 1
+  for name in ratatui crossterm; do
+    if printf '%s\n' "$tree" | grep -q "^$name v"; then
+      printf 'the default build depends on %s\n' "$name"
+      found=1
+    fi
+  done
+  return "$found"
+}
+step "dependency tree of the shipped builds" shipped_dependency_trees
+
 # Spec 04, AC5: the serve code path (`mcp` alone) has nothing that can call an LLM or query a
 # database, and the serve tests pass in that build.
 no_llm_in_mcp_build() {
@@ -179,4 +204,4 @@ replay_eval() {
 }
 step "offline replay (eval)" replay_eval
 
-printf '\nverify: all checks passed (fmt, clippy, tests, check build, export build, diff build, serve build, MSRV, codes, replay)\n'
+printf '\nverify: all checks passed (fmt, clippy, tests, check build, export build, diff build, shipped trees, serve build, MSRV, codes, replay)\n'

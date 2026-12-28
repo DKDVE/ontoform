@@ -10,7 +10,7 @@ mod workflow_text;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use workflow_text::{is_pinned, top_level_block, uses_lines};
+use workflow_text::{check_no_expressions_in_run, indent, is_pinned, top_level_block, uses_lines};
 
 /// The Action.
 const ACTION: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/action.yml");
@@ -41,9 +41,10 @@ const INPUTS: [(&str, Option<&str>); 6] = [
     ("comment", Some("\"true\"")),
 ];
 
-/// The only `run:` lines `action.yml` may have (P11, P17).
-const ALLOWED_RUNS: [&str; 3] = [
+/// The only `run:` lines `action.yml` may have (P11, P17; spec 07, P10).
+const ALLOWED_RUNS: [&str; 4] = [
     "run: bash \"$GITHUB_ACTION_PATH/action/resolve.sh\"",
+    "run: bash \"$GITHUB_ACTION_PATH/action/download.sh\"",
     "run: cargo install --locked ontoform --version \"$VERSION\" --no-default-features",
     "run: bash \"$GITHUB_ACTION_PATH/action/run.sh\"",
 ];
@@ -57,11 +58,6 @@ const SHA_SENTENCE: &str = "Pinning the Action by commit SHA requires the `versi
 /// The file at `path`; panics with the path if it cannot be read.
 fn read(path: &str) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {path}: {e}"))
-}
-
-/// The number of leading spaces.
-fn indent(line: &str) -> usize {
-    line.len() - line.trim_start_matches(' ').len()
 }
 
 /// The inputs of `action.yml`: each name with the lines of its block, trimmed.
@@ -202,41 +198,6 @@ fn check_permissions(text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// P17: no `run:` value or block, in any YAML form, contains `${{`.
-fn check_no_expressions_in_run(text: &str) -> Result<(), String> {
-    let lines: Vec<&str> = text.lines().collect();
-    for (i, line) in lines.iter().enumerate() {
-        let plain = line.replace(['"', '\''], "");
-        if plain.trim_start().starts_with('#') {
-            continue;
-        }
-        let Some(column) = plain.find("run:") else {
-            continue;
-        };
-        // `runs:` and other keys merely ending in `run` are not `run:`.
-        let before = plain[..column].chars().last();
-        if !matches!(before, None | Some(' ' | '{' | '-' | ',')) {
-            continue;
-        }
-        if plain[column..].contains("${{") {
-            return Err(format!("line {}: an expression in run: `{line}`", i + 1));
-        }
-        for (j, next) in lines.iter().enumerate().skip(i + 1) {
-            if !next.trim().is_empty() && indent(next) <= column {
-                break;
-            }
-            if next.contains("${{") {
-                return Err(format!(
-                    "line {}: an expression in the run: block of line {}",
-                    j + 1,
-                    i + 1
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
 /// The `ONTOFORM_*` and `GH_TOKEN` variables a script reads.
 fn script_variables(script: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
@@ -281,7 +242,7 @@ fn check_env_covers_scripts(action: &str, scripts: &[(&str, String)]) -> Result<
 
 /// The scripts, by file name.
 fn scripts() -> Vec<(&'static str, String)> {
-    ["resolve.sh", "run.sh"]
+    ["resolve.sh", "download.sh", "run.sh"]
         .into_iter()
         .map(|name| {
             let path = format!("{}/action/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -304,6 +265,9 @@ fn action_yml_shape_pins_and_permissions() {
         !uses_lines(&action).is_empty(),
         "the Action uses actions/cache"
     );
+    if let Err(e) = check_download_conditions(&action) {
+        panic!("{ACTION}: {e}");
+    }
     let example = read(EXAMPLE);
     if let Err(e) = check_permissions(&example) {
         panic!("{EXAMPLE}: {e}");
@@ -311,6 +275,52 @@ fn action_yml_shape_pins_and_permissions() {
     if let Err(e) = check_pinned(&example) {
         panic!("{EXAMPLE}: {e}");
     }
+}
+
+/// Spec 07, P10: the download step runs only when no ontoform of the version is on `PATH`, comes
+/// after `resolve` and before the cache step, and every cache and install step is skipped once
+/// it has downloaded.
+fn check_download_conditions(text: &str) -> Result<(), String> {
+    let steps = steps(text);
+    let position = |needle: &str| {
+        steps
+            .iter()
+            .position(|s| s.iter().any(|l| l.contains(needle)))
+    };
+    let download = position("action/download.sh\"").ok_or("no step calls download.sh")?;
+    let resolve = position("action/resolve.sh\"").ok_or("no step calls resolve.sh")?;
+    let cache = position("id: cache").ok_or("no cache step")?;
+    if !(resolve < download && download < cache) {
+        return Err("the download step is not between resolve and the cache step".to_string());
+    }
+    let step = &steps[download];
+    if !step
+        .iter()
+        .any(|l| l.trim().trim_start_matches("- ") == "id: download")
+    {
+        return Err("the download step has no `id: download`".to_string());
+    }
+    if !step
+        .iter()
+        .any(|l| l.trim() == "if: steps.resolve.outputs.installed != 'true'")
+    {
+        return Err(
+            "the download step lacks `if: steps.resolve.outputs.installed != 'true'`".into(),
+        );
+    }
+    for (i, step) in steps.iter().enumerate() {
+        let caches_or_installs = step
+            .iter()
+            .any(|l| l.contains("actions/cache/") || l.contains("cargo install"));
+        let skipped = step.iter().any(|l| {
+            l.trim_start().trim_start_matches("- ").starts_with("if:")
+                && l.contains("steps.download.outputs.downloaded != 'true'")
+        });
+        if caches_or_installs && !skipped {
+            return Err(format!("step {} runs even after a download", i + 1));
+        }
+    }
+    Ok(())
 }
 
 /// Each check above rejects a file that breaks its rule (item 12's P3).
@@ -370,6 +380,25 @@ fn checks_reject_bad_variants() {
         "flow form"
     );
 
+    assert_eq!(check_download_conditions(&action), Ok(()));
+    for (what, bad) in [
+        (
+            "unconditional download",
+            action.replacen(
+                "    - id: download\n      if: steps.resolve.outputs.installed != 'true'\n",
+                "    - id: download\n",
+                1,
+            ),
+        ),
+        (
+            "install after a download",
+            action.replacen(" && steps.download.outputs.downloaded != 'true'", "", 1),
+        ),
+    ] {
+        assert_ne!(bad, action, "{what}: the variant changes nothing");
+        assert!(check_download_conditions(&bad).is_err(), "{what}");
+    }
+
     let example = read(EXAMPLE);
     assert_eq!(check_permissions(&example), Ok(()));
     for (what, bad) in [
@@ -423,7 +452,7 @@ fn checks_reject_bad_variants() {
         check_env_covers_scripts(&missing, &scripts).is_err(),
         "env without ONTOFORM_DDL"
     );
-    let reads_input = vec![("run.sh", format!("{}\necho \"$INPUT_DDL\"\n", scripts[1].1))];
+    let reads_input = vec![("run.sh", format!("{}\necho \"$INPUT_DDL\"\n", scripts[2].1))];
     assert!(
         check_env_covers_scripts(&action, &reads_input).is_err(),
         "INPUT_"
@@ -626,6 +655,51 @@ case "$*" in
 esac
 "#;
 
+/// The stub `curl`: serves the files of `$STUB_RELEASE` by the URL's last segment, answers 404
+/// for any other, and fails as `$STUB_CURL` says. Like curl with `--fail`, it exits 22 on an HTTP
+/// error and still prints the status for `-w '%{http_code}'`.
+const STUB_CURL: &str = r#"#!/usr/bin/env bash
+out='' url=''
+while [ $# -gt 0 ]; do
+  case $1 in
+    -o) out=$2; shift ;;
+    -w) shift ;;
+    https://*) url=$1 ;;
+  esac
+  shift
+done
+printf 'curl %s\n' "$url" >>"$STUB_LOG"
+file=${url##*/}
+case ${STUB_CURL:-} in
+  network) exit 6 ;;
+  500) printf '500'; exit 22 ;;
+  sums-404) if [ "$file" = SHA256SUMS ]; then printf '404'; exit 22; fi ;;
+esac
+if [ -n "${STUB_RELEASE:-}" ] && [ -f "$STUB_RELEASE/$file" ]; then
+  cp -- "$STUB_RELEASE/$file" "$out"
+  printf '200'
+  exit 0
+fi
+printf '404'
+exit 22
+"#;
+
+/// The stub `7z`, a stand-in on hosts without it: the test's Windows `.zip` is a gzipped tar
+/// with the same layout, so only the script's `7z x -y -o<dir> <archive>` call is checked.
+const STUB_7Z: &str = r#"#!/usr/bin/env bash
+printf '7z %s\n' "$*" >>"$STUB_LOG"
+[ "$1" = x ] || exit 2
+dir='' file=''
+for a in "$@"; do
+  case $a in
+    -o*) dir=${a#-o} ;;
+    x | -y) ;;
+    *) file=$a ;;
+  esac
+done
+tar -xzf "$file" -C "$dir"
+"#;
+
 /// What one run of a script gave.
 struct Outcome {
     code: i32,
@@ -640,6 +714,12 @@ struct Outcome {
     posted: Option<String>,
     /// The base file `diff` was given.
     base_seen: Option<String>,
+    /// `$GITHUB_PATH`.
+    path: String,
+    /// `$RUNNER_TEMP`, as the script saw it.
+    runner: String,
+    /// The `ontoform` (or `ontoform.exe`) in the last directory added to `$GITHUB_PATH`.
+    path_binary: Option<String>,
 }
 
 impl Outcome {
@@ -661,7 +741,12 @@ fn run_script(script: &str, env: &[(&str, &str)]) -> Outcome {
     for d in [&bin, &runner] {
         std::fs::create_dir_all(d).unwrap_or_else(|e| panic!("{e}"));
     }
-    for (name, text) in [("ontoform", STUB_ONTOFORM), ("gh", STUB_GH)] {
+    for (name, text) in [
+        ("ontoform", STUB_ONTOFORM),
+        ("gh", STUB_GH),
+        ("curl", STUB_CURL),
+        ("7z", STUB_7Z),
+    ] {
         let path = bin.join(name);
         std::fs::write(&path, text).unwrap_or_else(|e| panic!("{e}"));
         let status = Command::new("chmod")
@@ -686,11 +771,18 @@ fn run_script(script: &str, env: &[(&str, &str)]) -> Outcome {
         .env("RUNNER_TEMP", &runner)
         .env("GITHUB_OUTPUT", file("output"))
         .env("GITHUB_STEP_SUMMARY", file("summary"))
+        .env("GITHUB_PATH", file("path"))
         .env("GITHUB_REPOSITORY", "owner/repo")
         .envs(env.iter().copied())
         .output()
         .unwrap_or_else(|e| panic!("running {script}: {e}"));
     let text = |name: &str| std::fs::read_to_string(file(name)).ok();
+    let path = text("path").unwrap_or_default();
+    let path_binary = path.lines().last().and_then(|dir| {
+        ["ontoform", "ontoform.exe"]
+            .iter()
+            .find_map(|b| std::fs::read_to_string(Path::new(dir).join(b)).ok())
+    });
     Outcome {
         code: output.status.code().unwrap_or(-1),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -699,6 +791,9 @@ fn run_script(script: &str, env: &[(&str, &str)]) -> Outcome {
         summary: text("summary").unwrap_or_default(),
         posted: text("posted.md"),
         base_seen: text("base-seen.toml"),
+        path,
+        runner: runner.display().to_string(),
+        path_binary,
     }
 }
 
@@ -1000,6 +1095,8 @@ fn action_scripts_behave() {
         o.log
     );
 
+    download_cases();
+
     // A body over 60,000 bytes is cut at a line boundary, with a line saying so.
     let o = run_script("run.sh", &pr_env(&[("STUB_BIG", "1")]));
     let body = o.posted.unwrap_or_default();
@@ -1089,4 +1186,154 @@ fn ontoform_runs_without_gh_token() {
         .status()
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(status.code(), Some(99));
+}
+
+/// A release directory for `version`: one archive per target with the layout of Answer 3 (one
+/// top-level directory holding the binary and `LICENSE`), and `SHA256SUMS`, its line for
+/// `bad_sum` replaced by another hash.
+fn release_dir(version: &str, bad_sum: Option<&str>) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let mut sums = String::new();
+    for (target, ext, binary) in [
+        ("x86_64-unknown-linux-gnu", "tar.gz", "ontoform"),
+        ("x86_64-apple-darwin", "tar.gz", "ontoform"),
+        ("aarch64-apple-darwin", "tar.gz", "ontoform"),
+        ("x86_64-pc-windows-msvc", "zip", "ontoform.exe"),
+    ] {
+        let name = format!("ontoform-{version}-{target}");
+        let staging = dir.path().join("staging");
+        let inner = staging.join(&name);
+        std::fs::create_dir_all(&inner).unwrap_or_else(|e| panic!("{e}"));
+        std::fs::write(inner.join(binary), format!("prebuilt {target}\n"))
+            .unwrap_or_else(|e| panic!("{e}"));
+        std::fs::write(inner.join("LICENSE"), "MIT\n").unwrap_or_else(|e| panic!("{e}"));
+        let archive = format!("{name}.{ext}");
+        let status = Command::new("tar")
+            .arg("-czf")
+            .arg(dir.path().join(&archive))
+            .arg("-C")
+            .arg(&staging)
+            .arg(&name)
+            .status()
+            .unwrap_or_else(|e| panic!("tar: {e}"));
+        assert!(status.success());
+        std::fs::remove_dir_all(&staging).unwrap_or_else(|e| panic!("{e}"));
+        let output = Command::new("sha256sum")
+            .arg(&archive)
+            .current_dir(dir.path())
+            .output()
+            .unwrap_or_else(|e| panic!("sha256sum: {e}"));
+        assert!(output.status.success());
+        let line = String::from_utf8_lossy(&output.stdout).into_owned();
+        if bad_sum == Some(target) {
+            sums.push_str(&format!("{}  {archive}\n", "ab".repeat(32)));
+        } else {
+            sums.push_str(&line);
+        }
+    }
+    std::fs::write(dir.path().join("SHA256SUMS"), sums).unwrap_or_else(|e| panic!("{e}"));
+    dir
+}
+
+/// Spec 07, P10: `download.sh` with a stub `curl` serving a release built with Answer 3's
+/// layout. Only a 404 falls back to `cargo install`; any other download error and a checksum
+/// mismatch fail the run (decided by the person, 2026-12-27).
+fn download_cases() {
+    let release = release_dir("0.1.0", None);
+    let served = release.path().display().to_string();
+    let download = |os: &str, arch: &str, extra: &[(&str, &str)]| {
+        let mut env = vec![
+            ("ONTOFORM_VERSION", "0.1.0"),
+            ("RUNNER_OS", os),
+            ("RUNNER_ARCH", arch),
+            ("STUB_RELEASE", served.as_str()),
+        ];
+        env.extend_from_slice(extra);
+        run_script("download.sh", &env)
+    };
+
+    // Each mapped pair: the binary of its target lands in the archive's inner directory, and
+    // that directory, under $RUNNER_TEMP as given, is the one added to PATH.
+    for (os, arch, target, exe) in [
+        ("Linux", "X64", "x86_64-unknown-linux-gnu", ""),
+        ("macOS", "X64", "x86_64-apple-darwin", ""),
+        ("macOS", "ARM64", "aarch64-apple-darwin", ""),
+        ("Windows", "X64", "x86_64-pc-windows-msvc", ".exe"),
+    ] {
+        let o = download(os, arch, &[]);
+        assert_eq!(o.code, 0, "{os}/{arch}: {}", o.stdout);
+        assert_eq!(o.output, "downloaded=true\n", "{os}/{arch}");
+        let base = "https://github.com/DKDVE/ontoform/releases/download/v0.1.0";
+        let ext = if exe.is_empty() { "tar.gz" } else { "zip" };
+        assert!(
+            o.log
+                .contains(&format!("curl {base}/ontoform-0.1.0-{target}.{ext}\n")),
+            "{}",
+            o.log
+        );
+        assert!(
+            o.log.contains(&format!("curl {base}/SHA256SUMS\n")),
+            "{}",
+            o.log
+        );
+        assert_eq!(
+            o.path,
+            format!("{}/ontoform-bin/ontoform-0.1.0-{target}\n", o.runner),
+            "{os}/{arch}"
+        );
+        assert_eq!(
+            o.path_binary.as_deref(),
+            Some(format!("prebuilt {target}\n").as_str()),
+            "{os}/{arch}: no ontoform{exe} in the PATH entry"
+        );
+        assert_eq!(o.log.contains("7z x -y -o"), !exe.is_empty(), "{}", o.log);
+    }
+
+    // An unmapped pair: no download is tried, and cargo install runs.
+    let o = download("Linux", "ARM64", &[]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    assert_eq!(o.output, "downloaded=false\n");
+    assert!(!o.log.contains("curl"), "{}", o.log);
+    assert!(
+        o.stdout.contains("no prebuilt ontoform for Linux/ARM64"),
+        "{}",
+        o.stdout
+    );
+
+    // A version with no release: HTTP 404, and cargo install runs.
+    let o = download("Linux", "X64", &[("ONTOFORM_VERSION", "9.9.9")]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    assert_eq!(o.output, "downloaded=false\n");
+    assert!(o.stdout.contains("(HTTP 404)"), "{}", o.stdout);
+    assert_eq!(o.path, "");
+
+    // Any other download error fails the run, with no fallback.
+    for (what, curl, status) in [
+        ("an HTTP error other than 404", "500", "HTTP 500"),
+        ("no response at all", "network", "HTTP 000"),
+        (
+            "a release with no SHA256SUMS",
+            "sums-404",
+            "SHA256SUMS failed (HTTP 404)",
+        ),
+    ] {
+        let o = download("Linux", "X64", &[("STUB_CURL", curl)]);
+        assert_eq!(o.code, 1, "{what}: {}", o.stdout);
+        assert!(!o.output.contains("downloaded="), "{what}: {}", o.output);
+        assert!(o.stdout.contains(status), "{what}: {}", o.stdout);
+        assert_eq!(o.path, "", "{what}");
+    }
+
+    // A checksum mismatch fails the run, with no fallback and nothing on PATH.
+    let bad = release_dir("0.1.0", Some("x86_64-unknown-linux-gnu"));
+    let bad_served = bad.path().display().to_string();
+    let o = download("Linux", "X64", &[("STUB_RELEASE", bad_served.as_str())]);
+    assert_eq!(o.code, 1, "{}", o.stdout);
+    assert!(
+        o.stdout.contains("does not match SHA256SUMS"),
+        "{}",
+        o.stdout
+    );
+    assert!(!o.output.contains("downloaded="), "{}", o.output);
+    assert_eq!(o.path, "");
 }

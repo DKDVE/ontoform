@@ -7,7 +7,7 @@ requests like any other code, serve it to AI agents over MCP, and *measure* whet
 more accurate.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Status: in development](https://img.shields.io/badge/status-in%20development-orange)
+[![crates.io](https://img.shields.io/crates/v/ontoform)](https://crates.io/crates/ontoform)
 ![Rust 1.97.1+](https://img.shields.io/badge/rust-1.97.1%2B-dea584?logo=rust)
 [![Built on dag-agent](https://img.shields.io/crates/v/dag-agent?label=built%20on%20dag-agent)](https://crates.io/crates/dag-agent)
 ![MCP](https://img.shields.io/badge/serves-MCP-6e56cf)
@@ -16,10 +16,10 @@ more accurate.
 </div>
 
 > [!NOTE]
-> **Early development.** `ontoform extract`, `check` and `eval` work, and the
-> [first results](#first-results) are in; `serve`, `export` and `diff` are still specs. ontoform is
-> built spec-first: every feature's what, why and acceptance criteria are written and approved
-> before any code. Follow along in [`docs/specs/`](docs/specs/README.md).
+> **Version 0.1.** `extract`, `check`, `diff`, `export`, `serve` and `eval` work, and the
+> [benchmark results](#benchmark-results) are in. 0.x releases may still change the file format.
+> ontoform is built spec-first: every feature's what, why and acceptance criteria are written and
+> approved before any code. Follow along in [`docs/specs/`](docs/specs/README.md).
 
 ---
 
@@ -64,13 +64,37 @@ flowchart LR
 |---|---|---|
 | ✅ | `ontoform extract` | Draft an ontology (concepts, relationships, metrics, rules) as TOML from a schema and docs, using [dag-agent](https://crates.io/crates/dag-agent). Every LLM call is cached, so any draft can be replayed exactly. |
 | ✅ | `ontoform check` | Validate the ontology against the schema: unknown columns, missing keys, broken relationships. Deterministic, never calls an LLM, and ready for CI. |
-| 🔜 | `ontoform diff` | Show what changed between two versions in business terms, for example a metric's filter or a relationship's cardinality, not just changed lines. |
-| 🔜 | `ontoform export` | Write the ontology as RDF/OWL (Turtle), with an R2RML mapping to the tables. |
-| 🔜 | `ontoform serve` | Serve the ontology to agents such as Claude over MCP: search concepts, explain metrics, find join paths. |
+| ✅ | `ontoform diff` | Show what changed between two versions in business terms, for example a metric's filter or a relationship's cardinality, not just changed lines. |
+| ✅ | `ontoform export` | Write the ontology as RDF/OWL (Turtle), with an R2RML mapping to the tables. |
+| ✅ | `ontoform serve` | Serve the ontology to agents such as Claude over MCP: search concepts, explain metrics, find join paths. |
 | ✅ | `ontoform eval` | Measure agent accuracy on the ACME Insurance benchmark three ways, offline from committed recordings. |
 
-A GitHub Action will run `check` and post the `diff` as a comment on every pull request that
-changes the ontology.
+A GitHub Action runs `check` and posts the `diff` as a comment on every pull request that
+changes the ontology ([Pull request diffs](#pull-request-diffs)).
+
+## Install
+
+```bash
+cargo install --locked ontoform
+```
+
+`--locked` builds with the dependency versions in the published `Cargo.lock`, the ones the
+committed replay caches were recorded with. Prebuilt binaries for x86_64 Linux, macOS (Intel and
+Apple silicon) and x86_64 Windows are attached to each
+[GitHub Release](https://github.com/DKDVE/ontoform/releases), with a `SHA256SUMS` file to check
+them against. That check proves an archive matches the checksums published with it, not who built
+it.
+
+The default build includes `extract` and `serve`. For `check`, `diff` and `export` alone, with no
+LLM client, MCP server or HTTP stack:
+
+```bash
+cargo install --locked ontoform --no-default-features
+```
+
+The stripped release binary on x86_64 Linux is 11,314,592 bytes with the default features and
+3,543,264 bytes with `--no-default-features` (measured 2026-12-27 at commit `b9d5a4d` with
+`scripts/release/measure-size.sh`).
 
 ## What an ontology looks like
 
@@ -225,8 +249,12 @@ is a workflow to copy. Its inputs are `version`, `ontology` (default `ontology.t
 (required), `base-ref` (default: the pull request's base commit; required outside a pull
 request), `deny-warnings` (default `false`) and `comment` (default `true`).
 
-- The Action installs ontoform with `cargo install --locked ontoform --version <version>
-  --no-default-features` and caches the binary. `version` defaults to the version of the
+- On Linux x64, macOS (Intel and Apple silicon) and Windows x64 runners, the Action downloads the
+  prebuilt binary of that version from its GitHub Release and checks it against the release's
+  `SHA256SUMS`; that proves the archive matches the checksums published with it, not who built
+  it. On any other runner, or for a version with no release, it installs with `cargo install
+  --locked ontoform --version <version> --no-default-features` and caches the binary. Any other
+  download error, or a checksum mismatch, fails the run. `version` defaults to the version of the
   Action's release tag. Pinning the Action by commit SHA requires the `version` input.
 - If an `ontoform` that prints exactly that version is already on `PATH`, the Action uses it and
   installs nothing. On GitHub-hosted runners nothing is there before the Action runs; on a
@@ -257,26 +285,89 @@ don't overlap, a rule fixed before any recording.
 
 **Every number is replayable.** Each LLM response is recorded in a committed cache, one file per
 run, so anyone can re-run the whole evaluation offline, with no API key, and get the same report
-byte for byte:
+byte for byte. Replaying needs a clone of this repository: the benchmark data and the caches are
+not in the published crate. From the clone:
 
+<!-- replay-command -->
 ```bash
-cargo run --release --features eval -- eval
+cargo run --locked --release --features eval -- eval
 ```
 
-### First results
+## Benchmark results
 
-Model `openai:gpt-oss-120b` (the name as requested; temperature not set), 44 questions × 5 runs
-per arm. The schema arm was recorded on 2026-12-22, the other two on 2026-12-25. The quadrants
-cross question complexity with schema complexity: **LQ**/**HQ** = low/high question complexity,
-**LS**/**HS** = low/high schema complexity.
+The benchmark has 44 questions, 10–13 per quadrant. The quadrants cross question complexity with
+schema complexity: **LQ**/**HQ** = low/high question complexity, **LS**/**HS** = low/high schema
+complexity. The block below is copied unchanged from the committed report,
+[`bench/results/eval/report.md`](bench/results/eval/report.md), which also lists every difference
+between arms with its verdict. These results are for one benchmark and one model.
 
-| Arm | Context | Overall (95% CI) | LQLS | HQLS | LQHS | HQHS | Cache |
-|---|---:|---|---:|---:|---:|---:|---|
-| Schema only | 6,154 B | 36.8% (24.5–49.5%) | 55.4% | 45.5% | 4.0% | 36.0% | [`bench/cache/schema/`](bench/cache/schema/) |
-| Generated | 18,494 B | 43.6% (31.4–56.4%) | 47.7% | 70.9% | 24.0% | 28.0% | [`bench/cache/generated/`](bench/cache/generated/) |
-| Reference | 56,493 B | 39.1% (28.6–50.5%) | 55.4% | 54.5% | 18.0% | 22.0% | [`bench/cache/reference/`](bench/cache/reference/) |
+<!-- results:begin -->
+## Shared settings
 
-Full report with every interval: [`bench/results/eval/report.md`](bench/results/eval/report.md).
+- Model: `openai:gpt-oss-120b`
+- Model name as requested; the provider-reported name is not available in dag-agent 0.1.1 (03.9)
+- Temperature: not set (provider default; dag-agent 0.1.1 sends none)
+- Runs per question: 5
+- SQLite version: 3.55.0
+- Query limit: SQLite instruction limit 100000000 (plan decision P1)
+- SQLite's pinned "now": 2026-12-22 (build decision B2; plan decision D2)
+- Bootstrap: 95% interval over questions × runs, seed 20261222, 10000 resamples
+- Accuracy: `correct` over all replies
+- Token counts: not returned (dag-agent 0.1.1 records none); context sizes are given in bytes (03.5)
+
+## Arms
+
+| Arm | Cache directory | Recorded | Context bytes | Largest prompt bytes | Token counts | Input SHA-256 |
+|---|---|---|---|---|---|---|
+| schema | `bench/cache/schema` | 2026-12-22 | 6154 | 6695 | not returned (dag-agent 0.1.1 records none) | `fadce6246c995a8aec742dc3a13221a90a3b332c416495b253194b8e74eb593d` |
+| generated | `bench/cache/generated` | 2026-12-25 | 18494 | 19035 | not returned (dag-agent 0.1.1 records none) | `c82a9895c0a03398bc094af50ec53741904cc5b6d1b7d1086d0267fe970d5b98` |
+| reference | `bench/cache/reference` | 2026-12-25 | 56493 | 57034 | not returned (dag-agent 0.1.1 records none) | `ab4869ba3d7a1f0b015a15a273e1ca37e0b2ba5e7f288771915d9e53ef2f13fd` |
+
+## Results
+
+### Overall
+
+| Arm | Questions | Replies | correct | wrong | invalid | no_answer | no_answer: cut_off | no_answer: no_sql | Accuracy | Mean accuracy (95% CI) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| schema | 44 | 220 | 81 | 125 | 8 | 6 | 6 | 0 | 36.8% | 36.8% (24.5% – 49.5%) |
+| generated | 44 | 220 | 96 | 81 | 25 | 18 | 18 | 0 | 43.6% | 43.6% (31.4% – 56.4%) |
+| reference | 44 | 220 | 86 | 30 | 89 | 15 | 15 | 0 | 39.1% | 39.1% (28.6% – 50.5%) |
+
+### LQLS
+
+| Arm | Questions | Replies | correct | wrong | invalid | no_answer | no_answer: cut_off | no_answer: no_sql | Accuracy | Mean accuracy (95% CI) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| schema | 13 | 65 | 36 | 28 | 1 | 0 | 0 | 0 | 55.4% | 55.4% (33.8% – 75.4%) |
+| generated | 13 | 65 | 31 | 28 | 6 | 0 | 0 | 0 | 47.7% | 47.7% (24.6% – 70.8%) |
+| reference | 13 | 65 | 36 | 7 | 22 | 0 | 0 | 0 | 55.4% | 55.4% (36.9% – 73.8%) |
+
+### HQLS
+
+| Arm | Questions | Replies | correct | wrong | invalid | no_answer | no_answer: cut_off | no_answer: no_sql | Accuracy | Mean accuracy (95% CI) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| schema | 11 | 55 | 25 | 30 | 0 | 0 | 0 | 0 | 45.5% | 45.5% (18.2% – 72.7%) |
+| generated | 11 | 55 | 39 | 14 | 2 | 0 | 0 | 0 | 70.9% | 70.9% (45.5% – 92.7%) |
+| reference | 11 | 55 | 30 | 9 | 16 | 0 | 0 | 0 | 54.5% | 54.5% (30.9% – 78.2%) |
+
+### LQHS
+
+| Arm | Questions | Replies | correct | wrong | invalid | no_answer | no_answer: cut_off | no_answer: no_sql | Accuracy | Mean accuracy (95% CI) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| schema | 10 | 50 | 2 | 42 | 1 | 5 | 5 | 0 | 4.0% | 4.0% (0.0% – 14.0%) |
+| generated | 10 | 50 | 12 | 22 | 7 | 9 | 9 | 0 | 24.0% | 24.0% (6.0% – 44.0%) |
+| reference | 10 | 50 | 9 | 13 | 19 | 9 | 9 | 0 | 18.0% | 18.0% (4.0% – 36.0%) |
+
+### HQHS
+
+| Arm | Questions | Replies | correct | wrong | invalid | no_answer | no_answer: cut_off | no_answer: no_sql | Accuracy | Mean accuracy (95% CI) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| schema | 10 | 50 | 18 | 25 | 6 | 1 | 1 | 0 | 36.0% | 36.0% (12.0% – 62.0%) |
+| generated | 10 | 50 | 14 | 17 | 10 | 9 | 9 | 0 | 28.0% | 28.0% (6.0% – 52.0%) |
+| reference | 10 | 50 | 11 | 1 | 32 | 6 | 6 | 0 | 22.0% | 22.0% (6.0% – 40.0%) |
+
+<!-- results:end -->
+
+## Reading the results
 
 **What this shows.** The generated ontology scored 6.8 points higher than the schema alone. It
 gained most where meaning matters: high-complexity questions on the simple tables (+25.5 points)
@@ -298,6 +389,8 @@ the generated ontology carries `AG = "Agent"`.
   (schema 6, generated 18, reference 15).
 - **The model the provider actually served isn't recorded,** the schema arm was recorded three
   days before the others, and the model may have seen this public benchmark in training.
+- **The benchmark is public:** the model may have seen the public ACME ontology in training, not
+  only the questions, and that could help the reference arm most.
 - **The generated ontology isn't blind.** It was built with sampled values from two code columns,
   and some of `extract`'s quality rules were added after seeing its first draft, before any
   evaluation. The report states both.
@@ -322,9 +415,9 @@ output-token limit ([08–10](docs/specs/README.md)).
 | ✅ | Ontology model (TOML) and `check` | [01](docs/specs/01-ontology-model-check.md) |
 | ✅ | `extract` via dag-agent | [02](docs/specs/02-extract.md) |
 | ✅ | `eval`: baseline vs. generated vs. reference | [03](docs/specs/03-eval.md) |
-| 🔜 | `serve` over MCP | [04](docs/specs/04-serve-mcp.md) |
-| 🔜 | `export` to RDF/OWL | [05](docs/specs/05-export-turtle.md) |
-| 🔜 | `diff` and a GitHub Action | [06](docs/specs/06-diff-github-action.md) |
+| ✅ | `serve` over MCP | [04](docs/specs/04-serve-mcp.md) |
+| ✅ | `export` to RDF/OWL | [05](docs/specs/05-export-turtle.md) |
+| ✅ | `diff` and a GitHub Action | [06](docs/specs/06-diff-github-action.md) |
 | 🔜 | Publish 0.1 | [07](docs/specs/07-publish-0-1.md) |
 | 🔜 | Schema plus ontology arm | [backlog](docs/specs/BACKLOG.md) |
 | 🔜 | Reference arm mapped to the SQLite copy | [backlog](docs/specs/BACKLOG.md) |
@@ -340,5 +433,7 @@ review history are all in [`docs/specs/`](docs/specs/README.md).
 
 ## License
 
-ontoform is MIT-licensed; see [LICENSE](LICENSE). The ACME Insurance benchmark data, vendored under
-`bench/acme/`, keeps its own Apache-2.0 licence and notice.
+ontoform is MIT-licensed; see [LICENSE](LICENSE). The ACME Insurance benchmark is
+[datadotworld/cwd-benchmark-data](https://github.com/datadotworld/cwd-benchmark-data), vendored
+under `bench/acme/` from commit `0b75eb62eaf7ea315a863cd7611ebc908149f7e0`; it keeps its own
+Apache-2.0 licence and notice.

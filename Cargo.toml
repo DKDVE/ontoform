@@ -1,11 +1,18 @@
 [package]
 name = "ontoform"
-version = "0.0.0"
+version = "0.1.0"
 edition = "2021"
 rust-version = "1.97.1"
 license = "MIT"
 description = "Ontology as code: generate, check, export and serve a business ontology"
-publish = false
+repository = "https://github.com/DKDVE/ontoform"
+readme = "README.md"
+keywords = ["ontology", "owl", "rdf", "mcp", "llm"]
+categories = ["command-line-utilities"]
+# Binary-only package (spec 07, 07.1, P2): an allowlist, so the benchmark, its caches, the tests
+# and anything added later outside src/ stay out. Leaving out src/lib.rs drops the library
+# target; the repository keeps it for the tests and benches (P1).
+include = ["/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE", "/src/**", "!/src/lib.rs"]
 
 [dependencies]
 # Always built: the `schema`, `ontology` and `check` modules and the CLI. The `visitor`
@@ -84,6 +91,13 @@ eval = [
 ]
 # `ontoform serve` (spec 04): the ontology over MCP on stdio.
 mcp = ["dep:rmcp", "dep:tokio", "dep:serde_json"]
+
+# The binary does not run unit tests: the module tree it shares with the library through
+# `src/modules.rs` is tested once, in the library (spec 07, P1).
+[[bin]]
+name = "ontoform"
+path = "src/main.rs"
+test = false
 
 [[test]]
 name = "harness"
