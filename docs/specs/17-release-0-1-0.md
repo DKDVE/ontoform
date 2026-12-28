@@ -1,12 +1,13 @@
 # 17 — Release 0.1.0
 
-**Status:** Draft
+**Status:** In review
 **Backlog item:** 17 (split from item 07 by the person, 2026-12-27, Decision 07.10; no `BACKLOG.md` entry, its goal is this spec's What) · **Depends on:** 07
 
 Sources cited below:
-- `docs/specs/07-publish-0-1.md` (item 07, Plan in review), which builds everything this item
-  runs.
-- `CLAUDE.md`, `.claude/settings.json` and the files of this repository at `main` `3e16bf9`.
+- `docs/specs/07-publish-0-1.md` (item 07, Done, merged into `main` at `309021e`), which built
+  everything this item runs.
+- `CLAUDE.md`, `.claude/settings.json`, `README.md` and the files of this repository at `main`
+  `309021e`.
 - GitHub's runner documentation, read 2026-12-27 (cited in item 07's plan, "Runners for the
   four targets of 07.3"); no `path:line`.
 
@@ -21,16 +22,18 @@ cannot be undone is taken by the person, after the check written for it has pass
 
 ## Why
 
-- **Problem:** item 07 builds and merges everything a release needs (package check, release
+- **Problem:** item 07 built and merged everything a release needs (package check, release
   workflow, the Action's download step, README), but nothing is published until a tag is pushed
-  and `cargo publish` runs. Those steps can only happen after item 07 is merged, so their
-  criteria could not be met on item 07's branch (Decision 07.10). The example workflow pins the
-  Action to 40 zeros until a release commit exists
+  and `cargo publish` runs (Decision 07.10). The README on `main` already tells people to run
+  `cargo install --locked ontoform` (`README.md:78`), which fails until the crate is published.
+  The example workflow pins the Action to 40 zeros until a release commit exists
   (`examples/github-action/ontology-diff.yml:28`), so a copied example cannot run today.
-- **Who hits it:** every prospective user (no crate, no binary), every copier of the example
-  workflow, and the Action's users, who build from source on every new runner.
-- **Cost of not doing it:** item 07's work stays unused, and the release workflow and the
-  Action's download step stay untested outside stubs (item 07, Plan risks).
+- **Who hits it:** every reader of the README and every prospective user (no crate, no binary),
+  every copier of the example workflow, and the Action's users, who build from source on every
+  new runner.
+- **Cost of not doing it:** the README's install command stays broken, item 07's work stays
+  unused, and the release workflow and the Action's download step stay untested outside stubs
+  (item 07, Plan risks).
 
 ## Decisions
 
@@ -53,11 +56,30 @@ Decision 07.10):
 - **17.5 — The 40-zero placeholder.** Replaced by a commit after the tag, since a commit cannot
   contain its own SHA (item 07, P9).
 
+Answers of the person to this spec's open questions, 2026-12-28:
+
+- **17.6 — Work order.** Item 17 comes right after item 07, because the README on `main` already
+  tells people to `cargo install --locked ontoform` (`README.md:78`), which fails until the crate
+  is published.
+- **17.7 — Criteria.** AC3, AC4 and AC5 are kept.
+- **17.8 — The pin commit.** Claude makes the pin commit (step 6) on the branch
+  `feat/17-release-0-1-0`; the person merges it through a pull request, so CI checks it.
+- **17.9 — When the person's steps run.** The person's steps 1 to 5 wait for this spec's
+  `Plan approved`.
+- **17.10 — AC2's commands.** AC2 names both install commands, and both are checked: the
+  README's `cargo install --locked ontoform --version 0.1.0`, and the Action's fallback, which
+  adds `--no-default-features` (`action.yml:77`). (Note by Claude, 2026-12-28: the README's line
+  is `cargo install --locked ontoform`, with no `--version` (`README.md:78`); while 0.1.0 is the
+  only published version both forms install the same crate, and the check runs the form with
+  `--version 0.1.0`, as decided.)
+
 ## Release sequence
 
 Moved from item 07's plan with Decision 07.10. This section fixes the order, who acts, and which
 check precedes each step that cannot be undone; the exact commands are confirmed in this
-item's How, once it is written. R is the commit released: `main`'s head after item 07 is merged.
+item's How, once it is written. R is the commit released: `main`'s head when step 1 runs
+(`309021e` at the time of writing; a later merge, such as this spec's, moves it). No step below starts before
+this spec's Status is `Plan approved` (17.9).
 
 1. **Person — check, on R:** `scripts/release/preflight.sh` (built by item 07) passes: clean tree,
    `HEAD` equals `origin/main`, version `0.1.0`, no tag `v0.1.0` locally or on `origin`, the full
@@ -81,17 +103,17 @@ item's How, once it is written. R is the commit released: `main`'s head after it
    release of tag `v0.1.0` and that tag points to R; `cargo install --locked ontoform --version
    0.1.0` from crates.io succeeds in a clean container; and `sha256sum -c SHA256SUMS` passes on
    the downloaded draft archives.
-6. **Pin commit:** the example workflow's SHA becomes `git rev-parse 'v0.1.0^{commit}'`, its
-   comment line (`examples/github-action/ontology-diff.yml:26-27`, which still says item 07
-   publishes the first release) is rewritten, and item 07's `example_pinned_to_release` test loses
-   its `#[ignore]`. This is code, so Claude makes it only once this spec's Status is
-   `Plan approved`; where and by whom it is committed is Open question 3.
-7. **Person:** AC2's test pull requests.
+6. **Claude — pin commit, on `feat/17-release-0-1-0` (17.8):** the example workflow's SHA becomes
+   `git rev-parse 'v0.1.0^{commit}'`, its comment line
+   (`examples/github-action/ontology-diff.yml:26-27`, which still says item 07 publishes the first
+   release) is rewritten, and `tests/release.rs::example_pinned_to_release` loses its `#[ignore]`
+   (`tests/release.rs:459`). Claude commits it locally; the person pushes the branch, opens the
+   pull request, sees CI pass on it and merges it.
+7. **Person:** AC2's test pull requests, and the README's install command for AC2.
 
-Steps 1, 2, 4, 5 and 7, and step 3's recovery, are the person's own actions (step 1 included:
-the person runs `preflight.sh`, since it reads `origin` and crates.io at the moment of
-release); Open question 4 asks whether they wait for this
-spec's approval.
+Steps 1, 2, 4, 5 and 7, step 3's recovery, and the push and merge of step 6 are the person's own
+actions (step 1 included: the person runs `preflight.sh`, since it reads `origin` and crates.io at
+the moment of release).
 
 ## Effect on the three goals
 
@@ -103,9 +125,10 @@ spec's approval.
 
 ## Non-goals
 
-- No code beyond the pin commit (step 6): everything else is built in item 07.
+- No code beyond the pin commit (step 6): everything else was built in item 07.
 - No platforms beyond the four of 07.3.
 - No release after 0.1.0, and no automation of `cargo publish`.
+- No change to the README's install command (`README.md:78`).
 
 ## Acceptance criteria
 
@@ -113,18 +136,23 @@ spec's approval.
   Linux, x86_64 and aarch64 macOS, and x86_64 Windows and attaches them to the GitHub Release
   for the tag; each binary runs `ontoform check` on the ACME example with exit code 0 in that
   workflow. (checked by: the release run for the tag, linked in this spec)
-- [ ] AC2 — (item 07's AC10, worded for 07.8) After the release, the Action of item 06 downloads
-  the prebuilt binary for its `version` on x86_64 Linux, x86_64 and aarch64 macOS, and x86_64
-  Windows runners (the platforms of 07.3) instead of building it, and falls back to
-  `cargo install --locked ontoform --version <version>` on any other platform (07.7). (checked
-  by: one test pull request run per runner type, opened by a person and linked in this spec, each
-  log showing the download and no build, plus one run on another platform showing the
-  `cargo install` fallback)
+- [ ] AC2 — (item 07's AC10, worded for 07.8 and 17.10) After the release, the Action of item 06
+  downloads the prebuilt binary for its `version` on x86_64 Linux, x86_64 and aarch64 macOS, and
+  x86_64 Windows runners (the platforms of 07.3) instead of building it, and falls back to
+  `cargo install --locked ontoform --version <version> --no-default-features` on any other
+  platform (07.7); and the README's command, `cargo install --locked ontoform --version 0.1.0`
+  (17.10 and its note), installs ontoform 0.1.0 from crates.io. (checked by: one test pull request run per runner type,
+  opened by a person and linked in this spec, each log showing the download and no build, plus
+  one run on another platform whose log shows the fallback command above and
+  `ontoform --version` printing `ontoform 0.1.0`; and the README's command run after step 4 in a
+  clean container, with `ontoform --version` printing `ontoform 0.1.0`, its output pasted into
+  this spec with date)
 - [ ] AC3 — The GitHub Release `v0.1.0` is published with the four archives and `SHA256SUMS`;
   crates.io lists `ontoform` 0.1.0; and the published crate was built from the tagged commit.
   (checked by, output pasted into this spec: `gh release view v0.1.0 --json isDraft,tagName,assets`
   showing `isDraft: false` and the five files; `sha256sum -c SHA256SUMS` on the downloaded
-  archives; `curl -fsS https://crates.io/api/v1/crates/ontoform/0.1.0`; the published `.crate`
+  archives; the crates.io API for ontoform 0.1.0 (`https://crates.io/api/v1/crates/ontoform/0.1.0`)
+  answering 200 to a request with an identifying `User-Agent`; the published `.crate`
   downloaded from `https://static.crates.io/crates/ontoform/ontoform-0.1.0.crate` and
   `tar -xzOf ontoform-0.1.0.crate ontoform-0.1.0/.cargo_vcs_info.json`, whose `git.sha1` equals
   `git rev-parse 'v0.1.0^{commit}'`)
@@ -139,11 +167,13 @@ spec's approval.
 
 ## Constraints from CLAUDE.md
 
-- **Workflow:** Claude never pushes or merges (`CLAUDE.md`, Development Workflow) and may not run
-  `cargo publish` (`.claude/settings.json:23`); the person tags and publishes (17.3). The person
-  does steps 1, 2, 3's recovery, 4, 5 and 7.
+- **Workflow:** Claude never pushes, merges or opens a pull request (`CLAUDE.md`, Development
+  Workflow) and may not run `cargo publish` (`.claude/settings.json:23`); the person tags and
+  publishes (17.3). The person does steps 1, 2, 3's recovery, 4, 5 and 7, and for step 6 pushes
+  the branch, opens the pull request and merges it (17.8).
 - **Status gates:** Claude writes no code for a spec whose Status is not `Plan approved`
-  (`CLAUDE.md`, Development Workflow); the pin commit (step 6) waits for it.
+  (`CLAUDE.md`, Development Workflow); the pin commit (step 6) waits for it, and so do the
+  person's steps 1 to 5 (17.9).
 - **Every benchmark number names model, date, run count and cache file:** no number is added
   here; the published README is item 07's (its AC6).
 - No LLM call is added; `ontoform check` is untouched.
@@ -154,39 +184,35 @@ spec's approval.
   step were merged on shape and stub tests (item 07, Plan risks). A failure in step 3 restarts
   the sequence from a new R; the download step can only run after step 5 (it downloads without a
   token from a public release), so a failure in AC2's runs needs a 0.1.1.
+- **The install check needs Docker.** Both of item 07's preflight runs failed the install check
+  (no Docker daemon reachable on that machine); the second, on 2026-12-28 at `583c692`, failed
+  only that check and the expected `HEAD` check (item 07, Preflight). Step 1 and step 5 each need a clean container, so the person runs them on a
+  machine with Docker.
+- **The README is ahead of crates.io** until step 4 (item 07, Plan risks; 17.6): its install
+  command fails until then.
 - **Intel macOS runners end in August 2027** (item 07, Risks); not a problem for 0.1.0, released
   before.
 - **The name.** If `ontoform` is taken on crates.io by step 1, nothing irreversible has happened;
-  the person picks a name.
+  the person picks a name. (Item 07's preflight found it free on 2026-12-28.)
 - **dag-agent's README statement** is a change in another repository; step 1 stops if it is
-  missing.
+  missing. (Item 07's second preflight found it present, on 2026-12-28.)
 - **The pin commit waits.** Until step 6 is merged, the example on `main` still holds 40 zeros.
 
 ## Open questions
 
-1. Whether item 17 comes right after item 07 in the work order or after items 08–16. The index
-   lists it after 07 provisionally, until the person decides.
-2. AC3 to AC5 are new criteria, written from item 07's release sequence; item 07's spec had them
-   as plan steps, not criteria. The person decides whether to keep them.
-3. Who makes the pin commit (step 6) and where: Claude on a `feat/17-…` branch that the person
-   merges, or the person directly on `main`.
-4. Whether the person's steps 1 to 5 wait for this spec's `Approved` (or `Plan approved`), or may
-   run as soon as item 07 is merged. The status flow (`docs/specs/README.md`) covers only
-   Claude's work.
-5. AC2 (moved unchanged apart from the platforms) gives the fallback as
-   `cargo install --locked ontoform --version <version>`, while the Action's fallback also passes
-   `--no-default-features` (`action.yml:69`). Whether AC2's wording should name that flag.
+Questions 1 to 5 were answered by the person on 2026-12-28 (17.6 to 17.10). The two left only
+affect how this item is built:
+
 6. (plan stage) Where AC2's test pull requests run. This repository's own Action workflow
    installs ontoform from source before `uses: ./` (`.github/workflows/ontology-diff.yml:32`),
    so the Action finds it on `PATH` (`action/resolve.sh:53-58`) and skips the download by
    design, and that workflow runs only on `ubuntu-24.04` (`.github/workflows/ontology-diff.yml:21`);
    the runs need a workflow or repository with no `ontoform` installed beforehand. The plan also
    names the GitHub-hosted runner, none of the four, for the fallback run.
-7. (plan stage) The exact commands of AC3 and step 4: whether the crates.io API answers a plain
-   `curl` (its data-access policy asks for an identifying User-Agent), and that the real
-   `cargo publish` uses the same toolchain as the dry run (`+1.97.1`). Item 07's `preflight.sh`
-   already sends an identifying `User-Agent` and fails on anything but a 404 (item 07, Release
-   sequence); AC3 follows the same rule.
+7. (plan stage) The exact commands of AC3 and step 4: the request AC3 sends to the crates.io API
+   (its data-access policy asks for an identifying `User-Agent`, which item 07's `preflight.sh`
+   already sends; item 07, Release sequence), and that the real `cargo publish` uses the same
+   toolchain as the dry run (`+1.97.1`).
 
 ## How
 
