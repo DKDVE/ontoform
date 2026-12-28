@@ -20,7 +20,7 @@ const RELEASE_PATH: &str = ".github/workflows/release.yml";
 /// The release workflow (P6).
 const RELEASE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/.github/workflows/release.yml");
 
-/// The example workflow, whose `uses:` line holds the placeholder until item 17's pin commit.
+/// The example workflow, whose `uses:` line pins the Action to a release (item 17, spec 19).
 const EXAMPLE: &str = "examples/github-action/ontology-diff.yml";
 
 /// The four targets of 07.3 with their runners, in the workflow's order.
@@ -455,8 +455,106 @@ fn no_placeholder_sha_outside_example() {
     assert!(hits.is_empty(), "a 40-zero SHA in: {hits:?}");
 }
 
-/// Open question 5, P9: the example pins the Action to the commit of the release of
-/// `Cargo.toml`'s version.
+/// `X.Y.Z` as numbers; `None` for any other form.
+fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = text.split('.');
+    let mut next = || -> Option<u64> {
+        let part = parts.next()?;
+        if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        part.parse().ok()
+    };
+    let version = (next()?, next()?, next()?);
+    parts.next().is_none().then_some(version)
+}
+
+/// Spec 19, 19.6: the example pins the highest `vX.Y.Z` tag of `tags` (name, commit) that is not
+/// above `version`, by that tag's commit, with ` # <tag>` after the SHA and `version: X.Y.Z`
+/// as its input. Any `v*` tag of another form is an error.
+fn check_example_pin(
+    example: &str,
+    version: &str,
+    tags: &[(String, String)],
+) -> Result<(), String> {
+    let want = parse_version(version).ok_or(format!("the version {version} is not X.Y.Z"))?;
+    let mut chosen: Option<((u64, u64, u64), &str, &str)> = None;
+    for (name, commit) in tags {
+        let v = name
+            .strip_prefix('v')
+            .and_then(parse_version)
+            .ok_or(format!("the tag {name} is not vX.Y.Z"))?;
+        if v <= want && chosen.is_none_or(|(best, _, _)| v > best) {
+            chosen = Some((v, name, commit));
+        }
+    }
+    let Some((_, tag, commit)) = chosen else {
+        return Err(format!(
+            "no v* tag at or below {version}; fetch tags with git fetch --tags"
+        ));
+    };
+    let line = example
+        .lines()
+        .find(|l| l.trim_start().starts_with("- uses: DKDVE/ontoform@"))
+        .ok_or("the example has no `uses: DKDVE/ontoform@` line")?;
+    let after = line.split_once('@').map_or("", |(_, a)| a);
+    let sha = after.get(..40).unwrap_or("");
+    if !(sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit())) {
+        return Err(format!("no 40-hex SHA: {line}"));
+    }
+    if sha.bytes().all(|b| b == b'0') {
+        return Err(format!("still the placeholder: {line}"));
+    }
+    if sha != commit {
+        return Err(format!(
+            "the example pins {sha}, not {commit}, the commit of {tag} (the newest tag at or below {version}): {line}"
+        ));
+    }
+    let comment = &after[40..];
+    if comment != format!(" # {tag}") {
+        return Err(format!(
+            "the pin's comment is `{comment}`, expected ` # {tag}`"
+        ));
+    }
+    let input = example
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("version:"))
+        .map(str::trim)
+        .ok_or("the example has no `version:` input")?;
+    let tag_version = tag.trim_start_matches('v');
+    if input != tag_version {
+        return Err(format!(
+            "the example's version input is {input}, expected {tag_version}"
+        ));
+    }
+    Ok(())
+}
+
+/// Every local `v*` tag with its commit. Local only: tests use no network (spec 19, answer 5).
+fn local_tags() -> Vec<(String, String)> {
+    let git = |args: &[&str]| -> String {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(ROOT)
+            .output()
+            .unwrap_or_else(|e| panic!("git {args:?}: {e}"));
+        assert!(output.status.success(), "git {args:?} failed");
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    };
+    git(&["tag", "--list", "v*"])
+        .lines()
+        .map(|tag| {
+            (
+                tag.to_string(),
+                git(&["rev-parse", &format!("{tag}^{{commit}}")]),
+            )
+        })
+        .collect()
+}
+
+/// Open question 5, P9, and spec 19, 19.6: the example pins the commit of the newest release not
+/// above `Cargo.toml`'s version. Between a version bump and its tag that is the previous release;
+/// once the tag exists, the pin must move. A clone must fetch tags after the pin commit.
 #[test]
 fn example_pinned_to_release() {
     let manifest = read(&Path::new(ROOT).join("Cargo.toml"));
@@ -466,19 +564,244 @@ fn example_pinned_to_release() {
         .and_then(|v| v.strip_suffix('"'))
         .unwrap_or_else(|| panic!("no version in Cargo.toml"));
     let example = read(&Path::new(ROOT).join(EXAMPLE));
-    let line = example
-        .lines()
-        .find(|l| l.trim_start().starts_with("- uses: DKDVE/ontoform@"))
-        .unwrap_or_else(|| panic!("{EXAMPLE} has no `uses: DKDVE/ontoform@` line"));
-    let after = line.split_once('@').map_or("", |(_, a)| a);
-    let sha = after.get(..40).unwrap_or("");
-    assert!(
-        sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()),
-        "{line}"
+    if let Err(e) = check_example_pin(&example, version, &local_tags()) {
+        panic!("{EXAMPLE}: {e}");
+    }
+}
+
+/// Runs `bash scripts/release/<script> <args>` with `stdin` and, if given, `stub_dir` first on
+/// `PATH`; returns the exit code and stdout and stderr together.
+fn run_release_script(
+    script: &str,
+    args: &[&str],
+    stdin: &str,
+    stub_dir: Option<&Path>,
+    env: &[(&str, &str)],
+) -> (i32, String) {
+    use std::io::Write;
+    let mut command = Command::new("bash");
+    command
+        .arg(Path::new(ROOT).join("scripts/release").join(script))
+        .args(args)
+        .current_dir(ROOT)
+        .envs(env.iter().copied())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    if let Some(dir) = stub_dir {
+        let host = std::env::var_os("PATH").unwrap_or_default();
+        let path = std::env::join_paths(
+            std::iter::once(dir.to_path_buf()).chain(std::env::split_paths(&host)),
+        )
+        .unwrap_or_else(|e| panic!("PATH: {e}"));
+        command.env("PATH", path);
+    }
+    let mut child = command
+        .spawn()
+        .unwrap_or_else(|e| panic!("running {script}: {e}"));
+    if let Some(mut pipe) = child.stdin.take() {
+        pipe.write_all(stdin.as_bytes())
+            .unwrap_or_else(|e| panic!("stdin: {e}"));
+    }
+    let output = child
+        .wait_with_output()
+        .unwrap_or_else(|e| panic!("{script}: {e}"));
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
     );
+    (output.status.code().unwrap_or(-1), text)
+}
+
+/// Spec 19, 19.7 and AC8a: the version must be strictly higher than the newest `v*` tag, by
+/// numbers per component; no tag yet passes; any malformed tag or version fails.
+#[test]
+fn version_newer_cases() {
+    let cases: [(&str, &str, bool); 15] = [
+        ("v0.1.0\n", "0.1.1", true),
+        ("v0.1.0\n", "0.2.0", true),
+        ("v0.1.0\n", "1.0.0", true),
+        ("v0.1.0\n", "0.1.0", false),
+        ("v0.1.0\n", "0.0.9", false),
+        // A string comparison would put 0.10.0 below 0.9.0.
+        ("v0.9.0\n", "0.10.0", true),
+        ("v0.1.0\nv0.10.0\nv0.9.0\n", "0.10.1", true),
+        ("v0.1.0\nv0.10.0\nv0.9.0\n", "0.10.0", false),
+        ("v0.1.0\nv0.10.0\nv0.9.0\n", "0.9.1", false),
+        ("", "0.1.1", true),
+        ("vnext\n", "0.1.1", false),
+        ("v0.1.0\nv1.0\n", "1.0.1", false),
+        ("v0.1.0\n", "0.1.1-rc.1", false),
+        ("v0.1.0\n", "", false),
+        ("v0.1.0\n", "0.1.1234567890", false),
+    ];
+    for (tags, version, passes) in cases {
+        let (code, out) = run_release_script("version-newer.sh", &[version], tags, None, &[]);
+        assert_eq!(
+            code == 0,
+            passes,
+            "tags {tags:?}, version {version:?}: exit {code}\n{out}"
+        );
+        if tags.is_empty() && passes {
+            assert!(out.contains("no v* tag yet"), "{out}");
+        }
+    }
+}
+
+/// The stub `curl` of `crates_io_check_cases`: logs its arguments, one per line, and answers as
+/// `STUB_CODE` says; `network` fails as curl does with no answer.
+const STUB_CRATES_CURL: &str = r#"#!/usr/bin/env bash
+for a in "$@"; do printf '%s\n' "$a" >>"$STUB_LOG"; done
+case $STUB_CODE in
+  network) echo 'curl: (6) Could not resolve host: crates.io' >&2; exit 6 ;;
+  *) printf '%s' "$STUB_CODE" ;;
+esac
+"#;
+
+/// Spec 19, 19.7 and AC8a: the crates.io check passes only on HTTP 404 for this version, sent
+/// with an identifying User-Agent; any other answer, or none, fails it. No network: a stub curl.
+#[test]
+fn crates_io_check_cases() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let stub = dir.path().join("curl");
+    std::fs::write(&stub, STUB_CRATES_CURL).unwrap_or_else(|e| panic!("{e}"));
+    let status = Command::new("chmod")
+        .arg("+x")
+        .arg(&stub)
+        .status()
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(status.success());
+    for (answer, passes, shown) in [
+        ("404", true, ""),
+        ("200", false, "HTTP 200"),
+        ("500", false, "HTTP 500"),
+        ("network", false, "HTTP 000"),
+    ] {
+        let log = dir.path().join(format!("log-{answer}"));
+        let log_text = log.display().to_string();
+        let (code, out) = run_release_script(
+            "crates-io-version-free.sh",
+            &["0.1.1"],
+            "",
+            Some(dir.path()),
+            &[("STUB_CODE", answer), ("STUB_LOG", log_text.as_str())],
+        );
+        assert_eq!(code == 0, passes, "{answer}: exit {code}\n{out}");
+        assert!(out.contains(shown), "{answer}: {out}");
+        let args = std::fs::read_to_string(&log).unwrap_or_else(|e| panic!("{answer}: {e}"));
+        let args: Vec<&str> = args.lines().collect();
+        assert!(
+            args.contains(&"https://crates.io/api/v1/crates/ontoform/0.1.1"),
+            "{answer}: {args:?}"
+        );
+        assert!(
+            args.contains(
+                &"User-Agent: ontoform-release-preflight (https://github.com/DKDVE/ontoform)"
+            ),
+            "{answer}: {args:?}"
+        );
+    }
+}
+
+/// An example `uses:` block pinning `sha` with the comment `tag` and the `version:` input `v`.
+fn example_text(sha: &str, tag: &str, v: &str) -> String {
+    format!(
+        "    steps:\n      - uses: DKDVE/ontoform@{sha} # {tag}\n        with:\n          version: {v}\n          ddl: schema.sql\n"
+    )
+}
+
+/// Spec 19, 19.6 and AC16a: the rule's cases, with given tag lists (name, commit).
+#[test]
+fn example_pin_rule_cases() {
+    let a = "a".repeat(40);
+    let b = "b".repeat(40);
+    let c = "c".repeat(40);
+    let d = "d".repeat(40);
+    let tags = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+        list.iter()
+            .map(|(n, s)| (n.to_string(), s.to_string()))
+            .collect()
+    };
+    let only_v010 = tags(&[("v0.1.0", &a)]);
+    let both = tags(&[("v0.1.0", &a), ("v0.1.1", &b)]);
+    let higher = tags(&[("v0.1.0", &a), ("v0.2.0", &d)]);
+    let cases = [
+        (
+            "R: 0.1.1, newest tag v0.1.0, v0.1.0 pin",
+            example_text(&a, "v0.1.0", "0.1.0"),
+            "0.1.1",
+            only_v010.clone(),
+            true,
+        ),
+        (
+            "v0.1.1 exists, pin not moved",
+            example_text(&a, "v0.1.0", "0.1.0"),
+            "0.1.1",
+            both.clone(),
+            false,
+        ),
+        (
+            "the pin commit",
+            example_text(&b, "v0.1.1", "0.1.1"),
+            "0.1.1",
+            both,
+            true,
+        ),
+        (
+            "SHA not the tag's commit",
+            example_text(&c, "v0.1.0", "0.1.0"),
+            "0.1.1",
+            only_v010.clone(),
+            false,
+        ),
+        (
+            "comment names another tag",
+            example_text(&a, "v0.1.1", "0.1.0"),
+            "0.1.1",
+            only_v010.clone(),
+            false,
+        ),
+        (
+            "version input differs",
+            example_text(&a, "v0.1.0", "0.1.1"),
+            "0.1.1",
+            only_v010,
+            false,
+        ),
+        (
+            "no tag at or below the version",
+            example_text(&d, "v0.2.0", "0.2.0"),
+            "0.1.1",
+            tags(&[("v0.2.0", &d)]),
+            false,
+        ),
+        (
+            "no tag at all",
+            example_text(&a, "v0.1.0", "0.1.0"),
+            "0.1.1",
+            Vec::new(),
+            false,
+        ),
+        (
+            "a tag above the version is ignored",
+            example_text(&a, "v0.1.0", "0.1.0"),
+            "0.1.1",
+            higher,
+            true,
+        ),
+    ];
+    for (what, example, version, list, passes) in cases {
+        let result = check_example_pin(&example, version, &list);
+        assert_eq!(result.is_ok(), passes, "{what}: {result:?}");
+        if what.starts_with("no tag") {
+            let message = result.err().unwrap_or_default();
+            assert!(message.contains("git fetch --tags"), "{what}: {message}");
+        }
+    }
+    let malformed = tags(&[("v0.1.0", &a), ("vnext", &b)]);
     assert!(
-        sha.bytes().any(|b| b != b'0'),
-        "still the placeholder: {line}"
+        check_example_pin(&example_text(&a, "v0.1.0", "0.1.0"), "0.1.1", &malformed).is_err(),
+        "a malformed v* tag"
     );
-    assert_eq!(&after[40..], format!(" # v{version}"), "{line}");
 }

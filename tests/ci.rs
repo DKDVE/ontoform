@@ -10,6 +10,15 @@ use workflow_text::{is_pinned, top_level_block, uses_lines};
 
 /// The gate workflow (spec 12, P1).
 const WORKFLOW: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/.github/workflows/ci.yml");
+/// The Windows job that runs the Action's script tests (spec 19, 19.1).
+const WINDOWS_WORKFLOW: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/.github/workflows/action-windows.yml"
+);
+
+/// The Windows job's one cargo line, trimmed, exactly (spec 19, AC4).
+const WINDOWS_TEST_STEP: &str = "run: cargo test --locked --no-default-features --test action";
+
 /// The Dependabot configuration (spec 12, AC2).
 const DEPENDABOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/.github/dependabot.yml");
 
@@ -160,6 +169,137 @@ fn check_no_secrets_read_only(text: &str) -> Result<(), String> {
         return Err("the workflow contains `secrets` (case ignored)".to_string());
     }
     Ok(())
+}
+
+/// Spec 19, AC4: the Windows workflow's triggers, its one job on `windows-2025`, its one cargo
+/// line, which runs `tests/action.rs` only, and nothing that lets that step not run or not fail.
+fn check_windows_workflow(text: &str) -> Result<(), String> {
+    let on = on_block(text);
+    if on != EXPECTED_ON {
+        return Err(format!("the on: block is\n{on}\nexpected\n{EXPECTED_ON}"));
+    }
+    if text.contains("pull_request_target") {
+        return Err("the workflow names pull_request_target".to_string());
+    }
+    let jobs: Vec<String> = top_level_block(text, "jobs")
+        .into_iter()
+        .skip(1)
+        .filter(|line| {
+            line.starts_with("  ") && !line.starts_with("   ") && line.trim_end().ends_with(':')
+        })
+        .collect();
+    if jobs.len() != 1 {
+        return Err(format!("expected one job, found {jobs:?}"));
+    }
+    let runs_on: Vec<&str> = text
+        .lines()
+        .filter(|line| line.contains("runs-on"))
+        .map(str::trim)
+        .collect();
+    if runs_on != ["runs-on: windows-2025"] {
+        return Err(format!("runs-on lines: {runs_on:?}"));
+    }
+    let cargo: Vec<&str> = text
+        .lines()
+        .filter(|line| line.contains("cargo"))
+        .map(|line| line.trim().trim_start_matches("- ").trim())
+        .collect();
+    if cargo != [WINDOWS_TEST_STEP] {
+        return Err(format!(
+            "expected the one cargo line `{WINDOWS_TEST_STEP}`, found {cargo:?}"
+        ));
+    }
+    for word in ["continue-on-error", "if:"] {
+        if text.contains(word) {
+            return Err(format!("the workflow contains `{word}`"));
+        }
+    }
+    Ok(())
+}
+
+/// Spec 19, AC4, on the committed file, with item 12's pin and read-only checks.
+#[test]
+fn windows_workflow_shape() {
+    let text = read(WINDOWS_WORKFLOW);
+    for check in [
+        check_windows_workflow,
+        check_pinned,
+        check_no_secrets_read_only,
+    ] {
+        if let Err(e) = check(&text) {
+            panic!("{WINDOWS_WORKFLOW}: {e}");
+        }
+    }
+}
+
+/// Spec 19, AC4: each rule rejects a variant of the committed file that breaks it.
+#[test]
+fn windows_checks_reject_bad_workflows() {
+    let good = read(WINDOWS_WORKFLOW);
+    let all = |text: &str| {
+        check_windows_workflow(text)
+            .and_then(|()| check_pinned(text))
+            .and_then(|()| check_no_secrets_read_only(text))
+    };
+    assert_eq!(all(&good), Ok(()));
+    let step = format!("      - shell: bash\n        {WINDOWS_TEST_STEP}\n");
+    assert!(good.contains(&step), "the test step is not as expected");
+    let variants = [
+        (
+            "a second cargo line",
+            format!("{good}      - run: cargo build\n"),
+        ),
+        (
+            "another test file",
+            good.replace("--test action", "--test release"),
+        ),
+        ("--test dropped", good.replace(" --test action", "")),
+        ("every test", good.replace(" --test action", " --tests")),
+        (
+            "an if:",
+            good.replace(&step, &format!("      - if: false\n        {}", &step[8..])),
+        ),
+        (
+            "continue-on-error",
+            format!("{good}        continue-on-error: true\n"),
+        ),
+        (
+            "another runner",
+            good.replace("runs-on: windows-2025", "runs-on: ubuntu-24.04"),
+        ),
+        (
+            "a second job",
+            format!("{good}  other:\n    runs-on: windows-2025\n    steps:\n      - run: echo\n"),
+        ),
+        (
+            "pull_request_target added",
+            good.replace(
+                "  pull_request:\n",
+                "  pull_request:\n  pull_request_target:\n",
+            ),
+        ),
+        ("no pull_request", good.replace("  pull_request:\n", "")),
+        (
+            "a secret",
+            format!("{good}        env:\n          T: ${{{{ secrets.T }}}}\n"),
+        ),
+        (
+            "contents: write",
+            good.replace("  contents: read\n", "  contents: write\n"),
+        ),
+        (
+            "an unpinned action",
+            format!("{good}      - uses: actions/cache@v4\n"),
+        ),
+        (
+            "persist-credentials dropped",
+            good.replace("          persist-credentials: false\n", ""),
+        ),
+    ];
+    for (what, bad) in variants {
+        assert_ne!(bad, good, "{what}: the variant changes nothing");
+        assert!(all(&bad).is_err(), "{what}");
+    }
 }
 
 /// Spec 12, AC1.
