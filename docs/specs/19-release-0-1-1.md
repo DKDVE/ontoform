@@ -373,14 +373,21 @@ if one is wrong.
 3. **How `tests/action.rs` runs on `windows-2025` (Open question 3).**
    - **Shell and tools.** The job's test step runs with `shell: bash`, which is Git Bash on
      Windows runners. A native program started from Git Bash gets Git's `usr\bin` on its `PATH`
-     (unverified), so `cargo test`, and every `Command` the tests start, find Git Bash's `bash`,
-     `chmod`, `tar`, `gzip`, `sha256sum`, `awk`, `od` and `cp`. `jq` and `7z` come from the
+     (unverified), so the scripts that `run_script` starts find Git Bash's `bash`, `chmod`, `tar`,
+     `gzip`, `sha256sum`, `awk`, `od` and `cp` through the `PATH` it sets. A `Command` started
+     with no `PATH` of its own is resolved by Rust on Windows in the system directories before
+     the parent's `PATH`, so `tar` would be `System32\tar.exe` and `bash` could be WSL's
+     launcher. Every `Command` in `tests/action.rs` that runs a host tool (`chmod` at `:752`,
+     `tar` and `sha256sum` in `release_dir`, `bash` in `ontoform_runs_without_gh_token` at
+     `:1181`) therefore gets the same explicit `PATH` as `run_script`, through one helper
+     `host_command(name)`, so all of them resolve as `run_script`'s do. `jq` and `7z` come from the
      runner image (unverified; `download.sh:82` already relies on `7z` there).
    - **Which `bash`.** `run_script` sets the child's `PATH` (`tests/action.rs:768`); Rust on
      Windows searches a `PATH` set for the child before the system directories, so the `bash`
      found is the first on that `PATH`, Git's. A new Windows-only test, `windows_host_is_git_bash`,
      runs `bash -c 'uname -s'` the way `run_script` does and requires `MINGW` or `MSYS` at the
-     start, so a different `bash` fails one named test instead of many confusing ones.
+     start, so a different `bash` fails one named test instead of many confusing ones. It uses
+     `host_command("bash")`, so it checks the lookup every test uses.
    - **The `PATH` separator.** `run_script` builds the child's `PATH` with
      `std::env::join_paths` (stub directory first, then `std::env::split_paths` of the host
      `PATH`) instead of `format!("{}:{system_path}")` (`tests/action.rs:768`), so it uses `;` on
@@ -418,7 +425,14 @@ if one is wrong.
      test's temporary directory defining
      `command() { if [ "$1" = -v ] && [ "$2" = sha256sum ]; then return 1; fi; builtin command "$@"; }`,
      which non-interactive `bash` reads before the script, so `command -v sha256sum` fails and
-     the `shasum` branch runs. That case runs only where `shasum` exists on the host (it does
+     the `shasum` branch runs. Positive evidence of the branch: in every run, the stub directory
+     holds logging wrappers `sha256sum` and `shasum`, which append `sha256sum` or `shasum -a 256`
+     with their arguments to `$STUB_LOG` and then run the host tool by the absolute path the
+     test found for it before the stub directory was put first (`command -v` under the host
+     `PATH`). `command -v sha256sum` in `download.sh` then finds the wrapper, so the hook is what
+     decides the branch. The `shasum` case asserts a `shasum -a 256` line and no `sha256sum` line
+     in `STUB_LOG`; the `sha256sum` case the opposite. If the hook has no effect, the `shasum`
+     case fails. That case runs only where `shasum` exists on the host (it does
      here, `/usr/bin/shasum`; on Git Bash, unverified); where it does not, the test prints
      `shasum branch not run: no shasum on this host` and the Build notes record it (AC2).
    - **Features.** The job runs `cargo test --locked --no-default-features --test action`:
@@ -463,7 +477,8 @@ No change under `src/`. The changes, with the reason for each:
 - **`action/download.sh:70,72`** (AC1): `actual=$(sha256sum <"$work/$archive" | awk '{ print $1 }')`
   and the same with `shasum -a 256 <"$work/$archive"`. Read from standard input, the tools
   print `<hash>  -`, with no file name to escape. The script's comment above the hash lines
-  says why. Nothing else in the script changes.
+  says why, in words that contain neither `sha256sum "` nor `<"$work/$archive"`, so AC1's two
+  greps count only the two hash lines. Nothing else in the script changes.
 - **`tests/action.rs`** (AC2, AC3, AC6): the harness changes of answer 3 (`join_paths`, the
   Windows environment, `BASH_ENV` for the `shasum` case, no `7z` stub on Windows, the `unzip`
   stub elsewhere, Git Bash paths for Unix targets on a Windows host), the zip writer in
@@ -479,7 +494,18 @@ No change under `src/`. The changes, with the reason for each:
     the stub log has no `7z ` line.
   - `windows_host_is_git_bash` (`#[cfg(windows)]`): answer 3.
   These are separate `#[test]` functions, so the Windows job's log names each one (AC6).
-  `download_cases` keeps its cases and assertions; its Windows case now uses the real zip.
+  `download_cases` keeps its cases; two of its assertions change. The expected binary bytes
+  (`tests/action.rs:1285-1287`) are taken per target from `release_dir`'s table, which holds
+  `prebuilt <target>\n` for the three `.tar.gz` targets and `prebuilt <target>\r\n` for the
+  Windows one. The `7z` log check (`tests/action.rs:1289`) becomes host-dependent: off Windows,
+  the stub's `7z x -y -o` line appears for the Windows target only, as today; on Windows, no
+  `7z ` line appears for any target (no stub), and the Windows target's binary on `PATH` is
+  the evidence that the real `7z` ran.
+- **CR in stub arguments** (Plan risks, `jq` on Windows): the stub `gh`, `ontoform` and `curl`
+  exit 97 with `stub got a CR in an argument` on stderr, and log `CR in argument`, when any
+  argument contains `\r`; `run_script` asserts that `STUB_LOG` contains no `\r`. A script that
+  passes a CR-tainted value to a tool, such as `run.sh:67`'s `jq -rn` output used in `run.sh:86`'s
+  `gh api` path, then fails the Windows job before Stage B instead of showing up first in AC15.
 - **`.github/workflows/action-windows.yml`** (AC4, AC5), new:
 
   ```yaml
@@ -519,20 +545,23 @@ No change under `src/`. The changes, with the reason for each:
   `timeout-minutes: 60` holds only until the measured value replaces it (A5), as item 12 started
   at 90 (`docs/specs/12-ci.md:328-330`). The SHAs are `ci.yml`'s (`.github/workflows/ci.yml:20,26,32`).
 - **`tests/ci.rs`** (AC4): a constant for the new file and a check `check_windows_workflow`:
-  the `on:` block equals `EXPECTED_ON` (`tests/ci.rs:23`); `runs-on: windows-2025` on its one
-  job; exactly one line names `cargo`, and it is
+  the `on:` block equals `EXPECTED_ON` (`tests/ci.rs:23`); exactly one job under `jobs:`, with
+  `runs-on: windows-2025`; exactly one line names `cargo`, and it is
   `run: cargo test --locked --no-default-features --test action`; no `continue-on-error`, no
   `if:`, no `pull_request_target`; plus the existing `check_pinned` and
   `check_no_secrets_read_only` (`tests/ci.rs:92,137`) applied to the new file. Test
   `windows_workflow_shape`, and rejected variants added to `checks_reject_bad_workflows`
   (`tests/ci.rs:198`): a second cargo line, another test file, `--test action` dropped, an `if:`,
-  `continue-on-error`, `runs-on: ubuntu-24.04`, a missing `pull_request:`, `secrets.X`,
+  `continue-on-error`, `runs-on: ubuntu-24.04`, a second job, `pull_request_target` added, a
+  missing `pull_request:`, `secrets.X`,
   `contents: write`, an unpinned action, `persist-credentials` dropped.
 - **`scripts/release/version-newer.sh`** (AC8a), new: `bash version-newer.sh <version>` reads tag
   names on standard input, one per line. It fails if `<version>` is not `X.Y.Z` (digits only) or
   any line is not `vX.Y.Z`; with no line it prints `no v* tag yet` and passes; otherwise it
   passes only if `<version>` is greater than every tag, comparing major, minor and patch as
-  numbers (`10#` arithmetic), and prints the newest tag either way.
+  numbers (`10#` arithmetic), and prints the newest tag either way. Its comments and usage text
+  name versions only as `X.Y.Z` and `vX.Y.Z`, never a literal version, so AC8's grep stays
+  empty; the same holds for the crates.io script.
 - **`scripts/release/crates-io-version-free.sh`** (AC8a), new: `bash crates-io-version-free.sh
   <version>` requests `https://crates.io/api/v1/crates/ontoform/<version>` with
   `curl -sS -o /dev/null -w '%{http_code}'` and the header `User-Agent: ontoform-release-preflight
@@ -540,7 +569,9 @@ No change under `src/`. The changes, with the reason for each:
   failure counts as `000`; any other code fails with `crates.io answered HTTP <code> for
   ontoform <version>`.
 - **`scripts/release/preflight.sh`** (AC8, AC8a): `version` is read once from `Cargo.toml` at the
-  start (the `sed` of `:36`), and preflight stops if it is empty. Checks, in order:
+  start (the `sed` of `:36`); if it is empty, preflight prints `FAIL: version read from
+  Cargo.toml` and the final failure line and exits 1 before any check runs. Each new check is a
+  function passed to `check()` (`:10-20`), the pipeline included. Checks, in order:
   `tags fetched from origin` (`git fetch --quiet --tags origin`); `clean tree`;
   `HEAD equals origin/main`; `version <v> higher than the newest v* tag`
   (`git tag --list 'v*' | bash scripts/release/version-newer.sh "$version"`);
@@ -616,7 +647,9 @@ HEAD; …; } 2>&1 | tee …` form of item 17 (`docs/specs/17-release-0-1-0.md:30
   `/verify`; the rust-reviewer on `git diff main...HEAD`.
 - A4. Person: pushes the branch and opens the pull request. Its first run of
   `action-windows.yml` is the cold run (no cache exists for this workflow yet); a re-run of that
-  job after it passed is the warm run. The person sends Claude both run URLs.
+  job after it passed is the warm run. The person sends Claude both run URLs; Claude reads the
+  gate run of `ci.yml` on the same commit with `gh run list --workflow ci.yml --branch
+  feat/19-release-0-1-1 --limit 1 --json headSha,conclusion,url` (read-only).
 - A5. Claude: records both under "Measurements" (date, commit, runner image from the job's
   "Set up job" log, link, cache state from rust-cache's log, the job's time) and replaces
   `timeout-minutes: 60` by the cold time plus 50%, rounded up to a multiple of 5 (19.1), in one
@@ -642,8 +675,11 @@ directory, and these changes:
   The tar step reads `.cargo_vcs_info.json` from `cargo +1.97.1 package --locked --no-verify`'s
   archive, as item 17's Deviation 1 did (`docs/specs/17-release-0-1-0.md:628-650`), instead of
   after the dry run.
-- Step 5's container installs `--version 0.1.1` and prints `ontoform 0.1.1` (AC15's README part).
-  Before publishing, the person sets the title and notes (Plan risks); AC12 records them.
+- Step 5: before its check group, the person sets the draft's title and notes
+  (`gh release edit v0.1.1 --title … --notes-file …`), and the group adds
+  `gh release view v0.1.1 --json name,body`, so the record of AC12's title and notes is taken
+  before the publish (item 17's Deviation 2 checked neither). The container installs
+  `--version 0.1.1` and prints `ontoform 0.1.1` (AC15's README part).
 
 **Stage C — the pin commit, right after step 5 (merge 2).** As item 17's C0
 (`docs/specs/17-release-0-1-0.md:419-426`), with `v0.1.1`, plus `git fetch --tags origin`, and a
@@ -667,11 +703,11 @@ records AC15 and AC17 (S13), sets `Ready to merge`; the person merges and sets `
 | Criterion | Checked by | When |
 |---|---|---|
 | AC1 | `grep -cE '< ?"\$work/\$archive"' action/download.sh` (`2`) and `grep -nE '(sha256sum\|shasum -a 256) "' action/download.sh` (nothing) | S2, S8 |
-| AC2 | `tests/action.rs::download_hash_ignores_backslash_path`; written first and run against the unchanged script, which is 0.1.0's (`git diff v0.1.0 -- action/` is empty at `a46cbeb`): it must fail on the `sha256sum` branch with `does not match SHA256SUMS` and `got \`, output recorded in Build notes; the `shasum` branch's result on 0.1.0's script recorded | S2 |
+| AC2 | `tests/action.rs::download_hash_ignores_backslash_path`; written first and run against the unchanged script, which is 0.1.0's (`git diff v0.1.0 -- action/` is empty at `a46cbeb`): it must fail on the `sha256sum` branch with `does not match SHA256SUMS` and `got \`, output recorded in Build notes next to `git diff --exit-code v0.1.0 -- action/download.sh` (exit 0), which shows the script run was 0.1.0's; the `shasum` branch's result on 0.1.0's script recorded | S2 |
 | AC3 | `tests/action.rs::download_windows_zip_extracts`; on Windows the no-stub assertion; the Windows log | S3, A5 |
 | AC4 | `tests/ci.rs::windows_workflow_shape`, `checks_reject_bad_workflows`; `tests/release.rs::every_workflow_pinned`, `contents_write_only_in_release` | S4 |
 | AC5 | Measurements; `grep -n 'timeout-minutes' .github/workflows/action-windows.yml` | A5 |
-| AC6 | the Windows and gate runs of the pull request, linked | A5 |
+| AC6 | the Windows runs and the gate run of the pull request on the same commit, linked; the stubs' CR check passing there | A5 |
 | AC7 | `git diff main -- .github/workflows/ci.yml` empty; `cargo test --test ci` | S8 |
 | AC8 | `git grep -nE '0[._]1[._]0' -- scripts/release` (nothing); step 1's `PASS:` lines | S8, S10 |
 | AC8a | `tests/release.rs::version_newer_cases`, `crates_io_check_cases` (non-404, no answer, no tag yet); `git grep -n 'name_free_on_crates_io\|crate name free' -- scripts/release` (nothing); step 1's log | S5, S10 |
@@ -756,6 +792,13 @@ Stage E:
   and `ontoform_runs_without_gh_token` (`tests/action.rs:855,1112,1162`) run `resolve.sh` and
   `run.sh` with Windows paths for the first time. A failure there that is a real bug of the
   Action on Windows is handled as the previous point says; the plan cannot know before the run.
+- **`jq` on Windows may write CR LF.** `run.sh:65-68` builds each path segment of the base ref
+  with `jq -rn … '$s|@uri'`, and `run.sh:86` puts the result in the `gh api` path. On
+  `windows-2025`, `jq` is the image's native `jq.exe`; jq's manual says a native Windows `jq`
+  under MSYS2 or Cygwin writes CR LF unless given `-b` (unverified on this image). Command
+  substitution keeps the `\r`, so the real `gh` would get `…/commits/<ref>\r`. The stubs' CR
+  check (Design) makes the Windows job fail on this before Stage B. If it does, the fix is in
+  `run.sh`, so by the first risk above it stops the build and goes to the person.
 - **The red window** (answers above) depends on the person merging nothing else between step 2
   and merge 2; Dependabot may open pull requests then, which are left open.
 - **Cold time.** If the measured cold time plus 50% is above 60, the first runs may already have
