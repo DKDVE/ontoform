@@ -735,9 +735,29 @@ warning: ignoring benchmark `serve` as `benches/serve.rs` is not included in the
 warning: aborting upload due to dry run
 ```
 
-The archive builds and verifies on 1.97.1 and stops before the upload. It is 4.9 KiB larger
-uncompressed than at `1361401` (791.0 KiB) because the README grew in `66b9263`; the file count
-is the same.
+The archive builds and verifies on 1.97.1 and stops before the upload.
+
+The package's size, as measured each time (KiB = 1,024 bytes):
+
+| Commit | Measured by | Files | Uncompressed | `.crate` (compressed) |
+|---|---|---:|---:|---:|
+| `1361401` | `package-check.sh` (Claude, 2026-12-27) | 69 | 791.0 KiB | 206,100 bytes (201.3 KiB) |
+| `583c692` | `cargo +1.97.1 publish --dry-run --locked` (person, 2026-12-28) | 69 | 795.9 KiB | 202.7 KiB |
+| `ffce20c` | `package-check.sh` (Claude, 2026-12-28) | 69 | not printed | 207,612 bytes (202.7 KiB) |
+
+The dry-run log names no commit. `583c692` is `HEAD` at the time the log was written (04:49 UTC,
+2026-12-28; the next commit, `ffce20c`, is from 05:05). `cargo publish` refuses a dirty tree
+without `--allow-dirty`, which the command did not pass, so the archive was built from that
+commit.
+
+**Why the figures differ.** Among the packaged files, only `README.md` changed between `1361401`
+and `583c692` (`git diff --stat 1361401 583c692 -- Cargo.toml Cargo.lock README.md LICENSE
+src`). It grew from 19,006 to 24,044 bytes in `66b9263` (P8): +5,038 bytes, 4.9 KiB, exactly the
+difference between 791.0 and 795.9 KiB. The compressed size grew by about 1.4 KiB. The dry run
+prints the `.crate` size only to 0.1 KiB, so its exact byte count is not known. `ffce20c` changes
+only this spec, which is not packaged, and its 207,612 bytes round to the same 202.7 KiB. Byte
+equality with the dry run's archive is not shown: `.cargo_vcs_info.json` holds the commit SHA, so
+the two archives differ in that file, though its length is the same.
 
 **Install check (AC2, P4)**, `scripts/release/install-check.sh` on 2026-12-28 at `ffce20c`, after
 `package-check.sh` at the same commit (69 files, `.crate` 207,612 bytes): passed. Docker was not
