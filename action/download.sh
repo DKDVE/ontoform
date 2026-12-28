@@ -66,10 +66,13 @@ code=$(fetch "$base/SHA256SUMS" "$work/SHA256SUMS")
 
 expected=$(awk -v f="$archive" '$2 == f || $2 == "*" f { print $1; exit }' "$work/SHA256SUMS")
 [ -n "$expected" ] || fail "SHA256SUMS of v$version has no line for $archive"
+# The archive is hashed from standard input, so the tools print no file name. Given a name with
+# a backslash, as $RUNNER_TEMP is on Windows, both escape it and start the line with a backslash,
+# which then was compared as part of the hash (spec 19).
 if command -v sha256sum >/dev/null 2>&1; then
-  actual=$(sha256sum "$work/$archive" | awk '{ print $1 }')
+  actual=$(sha256sum <"$work/$archive" | awk '{ print $1 }')
 elif command -v shasum >/dev/null 2>&1; then
-  actual=$(shasum -a 256 "$work/$archive" | awk '{ print $1 }')
+  actual=$(shasum -a 256 <"$work/$archive" | awk '{ print $1 }')
 else
   fail "neither sha256sum nor shasum is available to check $archive"
 fi

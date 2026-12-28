@@ -697,8 +697,40 @@ for a in "$@"; do
     *) file=$a ;;
   esac
 done
-tar -xzf "$file" -C "$dir"
+# GNU tar unescapes backslashes in -C's argument, so change into the directory instead.
+cd -- "$dir" && tar -xzf "$file"
 "#;
+
+/// Spec 19, answer 3: read by non-interactive `bash` before the script when
+/// `STUB_HIDE_SHA256SUM` is set, so `command -v sha256sum` fails and `download.sh` takes its
+/// `shasum -a 256` branch.
+const HIDE_SHA256SUM: &str = r#"command() {
+  if [ "$1" = -v ] && [ "$2" = sha256sum ]; then
+    return 1
+  fi
+  builtin command "$@"
+}
+"#;
+
+/// The first `name` (or `name.exe`) on the host's `PATH`, outside any stub directory.
+fn host_tool(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).find_map(|dir| {
+        [name.to_string(), format!("{name}.exe")]
+            .into_iter()
+            .map(|n| dir.join(n))
+            .find(|p| p.is_file())
+    })
+}
+
+/// A logging wrapper for the host's `tool` (spec 19, B2): logs `<logged> <args>` to `$STUB_LOG`,
+/// then runs the host tool at `host` with the same arguments and standard input.
+fn hash_wrapper(logged: &str, host: &Path) -> String {
+    format!(
+        "#!/usr/bin/env bash\nprintf '{logged} %s\\n' \"$*\" >>\"$STUB_LOG\"\nexec '{}' \"$@\"\n",
+        host.display()
+    )
+}
 
 /// What one run of a script gave.
 struct Outcome {
@@ -741,12 +773,19 @@ fn run_script(script: &str, env: &[(&str, &str)]) -> Outcome {
     for d in [&bin, &runner] {
         std::fs::create_dir_all(d).unwrap_or_else(|e| panic!("{e}"));
     }
-    for (name, text) in [
-        ("ontoform", STUB_ONTOFORM),
-        ("gh", STUB_GH),
-        ("curl", STUB_CURL),
-        ("7z", STUB_7Z),
-    ] {
+    let mut stubs: Vec<(&str, String)> = vec![
+        ("ontoform", STUB_ONTOFORM.to_string()),
+        ("gh", STUB_GH.to_string()),
+        ("curl", STUB_CURL.to_string()),
+        ("7z", STUB_7Z.to_string()),
+    ];
+    // Installed only where the host has the tool, so `command -v` answers as without stubs.
+    for (name, logged) in [("sha256sum", "sha256sum"), ("shasum", "shasum")] {
+        if let Some(host) = host_tool(name) {
+            stubs.push((name, hash_wrapper(logged, &host)));
+        }
+    }
+    for (name, text) in &stubs {
         let path = bin.join(name);
         std::fs::write(&path, text).unwrap_or_else(|e| panic!("{e}"));
         let status = Command::new("chmod")
@@ -758,7 +797,18 @@ fn run_script(script: &str, env: &[(&str, &str)]) -> Outcome {
     }
     let file = |name: &str| root.join(name);
     let system_path = std::env::var("PATH").unwrap_or_default();
-    let output = Command::new("bash")
+    // A RUNNER_TEMP given by the caller replaces the default one (spec 19, AC2).
+    let runner = env
+        .iter()
+        .find(|(k, _)| *k == "RUNNER_TEMP")
+        .map_or(runner, |(_, v)| PathBuf::from(v));
+    let hide = env.iter().any(|(k, _)| *k == "STUB_HIDE_SHA256SUM");
+    let hook = file("hide-sha256sum.sh");
+    if hide {
+        std::fs::write(&hook, HIDE_SHA256SUM).unwrap_or_else(|e| panic!("{e}"));
+    }
+    let mut command = Command::new("bash");
+    command
         .arg(
             Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("action")
@@ -773,7 +823,11 @@ fn run_script(script: &str, env: &[(&str, &str)]) -> Outcome {
         .env("GITHUB_STEP_SUMMARY", file("summary"))
         .env("GITHUB_PATH", file("path"))
         .env("GITHUB_REPOSITORY", "owner/repo")
-        .envs(env.iter().copied())
+        .envs(env.iter().copied());
+    if hide {
+        command.env("BASH_ENV", &hook);
+    }
+    let output = command
         .output()
         .unwrap_or_else(|e| panic!("running {script}: {e}"));
     let text = |name: &str| std::fs::read_to_string(file(name)).ok();
@@ -1336,4 +1390,61 @@ fn download_cases() {
     );
     assert!(!o.output.contains("downloaded="), "{}", o.output);
     assert_eq!(o.path, "");
+}
+
+/// Spec 19, AC2: `download.sh` for `Windows/X64` with a `RUNNER_TEMP` whose path contains a
+/// backslash, through the `sha256sum` branch and, where the host has `shasum`, through the
+/// `shasum -a 256` branch. 0.1.0's script failed here: GNU `sha256sum` escapes such a file name
+/// and starts its line with `\`.
+#[test]
+fn download_hash_ignores_backslash_path() {
+    let release = release_dir("0.1.1", None);
+    let served = release.path().display().to_string();
+    let temp = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    // On Windows the temporary directory is already a backslash path; elsewhere one is made.
+    let runner = if cfg!(windows) {
+        temp.path().join("runner")
+    } else {
+        temp.path().join("run\\ner")
+    };
+    let runner = runner.display().to_string();
+    assert!(runner.contains('\\'), "{runner}");
+    let has_shasum = host_tool("shasum").is_some();
+    for (branch, other, hide) in [
+        ("sha256sum", "shasum", false),
+        ("shasum -a 256", "sha256sum", true),
+    ] {
+        if hide && !has_shasum {
+            println!("shasum branch not run: no shasum on this host");
+            continue;
+        }
+        let mut env = vec![
+            ("ONTOFORM_VERSION", "0.1.1"),
+            ("RUNNER_OS", "Windows"),
+            ("RUNNER_ARCH", "X64"),
+            ("STUB_RELEASE", served.as_str()),
+            ("RUNNER_TEMP", runner.as_str()),
+        ];
+        if hide {
+            env.push(("STUB_HIDE_SHA256SUM", "1"));
+        }
+        let o = run_script("download.sh", &env);
+        assert_eq!(o.code, 0, "{branch}: {}\n{}", o.stdout, o.log);
+        assert_eq!(o.output, "downloaded=true\n", "{branch}");
+        assert_eq!(
+            o.path,
+            format!("{runner}/ontoform-bin/ontoform-0.1.1-x86_64-pc-windows-msvc\n"),
+            "{branch}"
+        );
+        assert!(o.path_binary.is_some(), "{branch}: no ontoform.exe on PATH");
+        let hashed: Vec<&str> = o
+            .log
+            .lines()
+            .filter(|l| l.starts_with("sha256sum") || l.starts_with("shasum"))
+            .collect();
+        assert_eq!(hashed.len(), 1, "{branch}: {hashed:?}");
+        assert!(hashed[0].starts_with(branch), "{branch}: {hashed:?}");
+        assert!(!hashed[0].starts_with(other), "{branch}: {hashed:?}");
+        println!("{branch} branch ran: {}", hashed[0]);
+    }
 }
