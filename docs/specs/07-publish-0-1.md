@@ -1,6 +1,6 @@
 # 07 — Publish 0.1
 
-**Status:** In progress
+**Status:** Ready to merge
 **Backlog item:** 07 · **Depends on:** 00, 01, 02, 03, 04, 05, 06
 
 Sources cited below. There is no ontoform code yet, so every `path:line` points to one of:
@@ -93,7 +93,7 @@ Decisions of the person (2026-12-27, third round):
   `bench/` and no library target (07.1, 07.4). A person also runs `cargo publish --dry-run`,
   which Claude may not run (`.claude/settings.json:23`). (checked by: those commands; their
   output pasted into this spec)
-- [ ] AC2 — In a clean container with only the Rust toolchain at `rust-version` 1.97.1,
+- [x] AC2 — In a clean container with only the Rust toolchain at `rust-version` 1.97.1,
   `cargo install --locked --path target/package/ontoform-0.1.0` (the unpacked archive of AC1)
   succeeds; `ontoform --help` lists the subcommands `check`, `extract`, `serve`, `export` and
   `diff`; and `ontoform check` on item 01's committed ACME example and the ACME DDL, copied into
@@ -146,6 +146,8 @@ and `tests/readme.rs::readme_commands_are_locked`). Not met yet: AC1 (`package-c
 it waits on the person's `cargo publish --dry-run`), AC2 (`install-check.sh` needs a Docker
 daemon, which this machine does not run). (2026-12-28.) AC1 met: `package-check.sh` and the
 person's `cargo +1.97.1 publish --dry-run --locked` (Measurements). AC2 still not met.
+(2026-12-28, later.) AC2 met: `scripts/release/install-check.sh` passed at `ffce20c`
+(Measurements). Every criterion of this item is met.
 
 ## Constraints from CLAUDE.md
 
@@ -737,15 +739,36 @@ The archive builds and verifies on 1.97.1 and stops before the upload. It is 4.9
 uncompressed than at `1361401` (791.0 KiB) because the README grew in `66b9263`; the file count
 is the same.
 
-**Install check (AC2, P4):** _not run._ This machine has the Docker client but no running daemon
-(`docker info` fails). Checked again on 2026-12-28: Docker Desktop runs on the Windows host
-(`/mnt/wsl/docker-desktop` exists), but no socket reaches this WSL distro (no
-`/var/run/docker.sock`), as when Docker Desktop's WSL integration is off for it. So `scripts/release/install-check.sh` stops with "Docker is needed and its
-daemon does not answer". The script uses the full `rust:1.97.1` image, pinned as
+**Install check (AC2, P4)**, `scripts/release/install-check.sh` on 2026-12-28 at `ffce20c`, after
+`package-check.sh` at the same commit (69 files, `.crate` 207,612 bytes): passed. Docker was not
+reachable on 2026-12-27; the person then set up native docker-ce in this WSL distro. The image is
+the full `rust:1.97.1`, pinned as
 `rust:1.97.1@sha256:b1b3c9c0d921d7fa0a6d1f9ec7e4eab87f8c8ec97644c3d791450f131dec813f`, not
 `-slim`: the default build compiles `aws-lc-sys` with `cc` (`cargo tree -e normal,build` lists
-`aws-lc-sys`, `cc` and `cmake`), and `-slim` has no C compiler. This was decided from the
-dependency tree, not from a failed `-slim` run.
+`aws-lc-sys`, `cc` and `cmake`), and `-slim` has no C compiler. That choice was made from the
+dependency tree, not from a failed `-slim` run. Output, with the image pull and the `Compiling`
+lines left out:
+
+```text
+image: rust:1.97.1@sha256:b1b3c9c0d921d7fa0a6d1f9ec7e4eab87f8c8ec97644c3d791450f131dec813f
+  Installing ontoform v0.1.0 (/tmp/w/ontoform-0.1.0)
+    Updating crates.io index
+    Finished `release` profile [optimized] target(s) in 4m 24s
+  Installing /tmp/inst/bin/ontoform
+   Installed package `ontoform v0.1.0 (/tmp/w/ontoform-0.1.0)` (executable `ontoform`)
+Commands:
+  check    Validate an ontology against the DDL. Never calls an LLM or the network
+  diff     Show what changed between two ontology files, in business terms. […]
+  export   Write the ontology as RDF/OWL and its R2RML mapping, both in Turtle, […]
+  eval     Measure agent accuracy on the ACME Insurance benchmark (needs the `eval` feature)
+  extract  Draft a fresh ontology.toml from a DDL through an LLM pipeline […]
+  serve    Serve an ontology to MCP clients over stdio (needs the `mcp` feature). […]
+  help     Print this message or the help of the given subcommand(s)
+ontoform 0.1.0
+ontology.toml:53:1: warning[abstract-concept]: concept `party` has no table, so it is abstract
+check: exit 0
+install-check: passed
+```
 
 **AC9 replay**, `scripts/release/replay-check.sh` at `440ac95`: passed in 254.5 s. A clean clone
 of that commit, `cargo fetch --locked` and the LTO release build with network, then the README's
