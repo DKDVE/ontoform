@@ -62,7 +62,10 @@ Decisions of the person, 2026-12-28, given with the request for this spec:
   other line naming `cargo` (`tests/ci.rs:48-89`, `tests/ci.rs:17-36`). Read-only permissions, every action pinned by
   SHA, on every pull request and every push to `main`. Its `timeout-minutes` comes from a
   measured run: the cold run time plus 50%, rounded up to a whole multiple of 5 minutes, as in
-  item 12 (`docs/specs/12-ci.md:521-522`).
+  item 12 (`docs/specs/12-ci.md:521-522`). (Note by Claude, 2026-12-28: the cited tests check
+  one gate *step*, `GATE_STEP` (`tests/ci.rs:20`), and that no other line of `ci.yml` names
+  `cargo` (`tests/ci.rs:71-81`); they do not count jobs. Either way, a `cargo test --test action`
+  line in `ci.yml` would fail them.)
 - **19.2 — The Windows job proves `7z` too.** A stand-in `.zip` goes through `download.sh`'s real
   extraction path with the runner's `7z`, not only through the checksum step.
 - **19.3 — Release checks read the version.** `preflight.sh` and its version and tag checks read
@@ -121,13 +124,16 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
 
 - [ ] AC1 — `action/download.sh` hashes the archive from standard input in both branches, so no
   file name reaches `sha256sum` or `shasum`: each of the two hash lines reads the archive with
-  `<` and names no file argument. (checked by: `grep -nE 'sha256sum|shasum -a 256'
-  action/download.sh`, whose two hash lines each contain `< "$work/$archive"`; and AC2)
+  `<` and names no file argument. (checked by: `grep -cF '< "$work/$archive"' action/download.sh` prints `2`, and
+  `grep -nE '(sha256sum|shasum -a 256) "' action/download.sh` prints nothing; and AC2)
 - [ ] AC2 — A new stand-in case in `tests/action.rs` runs `download.sh` for `Windows/X64` with a
   `RUNNER_TEMP` whose path contains a backslash, on Linux as well as on Windows. It passes with
   the fixed script, through the `sha256sum` branch and through the `shasum -a 256` branch. Run
-  once with `action/download.sh` replaced by `git show v0.1.0:action/download.sh`, it fails, and
-  the failure message contains `does not match SHA256SUMS` and `got \`. (checked by: the new test,
+  once with `action/download.sh` replaced by `git show v0.1.0:action/download.sh`, its
+  `sha256sum` branch fails, and the failure message contains `does not match SHA256SUMS` and
+  `got \`; what 0.1.0's `shasum -a 256` branch does with such a path is recorded, not required.
+  On a host with no `shasum`, the test says that branch was not run, and the Build notes record
+  on which hosts each branch ran. (checked by: the new test,
   name chosen in the plan; the run against 0.1.0's script done once during the build, its output
   recorded in this spec's Build notes, not committed)
 - [ ] AC3 — The stand-in `.zip` of the Windows case is a real zip archive with the layout of
@@ -140,7 +146,8 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   `runs-on: windows-2025`, the same `on:` block as `ci.yml` (every pull request and every push to
   `main`), top-level `permissions:` of exactly `contents: read`, every action pinned to a full
   commit SHA with its version as a comment, `persist-credentials: false` on its checkout, no
-  `continue-on-error` and no `if:`, and exactly one line naming `cargo`, which runs
+  `continue-on-error`, no `if:` and no `secrets` (as `tests/ci.rs::no_secrets_read_only` requires of
+  `ci.yml`), and exactly one line naming `cargo`, which runs
   `tests/action.rs` and nothing else (19.1). (checked by: a new test in `tests/ci.rs` or
   `tests/action.rs`, name chosen in the plan, with a rejected variant for each rule as item 12's
   checks have; `tests/release.rs::every_workflow_pinned` and
@@ -156,13 +163,14 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   The gate job of `ci.yml` passes on the same commit. (checked by: both runs, linked in this spec)
 - [ ] AC7 — `ci.yml` is unchanged and item 12's checks still pass: `git diff main --
   .github/workflows/ci.yml` is empty and `cargo test --test ci` passes. (checked by: command)
-- [ ] AC8 — `scripts/release/` names no version: `git grep -nF '0.1.0' -- scripts/release` prints
-  nothing. `preflight.sh` reads the version from `Cargo.toml` and checks that no tag
+- [ ] AC8 — `scripts/release/` names no version: `git grep -nE '0[._]1[._]0' -- scripts/release`
+  prints nothing (this also catches the function name `version_is_0_1_0`, `preflight.sh:34,76`). `preflight.sh` reads the version from `Cargo.toml` and checks that no tag
   `v<version>` exists locally or on `origin`; the check names it prints include that version
   (19.3). (checked by: the `git grep`; step 1's preflight log, whose `PASS:` lines name `0.1.1`)
 - [ ] AC9 — `Cargo.toml`'s `version` is `0.1.1`, `Cargo.lock` agrees, and
-  `VERIFY_CARGO_FLAGS=--locked bash .claude/scripts/verify.sh` passes on R. (checked by: step 1's
-  preflight log; CI on R)
+  `VERIFY_CARGO_FLAGS=--locked bash .claude/scripts/verify.sh` passes on R; on R's push to `main`,
+  both `ci.yml`'s gate and the Windows workflow end `success`. (checked by: step 1's preflight
+  log, and step 1's `gh run list` for each of the two workflows, recorded in this spec)
 - [ ] AC10 — The README's known-issue note is gone: `grep -c 'Known issue' README.md` prints `0`
   (19.4). (checked by: command)
 
@@ -174,7 +182,9 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
 - [ ] AC12 — (item 17's AC3, for 0.1.1) The GitHub Release `v0.1.1` is published with the four
   archives and `SHA256SUMS`; every archive passes `sha256sum -c SHA256SUMS`; crates.io answers 200
   for ontoform 0.1.1; and the `.cargo_vcs_info.json` of the published `ontoform-0.1.1.crate` names
-  `git rev-parse 'v0.1.1^{commit}'`. (checked by: item 17's AC3 commands with `0.1.1`, output
+  `git rev-parse 'v0.1.1^{commit}'`. The published release's title and notes are recorded in this
+  spec, and any benchmark number in them names model, date, run count and cache. (checked by:
+  item 17's AC3 commands with `0.1.1`, and `gh release view v0.1.1 --json name,body`, output
   pasted into this spec)
 - [ ] AC13 — (item 17's AC5) For steps 2, 4 and 5, the output of the check run right before the
   step is recorded in this spec, with date and commit (19.5). (checked by: those records)
@@ -195,8 +205,9 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   `git rev-parse 'v0.1.1^{commit}'` with ` # v0.1.1` after it, its comment line names `v0.1.1`,
   and its `version:` input is `0.1.1`; `example_pinned_to_release` and
   `no_placeholder_sha_outside_example` pass (19.4). (checked by:
-  `tests/release.rs::example_pinned_to_release`; `grep -n 'v0.1.1\|version: 0.1.1'
-  examples/github-action/ontology-diff.yml`; item 17's AC4 comparison command with `v0.1.1`)
+  `tests/release.rs::example_pinned_to_release`; `grep -c '0\.1\.0'
+  examples/github-action/ontology-diff.yml` prints `0` and `grep -c '0\.1\.1'` on it prints `3`
+  (the comment, the `uses:` line, the `version:` input); item 17's AC4 comparison command with `v0.1.1`)
 - [ ] AC17 — After the release `v0.1.1` is public, the v0.1.0 release notes hold a line linking to
   `https://github.com/DKDVE/ontoform/releases/tag/v0.1.1` (19.4). (checked by:
   `gh release view v0.1.0 --json body --jq .body | grep -F 'releases/tag/v0.1.1'`, output in this
@@ -205,7 +216,7 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
 ## Constraints from CLAUDE.md
 
 - **Workflow:** Claude never pushes, merges or opens a pull request, and may not run
-  `cargo publish` (`.claude/settings.json`); the person tags, publishes, edits the GitHub
+  `cargo publish` (`.claude/settings.json:23`); the person tags, publishes, edits the GitHub
   releases and runs the five-runner check (19.5, as item 17's 17.3 and 17.8).
 - **Status gates:** no code, and none of the person's release steps, before this spec's
   `Plan approved` (item 17's 17.9, carried by 19.5).
@@ -234,7 +245,7 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   (item 17, AC3), that request answers 200, so preflight fails on 0.1.1 whatever else is right.
   See Open question 2.
 - **The script tests may not run on Windows as written.** `run_script` joins the stub directory
-  and the host `PATH` with `:` (`tests/action.rs:767`), while a Windows `PATH` uses `;`; it runs
+  and the host `PATH` with `:` (`tests/action.rs:768`), while a Windows `PATH` uses `;`; it runs
   `chmod` (`tests/action.rs:752-756`) and `Command::new("bash")` (`tests/action.rs:761`), and which
   `bash` that finds on a Windows runner, Git Bash or another, is not established here;
   `release_dir` builds archives with `tar` and hashes them with `sha256sum`
@@ -247,6 +258,9 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   in the same way only if the runner fetches the Action without that conversion; the 0.1.0 run
   did reach the checksum line (`docs/specs/17-release-0-1-0.md:810-814`), so the scripts ran
   there. Plan question (Open question 3).
+- **`shasum` may be missing.** `download.sh` uses `shasum -a 256` only when `sha256sum` is absent
+  (`action/download.sh:69-72`). Whether Git Bash on `windows-2025` has `shasum`, and how a test
+  reaches that branch where `sha256sum` exists, is not established here (Open question 3).
 - **Hashing from stdin on Windows.** The fix relies on `sha256sum` and `shasum` reading standard
   input as bytes on Git Bash. AC3's CR LF pair and AC6 check it on the runner; AC15 checks it on
   the real archive.
@@ -263,7 +277,7 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   ran on Windows in 0.1.0's check; AC3, AC6 and AC15 are the first proof.
 - **The release workflow titles the release with the tag** (`.github/workflows/release.yml:109`,
   `--title "$TAG"`); for 0.1.0 the person retitled it and wrote its notes by hand
-  (`docs/specs/17-release-0-1-0.md:684-694`, Deviation 2). 0.1.1's title and notes are the
+  (`docs/specs/17-release-0-1-0.md:684-692`, Deviation 2). 0.1.1's title and notes are the
   person's, before step 5's publish.
 - **The v0.1.0 notes already promise 0.1.1:** their last paragraph says "Fixed in 0.1.1" (GitHub
   API, read 2026-12-28). AC17 adds the link; whether that paragraph is otherwise changed is the
@@ -290,8 +304,12 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
    not check.
 3. (plan stage) How `tests/action.rs` runs on `windows-2025`: the `PATH` separator, `chmod`,
    which `bash` is used, the line endings of `action/*.sh` on checkout, how the stand-in `.zip` is
-   built on each host (`7z` where present, the stub elsewhere), and whether the job builds with
-   `--no-default-features` (Risks).
+   built on each host without a new dependency (AC14 allows `Cargo.lock` no other change, so a
+   host tool such as `zip` or `7z`, or fixed bytes), how it is extracted on each host (the
+   runner's `7z` on Windows, AC3; the stub elsewhere, which must then unzip, a new host
+   requirement for the module doc, `tests/action.rs:5-6`), how the `shasum -a 256` branch is
+   reached on a host that has `sha256sum` (`action/download.sh:69` prefers it) and whether `shasum`
+   exists on each host, and whether the job builds with `--no-default-features` (Risks).
 4. (plan stage) The new workflow file's name, and whether it uses a Rust cache action as `ci.yml`
    does (`.github/workflows/ci.yml:32`), which decides whether AC5 records a warm run.
 
