@@ -134,10 +134,12 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
 
 **The fix and its tests (Stage A).**
 
-- [ ] AC1 — `action/download.sh` hashes the archive from standard input in both branches, so no
+- [x] AC1 — `action/download.sh` hashes the archive from standard input in both branches, so no
   file name reaches `sha256sum` or `shasum`: each of the two hash lines reads the archive with
   `<` and names no file argument. (checked by: `grep -cE '< ?"\$work/\$archive"' action/download.sh` prints `2`, and
   `grep -nE '(sha256sum|shasum -a 256) "' action/download.sh` prints nothing; and AC2)
+  Met (Build notes, S8): the greps print `2` and nothing; `download_hash_ignores_backslash_path`
+  also asserts at run time that the hash tool got no argument.
 - [ ] AC2 — A new stand-in case in `tests/action.rs` runs `download.sh` for `Windows/X64` with a
   `RUNNER_TEMP` whose path contains a backslash, on Linux as well as on Windows. It passes with
   the fixed script, through the `sha256sum` branch and through the `shasum -a 256` branch. Run
@@ -154,7 +156,7 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   differ. In the Windows job, `download.sh` extracts it with the runner's own `7z`, not the stub,
   and the test fails there if the stub ran (19.2). (checked by: the new test or `download_cases`,
   name chosen in the plan; the Windows job's log from AC6)
-- [ ] AC4 — A workflow file under `.github/workflows/`, separate from `ci.yml`, has one job on
+- [x] AC4 — A workflow file under `.github/workflows/`, separate from `ci.yml`, has one job on
   `runs-on: windows-2025`, the same `on:` block as `ci.yml` (every pull request and every push to
   `main`), top-level `permissions:` of exactly `contents: read`, every action pinned to a full
   commit SHA with its version as a comment, `persist-credentials: false` on its checkout, no
@@ -173,7 +175,7 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
 - [ ] AC6 — On a pull request of this item, the Windows job passes, with every test of
   `tests/action.rs` passed and none ignored, and its log shows AC2's and AC3's cases running.
   The gate job of `ci.yml` passes on the same commit. (checked by: both runs, linked in this spec)
-- [ ] AC7 — `ci.yml` is unchanged and item 12's checks still pass: `git diff main --
+- [x] AC7 — `ci.yml` is unchanged and item 12's checks still pass: `git diff main --
   .github/workflows/ci.yml` is empty and `cargo test --test ci` passes. (checked by: command)
 - [ ] AC8 — `scripts/release/` names no version: `git grep -nE '0[._]1[._]0' -- scripts/release`
   prints nothing (this also catches the function name `version_is_0_1_0`, `preflight.sh:34,76`).
@@ -194,7 +196,7 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   `VERIFY_CARGO_FLAGS=--locked bash .claude/scripts/verify.sh` passes on R; on R's push to `main`,
   both `ci.yml`'s gate and the Windows workflow end `success`. (checked by: step 1's preflight
   log, and step 1's `gh run list` for each of the two workflows, recorded in this spec)
-- [ ] AC10 — The README's known-issue note is gone: `grep -c 'Known issue' README.md` prints `0`
+- [x] AC10 — The README's known-issue note is gone: `grep -c 'Known issue' README.md` prints `0`
   (19.4). (checked by: command)
 
 **The release (Stages B to E).**
@@ -822,3 +824,80 @@ Stage E:
   in them names model, date, run count and cache.
 - **`BASH_ENV` in the `shasum` case** is honoured by non-interactive `bash` only; `download.sh`
   is run as `bash <script>` (`tests/action.rs:761`), which is non-interactive.
+
+### Build notes
+
+Recorded by Claude on 2026-12-28 on `feat/19-release-0-1-1` (Stage A, S1 to S8).
+
+**Commits.** S1 `556040a` (in progress); S2 `b869205` (`download.sh` from stdin, AC2's test,
+the `BASH_ENV` hook and the logging wrappers); S3 `312a937` (Windows harness, zip writer, CR
+check); S4 `79260c9` (`action-windows.yml`, its checks); S5 `7fe07c0` (preflight and its two
+scripts); S6 `bea30e1` (19.6's pin rule); S7 `330b611` (0.1.1, README note removed); S8
+`97f7c5f` (the rust-reviewer's suggestions) and this record.
+
+**AC2 against 0.1.0's script** (S2, before the fix; Linux, this machine, GNU coreutils).
+`git diff --exit-code --stat v0.1.0 -- action/download.sh` exited 0, so the script run was
+0.1.0's. The new test failed on the `sha256sum` branch:
+
+```text
+::error::ontoform: ontoform-0.1.1-x86_64-pc-windows-msvc.zip does not match SHA256SUMS (expected ab9302eb52c6fc82665f3ec61bd19d074f2a1de8c235c76c825e008d79b75b66, got \ab9302eb52c6fc82665f3ec61bd19d074f2a1de8c235c76c825e008d79b75b66)
+sha256sum /tmp/.tmpd7fBFp/run\ner/ontoform-download/ontoform-0.1.1-x86_64-pc-windows-msvc.zip
+```
+
+0.1.0's `shasum -a 256` branch, run alone by a temporary edit of the test (reverted, not
+committed), failed the same way: Perl's `shasum` escapes the name too.
+
+```text
+::error::ontoform: ontoform-0.1.1-x86_64-pc-windows-msvc.zip does not match SHA256SUMS (expected 7c3a0bfb15e6f44f2b54065a15716887705e9d358835ccdd1655101bb55c1862, got \7c3a0bfb15e6f44f2b54065a15716887705e9d358835ccdd1655101bb55c1862)
+shasum -a 256 /tmp/.tmprenZXZ/run\ner/ontoform-download/ontoform-0.1.1-x86_64-pc-windows-msvc.zip
+```
+
+After the fix, on Linux, both branches pass: `sha256sum branch ran: sha256sum` and
+`shasum -a 256 branch ran: shasum -a 256`. Which branches run on Windows is recorded from the
+Windows job's log (A5).
+
+**Deviations from the plan.**
+- S2: GNU `tar` unescapes backslashes in `-C`'s argument, so with AC2's `run\ner` the old stub
+  `7z` (`tar -xzf … -C <dir>`) failed after the hash passed. S2 changed the stub to `cd` into
+  the directory; S3 replaced it with `unzip`, as planned. `download.sh`'s own `tar -C` for the
+  Unix targets never sees a backslash `RUNNER_TEMP` on a real runner, so it is not changed.
+- S3: `download_windows_zip_extracts` was written in the same commit as the zip writer, not run
+  failing first against the tar-based stand-in.
+- S4: the Windows workflow's rejected variants are in a test of their own,
+  `tests/ci.rs::windows_checks_reject_bad_workflows`, not added to `checks_reject_bad_workflows`;
+  its "good" text is the committed file.
+- S2: on Windows, AC2's `RUNNER_TEMP` is `<temporary directory>\runner`, asserted to contain `\`.
+- S8 (rust-reviewer): `version-newer.sh` accepts at most 9 digits per component (a case added),
+  and the crates.io check uses `curl --max-time 30`.
+
+**Gate and review.** `bash .claude/scripts/verify.sh`: `verify: all checks passed (fmt, clippy,
+tests, check build, export build, diff build, shipped trees, serve build, MSRV, codes, replay)`,
+before and after S8's commit. The rust-reviewer on `git diff main...HEAD`: no blocking issue;
+its suggestions applied in `97f7c5f` (listed above, plus: the hash case asserts the tool got
+no argument; the zip's directory entry is checked by the header after it; the wrappers and the
+`BASH_ENV` hook use Git Bash paths; the `if:` variant keeps its indentation).
+
+**Criteria.** Met and ticked: AC1, AC4 (`tests/ci.rs::windows_workflow_shape`,
+`windows_checks_reject_bad_workflows`, `tests/release.rs::every_workflow_pinned`,
+`contents_write_only_in_release`), AC7 (`git diff main -- .github/workflows/ci.yml` empty,
+`cargo test --test ci` 6 passed), AC10 (`grep -c 'Known issue' README.md` prints `0`).
+Proven in part, not ticked:
+- AC2: passes on Linux on both branches; the Windows half waits for the Windows job (A4).
+- AC3, AC5, AC6: wait for the Windows runs (A4, A5).
+- AC8: `git grep -nE '0[._]1[._]0' -- scripts/release` prints nothing; the `PASS:` lines naming
+  `0.1.1` wait for step 1.
+- AC8a: `version_newer_cases` and `crates_io_check_cases` pass, and
+  `git grep -n 'name_free_on_crates_io\|crate name free' -- scripts/release` prints nothing;
+  step 1's log is still to come.
+- AC9: version 0.1.1 and `Cargo.lock` agree (`git diff main -- Cargo.lock` is ontoform's version
+  line only); the run on R waits for Stage B.
+- AC16a: `example_pin_rule_cases` passes and `example_pinned_to_release` passes here
+  (`Cargo.toml` 0.1.1, newest local tag `v0.1.0` at `85377ca`); "on R and in CI" waits for merge 1.
+- AC11 to AC17: Stages B to E.
+
+Status stays `In progress` (A4, A5 and the release stages are open).
+
+**Next, the person (A4).** Push `feat/19-release-0-1-1`, open its pull request, and send Claude
+the URL of the first `Action scripts on Windows` run (the cold run) and, after it passes, of a
+re-run of that job (the warm run). Claude then reads the gate run, records AC3, AC5 and AC6, and
+sets the measured timeout (A5, S9).
