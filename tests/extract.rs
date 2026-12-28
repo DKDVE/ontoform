@@ -579,10 +579,7 @@ async fn no_call_bypasses_cache() {
         .expect("replay");
     assert_eq!(failing.calls(), 0);
     assert_eq!(extraction.live_calls, 0);
-    assert_eq!(
-        extraction.draft,
-        std::fs::read_to_string(acme_fixture("expected.toml")).expect("read draft")
-    );
+    assert_matches_acme_draft(extraction.draft.as_bytes());
     assert_eq!(
         std::fs::read(acme_fixture("cache.jsonl")).expect("read cache"),
         before
@@ -2257,6 +2254,191 @@ fn acme_fixture(name: &str) -> std::path::PathBuf {
     fixture("acme").join(name)
 }
 
+/// The committed ACME draft's bytes: the only read of that fixture used for comparing (spec 18,
+/// AC2).
+fn acme_draft_bytes() -> Vec<u8> {
+    std::fs::read(acme_fixture("expected.toml")).expect("read draft")
+}
+
+/// The start of the draft's line 2, before the version value.
+const VERSION_PREFIX: &[u8] = b"# ontoform-version: ";
+
+/// `text` with the version value on line 2 replaced by `<version>`, or an error naming `side`
+/// when line 2 is not exactly the prefix, a non-empty value of SemVer bytes and `\n`.
+fn without_version(text: &[u8], side: &str) -> Result<Vec<u8>, String> {
+    let mut lines = text.split_inclusive(|&b| b == b'\n');
+    let (Some(first), Some(second)) = (lines.next(), lines.next()) else {
+        return Err(format!("{side}: fewer than two lines"));
+    };
+    let value = second
+        .strip_prefix(VERSION_PREFIX)
+        .and_then(|rest| rest.strip_suffix(b"\n"))
+        .filter(|value| {
+            !value.is_empty()
+                && value
+                    .iter()
+                    .all(|&b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-'))
+        });
+    if value.is_none() {
+        return Err(format!(
+            "{side}: line 2 is not a version line: {:?}",
+            String::from_utf8_lossy(second)
+        ));
+    }
+    let rest: Vec<u8> = lines.flatten().copied().collect();
+    Ok([first, VERSION_PREFIX, b"<version>\n", &rest].concat())
+}
+
+/// Spec 18, 18.1: `actual` equals `expected` byte for byte, except for the version value on
+/// line 2. On a difference, the error names the first differing line and quotes both.
+fn same_but_version(actual: &[u8], expected: &[u8]) -> Result<(), String> {
+    let actual = without_version(actual, "actual")?;
+    let expected = without_version(expected, "expected")?;
+    if actual == expected {
+        return Ok(());
+    }
+    let (a, e) = (byte_lines(&actual), byte_lines(&expected));
+    let index = (0..a.len().max(e.len()))
+        .find(|&i| a.get(i) != e.get(i))
+        .unwrap_or(0);
+    let quote = |line: Option<&Vec<u8>>| {
+        line.map_or("(none)".to_owned(), |l| {
+            format!("{:?}", String::from_utf8_lossy(l))
+        })
+    };
+    Err(format!(
+        "line {} differs: actual {}, expected {}",
+        index + 1,
+        quote(a.get(index)),
+        quote(e.get(index))
+    ))
+}
+
+/// Panics unless `actual` is the committed ACME draft but for the version value on line 2.
+fn assert_matches_acme_draft(actual: &[u8]) {
+    if let Err(difference) = same_but_version(actual, &acme_draft_bytes()) {
+        panic!("the draft differs from the committed ACME draft: {difference}");
+    }
+}
+
+/// The draft's lines, each with its `\n`.
+fn byte_lines(text: &[u8]) -> Vec<Vec<u8>> {
+    text.split_inclusive(|&b| b == b'\n')
+        .map(<[u8]>::to_vec)
+        .collect()
+}
+
+/// Spec 18, AC3: the shared comparison ignores only the version value on line 2. Every other
+/// byte, the rest of line 2 and every line ending included, is compared.
+#[test]
+fn only_the_version_value_is_ignored() {
+    let fixture = acme_draft_bytes();
+    let lines = byte_lines(&fixture);
+    assert!(lines.len() > 6);
+    let join = |lines: &[Vec<u8>]| lines.concat();
+    let with_line = |index: usize, line: &[u8]| {
+        let mut changed = lines.clone();
+        changed[index] = line.to_vec();
+        join(&changed)
+    };
+    let mut failing: Vec<(String, Vec<u8>)> = Vec::new();
+
+    // A middle byte of each header line other than line 2.
+    for index in [0, 2, 3, 4] {
+        let mut line = lines[index].clone();
+        let middle = line.len() / 2;
+        line[middle] = if line[middle] == b'x' { b'y' } else { b'x' };
+        failing.push((
+            format!("line {} changed", index + 1),
+            with_line(index, &line),
+        ));
+    }
+    // One body byte: the last byte before the final `\n`.
+    let mut body = fixture.clone();
+    let last = body.len() - 2;
+    body[last] = if body[last] == b'x' { b'y' } else { b'x' };
+    failing.push(("body byte changed".to_owned(), body));
+    // Line 2 outside the version value.
+    let version_line = String::from_utf8(lines[1].clone()).expect("utf-8");
+    failing.push((
+        "prefix misspelled".to_owned(),
+        with_line(1, version_line.replace("version", "verison").as_bytes()),
+    ));
+    failing.push((
+        "space after the colon removed".to_owned(),
+        with_line(1, version_line.replacen(": ", ":", 1).as_bytes()),
+    ));
+    failing.push((
+        "empty version value".to_owned(),
+        with_line(1, b"# ontoform-version: \n"),
+    ));
+    // Line 2 removed, doubled, and an extra header line.
+    let mut removed = lines.clone();
+    removed.remove(1);
+    failing.push(("line 2 removed".to_owned(), join(&removed)));
+    let mut doubled = lines.clone();
+    doubled.insert(2, b"# ontoform-version: 0.0.0\n".to_vec());
+    failing.push(("version line doubled".to_owned(), join(&doubled)));
+    let mut extra = lines.clone();
+    extra.insert(5, b"# extra\n".to_vec());
+    failing.push(("extra header line".to_owned(), join(&extra)));
+    // CRLF on each line in turn.
+    for (index, line) in lines.iter().enumerate() {
+        let Some(stripped) = line.strip_suffix(b"\n") else {
+            continue;
+        };
+        let crlf = [stripped, b"\r\n"].concat();
+        failing.push((
+            format!("CRLF on line {}", index + 1),
+            with_line(index, &crlf),
+        ));
+    }
+
+    for (case, text) in &failing {
+        assert!(
+            same_but_version(text, &fixture).is_err(),
+            "{case}: compared as equal"
+        );
+        // A malformed line 2 is refused on either side.
+        assert!(
+            same_but_version(&fixture, text).is_err(),
+            "{case}, swapped: compared as equal"
+        );
+    }
+    // Each kind of case fails for its own reason.
+    let reason = |case: &str| {
+        let (_, text) = failing
+            .iter()
+            .find(|(name, _)| name == case)
+            .unwrap_or_else(|| panic!("no case {case}"));
+        same_but_version(text, &fixture).expect_err(case)
+    };
+    for case in ["prefix misspelled", "line 2 removed", "CRLF on line 2"] {
+        assert!(
+            reason(case).starts_with("actual: line 2 is not a version line"),
+            "{case}: {}",
+            reason(case)
+        );
+    }
+    assert!(
+        same_but_version(&fixture, &with_line(1, b"# ontoform-version: \n"))
+            .expect_err("empty value, expected side")
+            .starts_with("expected: line 2 is not a version line")
+    );
+    assert!(reason("version line doubled").starts_with("line 3 differs"));
+    assert!(reason("extra header line").starts_with("line 6 differs"));
+    assert!(reason("line 1 changed").starts_with("line 1 differs"));
+
+    assert_eq!(same_but_version(&fixture, &fixture), Ok(()));
+    for version in ["0.1.1", "10.20.30-rc.1+build.5"] {
+        let bumped = with_line(1, format!("# ontoform-version: {version}\n").as_bytes());
+        assert_eq!(same_but_version(&bumped, &fixture), Ok(()), "{version}");
+        if version == "0.1.1" {
+            assert_eq!(same_but_version(&fixture, &bumped), Ok(()), "swapped");
+        }
+    }
+}
+
 /// The model named in the committed ACME draft's header.
 fn acme_model() -> String {
     let draft = std::fs::read_to_string(acme_fixture("expected.toml")).expect("read draft");
@@ -2290,8 +2472,8 @@ async fn acme_replay() -> (ontoform::extract::Extraction, tempfile::TempDir) {
 }
 
 /// AC1: the binary, with no API key and no `--record`, replays the committed ACME cache to a
-/// draft byte-identical to the committed one, which names exactly the two sampled columns; the
-/// cache is unchanged.
+/// draft byte-identical to the committed one but for the version value on line 2 (spec 18),
+/// which names the running version and exactly the two sampled columns; the cache is unchanged.
 #[test]
 fn acme_draft_replays_offline() {
     let before = std::fs::read(acme_fixture("cache.jsonl")).expect("read cache");
@@ -2317,11 +2499,14 @@ fn acme_draft_replays_offline() {
     let (code, stderr) = code_and_stderr(&run);
     assert_eq!(code, 0, "{stderr}");
     let written = std::fs::read(&output).expect("draft");
-    assert_eq!(
-        written,
-        std::fs::read(acme_fixture("expected.toml")).expect("read draft")
-    );
+    assert_matches_acme_draft(&written);
     let text = String::from_utf8(written).expect("utf-8");
+    // Spec 18, AC4: line 2 names the running version. After the byte comparison, which rules
+    // out a CRLF that `lines()` would drop.
+    assert_eq!(
+        text.lines().nth(1),
+        Some(concat!("# ontoform-version: ", env!("CARGO_PKG_VERSION")))
+    );
     let line = text
         .lines()
         .find_map(|l| l.strip_prefix(ontoform::extract::SAMPLE_VALUES_PREFIX))
