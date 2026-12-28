@@ -82,7 +82,8 @@ running version into the header.
   comparison through one shared comparison, and no other comparison with that fixture remains in
   them. (checked by: command, `grep -n 'acme_fixture("expected.toml")' tests/extract.rs`, which
   lists only the shared comparison and the two readers that do not compare, `acme_model` and
-  `acme_draft_passes_check`; the plan names the comparison)
+  `acme_draft_passes_check`; and `grep -n '<comparison>(' tests/extract.rs`, which lists a call
+  in each of the two tests; the plan names the comparison)
 - [ ] AC3 — That shared comparison fails on each of these changes to a copy of the fixture's text:
   one byte of each of header lines 1, 3, 4 and 5; one body byte; line 2 removed; a second
   `# ontoform-version:` line added; an extra header line added; the line ending of a line other
