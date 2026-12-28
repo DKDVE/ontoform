@@ -456,7 +456,6 @@ fn no_placeholder_sha_outside_example() {
 /// Open question 5, P9: the example pins the Action to the commit of the release of
 /// `Cargo.toml`'s version.
 #[test]
-#[ignore = "un-ignored by the pin commit after the v0.1.0 tag (spec 07, P9)"]
 fn example_pinned_to_release() {
     let manifest = read(&Path::new(ROOT).join("Cargo.toml"));
     let version = manifest
