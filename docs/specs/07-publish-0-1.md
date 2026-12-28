@@ -88,7 +88,7 @@ Decisions of the person (2026-12-27, third round):
 
 ## Acceptance criteria
 
-- [ ] AC1 — `cargo package` succeeds (it builds and verifies the same archive that would be
+- [x] AC1 — `cargo package` succeeds (it builds and verifies the same archive that would be
   published), and `cargo package --list` contains no file larger than 1 MB, nothing under
   `bench/` and no library target (07.1, 07.4). A person also runs `cargo publish --dry-run`,
   which Claude may not run (`.claude/settings.json:23`). (checked by: those commands; their
@@ -144,7 +144,8 @@ shipped builds" and `metadata_features_licences`), AC9
 (`tests/readme.rs::results_replay_from_readme_command` through `scripts/release/replay-check.sh`,
 and `tests/readme.rs::readme_commands_are_locked`). Not met yet: AC1 (`package-check.sh` passes;
 it waits on the person's `cargo publish --dry-run`), AC2 (`install-check.sh` needs a Docker
-daemon, which this machine does not run).
+daemon, which this machine does not run). (2026-12-28.) AC1 met: `package-check.sh` and the
+person's `cargo +1.97.1 publish --dry-run --locked` (Measurements). AC2 still not met.
 
 ## Constraints from CLAUDE.md
 
@@ -702,11 +703,44 @@ unpacked manifest has no `[lib]`, `[[test]]` or `[[bench]]`. Files: `.cargo_vcs_
 outside `src/` (`src/check/mod.rs:131`, `src/extract/leak.rs:49`); both are in `#[cfg(test)]`
 code, which the published binary never compiles.
 
-**`cargo +1.97.1 publish --dry-run --locked` (AC1):** _not run; the person runs it and pastes
-its output here._
+**`cargo +1.97.1 publish --dry-run --locked` (AC1)**, run by the person on 2026-12-28 at
+`583c692`; the log (`/tmp/dry-run.log`), recorded by Claude from that file:
+
+```text
+    Updating crates.io index
+   Packaging ontoform v0.1.0 (/root/ontoform)
+warning: ignoring library `ontoform` as `src/lib.rs` is not included in the published package
+warning: ignoring test `action` as `tests/action.rs` is not included in the published package
+warning: ignoring test `check` as `tests/check.rs` is not included in the published package
+warning: ignoring test `ci` as `tests/ci.rs` is not included in the published package
+warning: ignoring test `diff` as `tests/diff.rs` is not included in the published package
+warning: ignoring test `eval` as `tests/eval.rs` is not included in the published package
+warning: ignoring test `export` as `tests/export.rs` is not included in the published package
+warning: ignoring test `extract` as `tests/extract.rs` is not included in the published package
+warning: ignoring test `harness` as `tests/harness.rs` is not included in the published package
+warning: ignoring test `manifest` as `tests/manifest.rs` is not included in the published package
+warning: ignoring test `readme` as `tests/readme.rs` is not included in the published package
+warning: ignoring test `release` as `tests/release.rs` is not included in the published package
+warning: ignoring test `serve` as `tests/serve.rs` is not included in the published package
+warning: ignoring benchmark `check` as `benches/check.rs` is not included in the published package
+warning: ignoring benchmark `serve` as `benches/serve.rs` is not included in the published package
+    Updating crates.io index
+    Packaged 69 files, 795.9KiB (202.7KiB compressed)
+   Verifying ontoform v0.1.0 (/root/ontoform)
+   Compiling ontoform v0.1.0 (/root/ontoform/target/package/ontoform-0.1.0)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 04s
+   Uploading ontoform v0.1.0 (/root/ontoform)
+warning: aborting upload due to dry run
+```
+
+The archive builds and verifies on 1.97.1 and stops before the upload. It is 4.9 KiB larger
+uncompressed than at `1361401` (791.0 KiB) because the README grew in `66b9263`; the file count
+is the same.
 
 **Install check (AC2, P4):** _not run._ This machine has the Docker client but no running daemon
-(`docker info` fails), so `scripts/release/install-check.sh` stops with "Docker is needed and its
+(`docker info` fails). Checked again on 2026-12-28: Docker Desktop runs on the Windows host
+(`/mnt/wsl/docker-desktop` exists), but no socket reaches this WSL distro (no
+`/var/run/docker.sock`), as when Docker Desktop's WSL integration is off for it. So `scripts/release/install-check.sh` stops with "Docker is needed and its
 daemon does not answer". The script uses the full `rust:1.97.1` image, pinned as
 `rust:1.97.1@sha256:b1b3c9c0d921d7fa0a6d1f9ec7e4eab87f8c8ec97644c3d791450f131dec813f`, not
 `-slim`: the default build compiles `aws-lc-sys` with `cc` (`cargo tree -e normal,build` lists
@@ -727,6 +761,13 @@ Fail, as expected before the merge: `HEAD` is not `origin/main` (`origin/main` i
 Fail, needing the person: the install check (AC2; no Docker daemon on this machine), and
 dag-agent's README on its default branch does not yet state that cache-key derivation changes
 only in a minor version (decision 1; a separate change in the dag-agent repository).
+
+Run again on 2026-12-28 at `583c692`, after dag-agent's policy was merged into its `master`
+(README line 171). Pass: clean tree; version is 0.1.0; no tag `v0.1.0` locally or on `origin`;
+the gate with `--locked`, on stable 1.101.0; the package check (AC1); the replay check (AC9); the
+crate name free on crates.io; dag-agent states its key-derivation policy. Fail: `HEAD` is not
+`origin/main` (`3e16bf9`), as expected before the merge; the install check (AC2; no Docker
+daemon reachable, see above).
 
 ### Build notes
 
@@ -773,3 +814,6 @@ Recorded 2026-12-27, during the build.
    workflows by path; `package-check.sh` creates `target/` before logging into it;
    `measure-size.sh` and the AC8 step use an empty-array form that bash 3.2 accepts; the AC8
    `cargo tree` runs use `--locked` when the gate does.
+9. **Stable 1.101.0** (2026-12-28, reported by the person and seen in the second preflight run):
+   the full gate passes locally on stable 1.101.0, the release that added clippy's
+   `unnecessary_box_pin` lint. The P1 and Step 11 timings above were taken on stable 1.100.1.
