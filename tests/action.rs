@@ -804,7 +804,7 @@ fn native_path(text: &str) -> PathBuf {
 fn hash_wrapper(logged: &str, host: &Path) -> String {
     format!(
         "#!/usr/bin/env bash\nprintf '{logged} %s\\n' \"$*\" >>\"$STUB_LOG\"\nexec '{}' \"$@\"\n",
-        host.display()
+        unix_form(host)
     )
 }
 
@@ -908,7 +908,7 @@ fn run_script(script: &str, env: &[(&str, &str)]) -> Outcome {
         .env("GITHUB_REPOSITORY", "owner/repo")
         .envs(env.iter().copied());
     if hide {
-        command.env("BASH_ENV", &hook);
+        command.env("BASH_ENV", unix_form(&hook));
     }
     // Native Windows programs, such as 7z.exe, may need these (spec 19, answer 3).
     if cfg!(windows) {
@@ -1610,10 +1610,7 @@ fn download_hash_ignores_backslash_path() {
     let runner = runner.display().to_string();
     assert!(runner.contains('\\'), "{runner}");
     let has_shasum = host_tool("shasum").is_some();
-    for (branch, other, hide) in [
-        ("sha256sum", "shasum", false),
-        ("shasum -a 256", "sha256sum", true),
-    ] {
+    for (branch, hide) in [("sha256sum", false), ("shasum -a 256", true)] {
         if hide && !has_shasum {
             println!("shasum branch not run: no shasum on this host");
             continue;
@@ -1643,8 +1640,8 @@ fn download_hash_ignores_backslash_path() {
             .filter(|l| l.starts_with("sha256sum") || l.starts_with("shasum"))
             .collect();
         assert_eq!(hashed.len(), 1, "{branch}: {hashed:?}");
-        assert!(hashed[0].starts_with(branch), "{branch}: {hashed:?}");
-        assert!(!hashed[0].starts_with(other), "{branch}: {hashed:?}");
+        // The branch ran, with no file argument (AC1 at run time).
+        assert_eq!(hashed[0].trim_end(), branch, "{branch}: {hashed:?}");
         println!("{branch} branch ran: {}", hashed[0]);
     }
 }
@@ -1661,8 +1658,9 @@ fn download_windows_zip_extracts() {
     assert!(zip.starts_with(b"PK\x03\x04"), "not a zip archive");
     assert!(zip.windows(2).any(|w| w == b"\r\n"), "no CR LF pair");
     let name = format!("ontoform-0.1.1-{target}");
+    // The directory entry's name is followed directly by the next local header.
     for entry in [
-        format!("{name}/"),
+        format!("{name}/PK\x03\x04"),
         format!("{name}/ontoform.exe"),
         format!("{name}/LICENSE"),
     ] {

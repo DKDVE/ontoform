@@ -257,7 +257,7 @@ fn windows_checks_reject_bad_workflows() {
         ("every test", good.replace(" --test action", " --tests")),
         (
             "an if:",
-            good.replace(&step, &format!("      - if: false\n{}", &step[8..])),
+            good.replace(&step, &format!("      - if: false\n        {}", &step[8..])),
         ),
         (
             "continue-on-error",

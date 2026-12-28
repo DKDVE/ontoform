@@ -618,7 +618,7 @@ fn run_release_script(
 /// numbers per component; no tag yet passes; any malformed tag or version fails.
 #[test]
 fn version_newer_cases() {
-    let cases: [(&str, &str, bool); 14] = [
+    let cases: [(&str, &str, bool); 15] = [
         ("v0.1.0\n", "0.1.1", true),
         ("v0.1.0\n", "0.2.0", true),
         ("v0.1.0\n", "1.0.0", true),
@@ -634,6 +634,7 @@ fn version_newer_cases() {
         ("v0.1.0\nv1.0\n", "1.0.1", false),
         ("v0.1.0\n", "0.1.1-rc.1", false),
         ("v0.1.0\n", "", false),
+        ("v0.1.0\n", "0.1.1234567890", false),
     ];
     for (tags, version, passes) in cases {
         let (code, out) = run_release_script("version-newer.sh", &[version], tags, None, &[]);
