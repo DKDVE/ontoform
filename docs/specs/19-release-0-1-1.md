@@ -1,6 +1,6 @@
 # 19 — Release 0.1.1: the Action's checksum on Windows
 
-**Status:** In progress
+**Status:** Done
 **Backlog item:** 19 · **Depends on:** 17 (its release sequence), 18 (extract fixtures need no edit on a version bump)
 
 Sources cited below: the files of this repository at `main` `de92a3c`;
@@ -220,7 +220,7 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   -- src` is empty, and `git diff v0.1.0 'v0.1.1^{commit}' -- Cargo.lock` changes only ontoform's
   own version line. The stripped release binary is measured with `scripts/release/measure-size.sh`
   on `v0.1.0` and on R, both outputs recorded. (checked by: commands, output in this spec)
-- [ ] AC15 — (item 17's AC2, on 0.1.1) The five-runner check: one workflow run in the test
+- [x] AC15 — (item 17's AC2, on 0.1.1) The five-runner check: one workflow run in the test
   repository, with the Action pinned to `v0.1.1`'s commit and `version: 0.1.1`. On `ubuntu-24.04`,
   `macos-15-intel`, `macos-15` and `windows-2025` the log shows `downloaded ontoform 0.1.1 for
   <target>`, the `cargo install` step skipped and `ontoform 0.1.1`; on `ubuntu-24.04-arm` it shows
@@ -1261,3 +1261,85 @@ pass (the gate now passes `example_pinned_to_release` with `v0.1.1`), and merge 
 window closes**. Then: `git fetch --tags` in any clone. Stage D: copy the example from `main`
 into `DKDVE/ontoform-action-check` with item 17's three changes, on a new branch and pull
 request; the first run of that workflow at 0.1.1 is AC15's. Send Claude the run URL.
+
+### Five-runner check (Stage D, S13)
+
+The person opened pull request
+[DKDVE/ontoform-action-check#2](https://github.com/DKDVE/ontoform-action-check/pull/2), branch
+`test-0.1.1`, head `20bfc41ca8e5bb5e761d28344acf51c37d5bfbdb`, after merge 2
+([DKDVE/ontoform#27](https://github.com/DKDVE/ontoform/pull/27), `main` at `5e7bd27`). The person
+merged that pull request into the test repository's `main` afterwards (`b00598a`, 14:45:19Z); the
+evidence is the pull request's run, and the merge changes nothing in it.
+
+Read by Claude on 2026-12-28, read-only:
+`gh run list --repo DKDVE/ontoform-action-check --branch test-0.1.1` gives one run,
+<https://github.com/DKDVE/ontoform-action-check/actions/runs/52317817331> ("Ontology diff",
+event `pull_request`, head `20bfc41`, `success`, 14:42:19Z to 14:44:00Z), and each job's log was
+fetched with `gh api repos/DKDVE/ontoform-action-check/actions/jobs/<id>/logs`. The workflow at
+`20bfc41` is `main`'s example with item 17's three changes (the five-OS matrix with
+`fail-fast: false` and `timeout-minutes: 15`, `dtolnay/rust-toolchain` on `ubuntu-24.04-arm` only,
+and a final `ontoform --version` step); its Action lines are the example's own:
+`uses: DKDVE/ontoform@1dcccd624aa2943b75eb688793d0957f31393f5d # v0.1.1` and `version: 0.1.1`.
+
+| Job (link) | Image | Time | Install | Log lines |
+|---|---|---|---|---|
+| [ubuntu-24.04](https://github.com/DKDVE/ontoform-action-check/actions/runs/52317817331/job/161804540478) | `ubuntu-24.04` 20261129.29.1 | 10 s | prebuilt; `cargo install` step `skipped` | `downloaded ontoform 0.1.1 for x86_64-unknown-linux-gnu`, `ontoform 0.1.1` |
+| [macos-15-intel](https://github.com/DKDVE/ontoform-action-check/actions/runs/52317817331/job/161804539724) | `macos-15` 20261215.0925.1 | 27 s | prebuilt; `skipped` | `downloaded ontoform 0.1.1 for x86_64-apple-darwin`, `ontoform 0.1.1` |
+| [macos-15](https://github.com/DKDVE/ontoform-action-check/actions/runs/52317817331/job/161804540041) | `macos-15-arm64` 20261215.0602.1 | 12 s | prebuilt; `skipped` | `downloaded ontoform 0.1.1 for aarch64-apple-darwin`, `ontoform 0.1.1` |
+| [windows-2025](https://github.com/DKDVE/ontoform-action-check/actions/runs/52317817331/job/161804540134) | `windows-2025-vs2026` 20261213.340.1 | 21 s | prebuilt; `skipped` | `downloaded ontoform 0.1.1 for x86_64-pc-windows-msvc`, `ontoform 0.1.1` |
+| [ubuntu-24.04-arm](https://github.com/DKDVE/ontoform-action-check/actions/runs/52317817331/job/161804540104) | `ubuntu-24.04-arm` 20261213.212.1 | 1 min 21 s | fallback; `cargo install` step `success` | below |
+
+Every job's conclusion is `success`; no log contains `does not match` or `##[error]`. In each
+job `ontoform check` exits 0 (its one expected warning, `warning[abstract-concept]` for `party`)
+and `ontoform diff` exits 1 with `concept \`claim\` changed` and the description line, as in item
+17's run: the test pull request changes that description.
+
+**windows-2025, the fix itself.** The download step (`download.sh`, under Git Bash's
+`bash.EXE --noprofile --norc -e -o pipefail`, `outcome=success`, 1474 ms) printed
+`downloaded ontoform 0.1.1 for x86_64-pc-windows-msvc`. That line is the script's last
+(`action/download.sh:93`) and the script runs with `set -euo pipefail`, so every check before it
+passed: the archive matched its `SHA256SUMS` line (`:79`, the comparison 0.1.0 failed with
+`got \…`), `7z x` extracted the `.zip` for this target (`:84-85`; its output goes to
+`/dev/null`, so the log shows no `7z` line of its own), and `ontoform-0.1.1-x86_64-pc-windows-msvc/ontoform.exe`
+was there (`:91`). The final step, run by PowerShell from the path the script added, printed
+`ontoform 0.1.1`.
+
+**ubuntu-24.04-arm, the fallback** (the three agreed pieces of evidence, and the rest; an
+excerpt in log order, timestamps and colour codes removed, cargo's `Updating`, `Downloading`
+and `Compiling` lines left out):
+
+```text
+no prebuilt ontoform for Linux/ARM64; installing with cargo install
+Cache not found for input keys: ontoform-0.1.1-nodefault-Linux-ARM64
+##[group]Run cargo install --locked ontoform --version "$VERSION" --no-default-features
+cargo install --locked ontoform --version "$VERSION" --no-default-features
+  VERSION: 0.1.1
+  Installing ontoform v0.1.1
+    Finished `release` profile [optimized] target(s) in 1m 02s
+  Installing /home/runner/.cargo/bin/ontoform
+   Installed package `ontoform v0.1.1` (executable `ontoform`)
+Cache saved with key: ontoform-0.1.1-nodefault-Linux-ARM64
+ontoform 0.1.1
+```
+
+The cache missed, so this is a build from crates.io, not a restored binary.
+
+**AC15 is met:** this run (the four prebuilt jobs and the fallback, all `success`), and the
+README's command with `--version 0.1.1` in a clean container after step 4 (step 5's checks,
+`ontoform 0.1.1`, recorded in S10). AC17 was met and recorded in S10.
+
+**Merge 2's CI** (closing AC16's "merge 2's CI" from S10), read by Claude with
+`gh run list --commit 5e7bd27…`: on `main` at `5e7bd27`, CI
+<https://github.com/DKDVE/ontoform/actions/runs/52316203968> and Action scripts on Windows
+<https://github.com/DKDVE/ontoform/actions/runs/52316204190>, both `push`, both `success`; the
+gate passed with `v0.1.1` present and the pin at its commit. The red window is closed.
+
+**Criteria.** All met: AC1 to AC17, AC8a and AC16a.
+
+**Stage E (S13).** Status set to `Ready to merge`, and the index row with it. `/verify` and the
+rust-reviewer on this commit: `/verify` passed (`verify: all checks passed (fmt, clippy, tests,
+check build, export build, diff build, shipped trees, serve build, MSRV, codes, replay)`). The
+rust-reviewer checked every line, number, link, image and job id above against the run and the
+pull request, and `download.sh`'s line references (`git diff 1dcccd6 HEAD -- action/` is empty);
+it found the Windows reasoning sound and no blocking issue, verdict "ready to merge". Its three
+suggestions are applied here (merge 2's CI, the excerpt note, this record).
