@@ -180,12 +180,12 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   The gate job of `ci.yml` passes on the same commit. (checked by: both runs, linked in this spec)
 - [x] AC7 — `ci.yml` is unchanged and item 12's checks still pass: `git diff main --
   .github/workflows/ci.yml` is empty and `cargo test --test ci` passes. (checked by: command)
-- [ ] AC8 — `scripts/release/` names no version: `git grep -nE '0[._]1[._]0' -- scripts/release`
+- [x] AC8 — `scripts/release/` names no version: `git grep -nE '0[._]1[._]0' -- scripts/release`
   prints nothing (this also catches the function name `version_is_0_1_0`, `preflight.sh:34,76`).
   `preflight.sh` reads the version from `Cargo.toml` and checks that no tag `v<version>` exists
   locally or on `origin`; the check names it prints include that version (19.3). (checked by: the
   `git grep`; step 1's preflight log, whose `PASS:` lines name `0.1.1`)
-- [ ] AC8a — Preflight's crates.io and version checks (19.7): `preflight.sh` has no check that the
+- [x] AC8a — Preflight's crates.io and version checks (19.7): `preflight.sh` has no check that the
   crate name is free (`git grep -n 'name_free_on_crates_io\|crate name free' --
   scripts/release` prints nothing). Its crates.io check requests
   `https://crates.io/api/v1/crates/ontoform/<version>` with an identifying `User-Agent` and passes
@@ -195,7 +195,7 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   newest tag `v0.9.0`, `0.10.0` passes (a string comparison would fail it). (checked by: step 1's
   preflight log, whose `PASS:` lines for both checks name `0.1.1`; and the version comparison's
   cases, by a test or a recorded command named in the plan)
-- [ ] AC9 — `Cargo.toml`'s `version` is `0.1.1`, `Cargo.lock` agrees, and
+- [x] AC9 — `Cargo.toml`'s `version` is `0.1.1`, `Cargo.lock` agrees, and
   `VERIFY_CARGO_FLAGS=--locked bash .claude/scripts/verify.sh` passes on R; on R's push to `main`,
   both `ci.yml`'s gate and the Windows workflow end `success`. (checked by: step 1's preflight
   log, and step 1's `gh run list` for each of the two workflows, recorded in this spec)
@@ -204,19 +204,19 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
 
 **The release (Stages B to E).**
 
-- [ ] AC11 — (item 17's AC1, for 0.1.1) The release workflow's run for the tag `v0.1.1` is green
+- [x] AC11 — (item 17's AC1, for 0.1.1) The release workflow's run for the tag `v0.1.1` is green
   on R, and each of its four build jobs' `Smoke test` step ran `ontoform check` on the ACME example
   with exit code 0. (checked by: the run, linked in this spec, with each smoke test's output line)
-- [ ] AC12 — (item 17's AC3, for 0.1.1) The GitHub Release `v0.1.1` is published with the four
+- [x] AC12 — (item 17's AC3, for 0.1.1) The GitHub Release `v0.1.1` is published with the four
   archives and `SHA256SUMS`; every archive passes `sha256sum -c SHA256SUMS`; crates.io answers 200
   for ontoform 0.1.1; and the `.cargo_vcs_info.json` of the published `ontoform-0.1.1.crate` names
   `git rev-parse 'v0.1.1^{commit}'`. The published release's title and notes are recorded in this
   spec, and any benchmark number in them names model, date, run count and cache. (checked by:
   item 17's AC3 commands with `0.1.1`, and `gh release view v0.1.1 --json name,body`, output
   pasted into this spec)
-- [ ] AC13 — (item 17's AC5) For steps 2, 4 and 5, the output of the check run right before the
+- [x] AC13 — (item 17's AC5) For steps 2, 4 and 5, the output of the check run right before the
   step is recorded in this spec, with date and commit (19.5). (checked by: those records)
-- [ ] AC14 — The release changes no source and no dependency: `git diff v0.1.0 'v0.1.1^{commit}'
+- [x] AC14 — The release changes no source and no dependency: `git diff v0.1.0 'v0.1.1^{commit}'
   -- src` is empty, and `git diff v0.1.0 'v0.1.1^{commit}' -- Cargo.lock` changes only ontoform's
   own version line. The stripped release binary is measured with `scripts/release/measure-size.sh`
   on `v0.1.0` and on R, both outputs recorded. (checked by: commands, output in this spec)
@@ -229,7 +229,7 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   `ontoform 0.1.1`. All five jobs succeed. And the README's command with `--version 0.1.1` installs
   ontoform 0.1.1 from crates.io in a clean container, after step 4. (checked by: the run and each
   job's link in this spec, the quoted log lines; the container output from step 5's checks)
-- [ ] AC16a — `example_pinned_to_release` follows 19.6: it passes when the example's `uses:` line
+- [x] AC16a — `example_pinned_to_release` follows 19.6: it passes when the example's `uses:` line
   pins the commit of the highest local `v*` tag not above `Cargo.toml`'s version, with
   ` # v<that tag's version>` after it, and fails otherwise. On R (`Cargo.toml` 0.1.1, newest tag
   `v0.1.0`) it passes with the `v0.1.0` pin; with a tag `v0.1.1` present and the pin still at
@@ -237,14 +237,14 @@ are written out in this item's How, as item 17's were. R is `main`'s head when s
   tag at or below the version exists. No `#[ignore]` is added (`git grep -n '#\[ignore'
   tests/release.rs` prints nothing). (checked by: `tests/release.rs::example_pinned_to_release` on
   R and in CI; a test of the rule's cases with given tag lists, name chosen in the plan)
-- [ ] AC16 — The pin commit: the example's `uses:` line pins `DKDVE/ontoform` to
+- [x] AC16 — The pin commit: the example's `uses:` line pins `DKDVE/ontoform` to
   `git rev-parse 'v0.1.1^{commit}'` with ` # v0.1.1` after it, its comment line names `v0.1.1`,
   and its `version:` input is `0.1.1`; `example_pinned_to_release` and
   `no_placeholder_sha_outside_example` pass (19.4). (checked by:
   `tests/release.rs::example_pinned_to_release`; `grep -c '0\.1\.0'
   examples/github-action/ontology-diff.yml` prints `0` and `grep -c '0\.1\.1'` on it prints `3`
   (the comment, the `uses:` line, the `version:` input); item 17's AC4 comparison command with `v0.1.1`)
-- [ ] AC17 — After the release `v0.1.1` is public, the v0.1.0 release notes hold a line linking to
+- [x] AC17 — After the release `v0.1.1` is public, the v0.1.0 release notes hold a line linking to
   `https://github.com/DKDVE/ontoform/releases/tag/v0.1.1` (19.4). (checked by:
   `gh release view v0.1.0 --json body --jq .body | grep -F 'releases/tag/v0.1.1'`, output in this
   spec)
@@ -975,3 +975,289 @@ backslash `RUNNER_TEMP` (Build notes); on Windows, the `sha256sum` branch ran an
 the runner's backslash `RUNNER_TEMP` (`download_hash_ignores_backslash_path`, run 52286348186).
 Whether Git Bash on `windows-2025` has `shasum`, and so whether that branch ran there, remains
 unknown; no test or workflow change is made for it.
+
+### Release records (Stage B, S10)
+
+Recorded by Claude on 2026-12-28 from the person's logs in `~/ontoform-release-logs/0.1.1/` (the
+plan named `~/ontoform-release-logs-0.1.1/`; the person used a subdirectory, which keeps 0.1.0's
+logs apart just the same). Each check log starts with the UTC time and the commit it ran at. R is
+`1dcccd624aa2943b75eb688793d0957f31393f5d`, `main`'s head after merge 1 (pull request #26).
+Long outputs are cut to their checked lines; nothing else is changed.
+
+**Step 1 — preflight on R** (`step1-preflight.log`, 2026-12-28T12:01:21Z, R). Every check passed
+(AC8, AC8a):
+
+```text
+PASS: tags fetched from origin
+PASS: clean tree
+PASS: HEAD equals origin/main
+newest tag v0.1.0
+PASS: version 0.1.1 higher than the newest v* tag
+PASS: no tag v0.1.1 locally or on origin
+PASS: gate with --locked
+PASS: package check (AC1)
+PASS: install check (AC2)
+PASS: replay check (AC9)
+PASS: version 0.1.1 not yet on crates.io
+PASS: dag-agent states its key-derivation policy
+preflight: every check passed
+[{"conclusion":"success","headSha":"1dcccd624aa2943b75eb688793d0957f31393f5d","url":"https://github.com/DKDVE/ontoform/actions/runs/52290546840"}]
+```
+
+**Deviation 3 (not in the plan).** Step 1's log holds one `gh run list` result, the CI run
+52290546840, not also the Windows workflow's run the plan's step 1 asked for (AC9). Claude read it
+afterwards with `gh run list --commit 1dcccd6…` (read-only, 2026-12-28): "Action scripts on
+Windows" <https://github.com/DKDVE/ontoform/actions/runs/52290546845>, event `push`, `success`,
+created 12:01:03Z, last updated 12:05:27Z, so it was green on R before the tag push (12:38:42Z,
+below). The CI run 52290546840 is the gate (`workflowName` `CI`, `push`, `success`).
+
+**Step 2 — check before the tag (AC13)** (`step2-check.log`, 2026-12-28T12:37:57Z, R):
+
+```text
+2026-12-28T12:37:57Z
+1dcccd624aa2943b75eb688793d0957f31393f5d
+2026-12-28T12:01:21Z
+1dcccd624aa2943b75eb688793d0957f31393f5d
+preflight: every check passed
+0
+PASS: tags fetched from origin
+PASS: version 0.1.1 higher than the newest v* tag
+PASS: no tag v0.1.1 locally or on origin
+"conclusion":"success"
+"headSha":"1dcccd624aa2943b75eb688793d0957f31393f5d"
+3:version = "0.1.1"
+```
+
+The `git status --short` output is empty (no line between the `headSha` line and the person's
+added `grep -n` of `Cargo.toml`'s version, the last line). The check greps the CI result only
+(Deviation 3). The tag was then pushed; `step2-tag.log` (2026-12-28T12:38:42Z, `HEAD` R) gives
+`git rev-parse 'v0.1.1^{commit}'` = R. **The red window opened here.**
+
+**Step 3 — the release workflow (AC11)**: run
+<https://github.com/DKDVE/ontoform/actions/runs/52296692904> (`step3-run.json`: `conclusion`
+`success`, `headSha` R; created 12:38:43Z and updated 12:49:59Z per Claude's read-only
+`gh run list --commit 1dcccd6…`, not that file). Each build job's `Smoke test` step
+(`success`, from `gh run view 52296692904 --json jobs`) ran `ontoform check` on the ACME example,
+which printed its one expected warning (`step3-run.log`):
+
+| Job | Smoke test output (time, UTC) |
+|---|---|
+| build (x86_64-unknown-linux-gnu, ubuntu-24.04) | `examples/acme/ontology.toml:53:1: warning[abstract-concept]: concept \`party\` has no table, so it is abstract` (12:41:58) |
+| build (x86_64-apple-darwin, macos-15-intel) | same line (12:49:35) |
+| build (aarch64-apple-darwin, macos-15) | same line (12:43:50) |
+| build (x86_64-pc-windows-msvc, windows-2025) | same line (12:46:37) |
+
+The `release` job (`success`) wrote `SHA256SUMS` and created the draft:
+
+```text
+d1816f7300e8cbee118faec33ebac049cb7d7f22c7e0e3e8799a3bcf8b62cfbd  ontoform-0.1.1-aarch64-apple-darwin.tar.gz
+2f3a0f3b353c0e09d1d33f804819165fd742cef4fae6176b5dead2dce46c66e6  ontoform-0.1.1-x86_64-apple-darwin.tar.gz
+ac75099b6567258f654b470c2c26a4be1e52499aab4e54368b3d1c121d50e402  ontoform-0.1.1-x86_64-unknown-linux-gnu.tar.gz
+06279a1c8b6ee7c4e26559783f62b92b075cbeb2568df30c3cb7ff6227d30da7  ontoform-0.1.1-x86_64-pc-windows-msvc.zip
+```
+
+**Step 4 — checks before `cargo publish` (AC13)**, in the clean clone `~/ontoform-v0.1.1` of the
+tag. `step4-dry-run.log` (2026-12-28T13:00:52Z, R): step 3's result, then the dry run:
+
+```text
+{"conclusion":"success","headSha":"1dcccd624aa2943b75eb688793d0957f31393f5d","jobs":[{"conclusion":"success","name":"build (x86_64-apple-darwin, macos-15-intel)","smoke":"success"},{"conclusion":"success","name":"build (aarch64-apple-darwin, macos-15)","smoke":"success"},{"conclusion":"success","name":"build (x86_64-unknown-linux-gnu, ubuntu-24.04)","smoke":"success"},{"conclusion":"success","name":"build (x86_64-pc-windows-msvc, windows-2025)","smoke":"success"},{"conclusion":"success","name":"release","smoke":null}]}
+   Packaging ontoform v0.1.1 (/root/ontoform-v0.1.1)
+[15 `warning: ignoring …` lines: the library, the 12 tests and the 2 benches, as in item 17's record]
+    Packaged 69 files, 795.9KiB (202.7KiB compressed)
+   Verifying ontoform v0.1.1 (/root/ontoform-v0.1.1)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 00s
+   Uploading ontoform v0.1.1 (/root/ontoform-v0.1.1)
+warning: aborting upload due to dry run
+```
+
+`step4-list-check.log` (2026-12-28T13:03:55Z, R): 69 files; outside `src/` exactly
+`.cargo_vcs_info.json`, `Cargo.lock`, `Cargo.toml`, `Cargo.toml.orig`, `LICENSE`, `README.md`; at
+the top of `src/` exactly `hash.rs`, `json.rs`, `main.rs`, `model_name.rs`, `modules.rs`; counts
+`bench 15`, `check 7`, `diff 5`, `export 6`, `extract 10`, `ontology 5`, `schema 3`, `serve 7`:
+item 07's list, unchanged, as the plan expected. Then, in the same group, the person's
+`cargo +1.97.1 package --locked --no-verify` and `.cargo_vcs_info.json` (as planned, after item
+17's Deviation 1):
+
+```text
+    Packaged 69 files, 795.9KiB (202.7KiB compressed)
+-rw-r--r-- 1 root root 207605 Dec 28 13:04 target/package/ontoform-0.1.1.crate
+{
+  "git": {
+    "sha1": "1dcccd624aa2943b75eb688793d0957f31393f5d"
+  },
+  "path_in_vcs": ""
+}
+```
+
+`sha1` is R, and there is no `"dirty"` key. The `.crate` is 207,605 bytes, the `crate_size`
+crates.io reports for 0.1.1 (AC12 below), and the archive was written at 13:04, before the upload
+crates.io records at 13:58:30Z.
+
+**Step 4 — `cargo +1.97.1 publish --locked`** (`step4-publish.log`; no time and commit header,
+as for 0.1.0): the same 15 `warning: ignoring` lines, `Packaged 69 files, 795.9KiB (202.7KiB
+compressed)`, `Verifying` (finished in 1m 56s), `Uploaded ontoform v0.1.1 to registry
+\`crates-io\``, `Published ontoform v0.1.1 at registry \`crates-io\``.
+
+**Step 5 — checks before publishing the release (AC13, and the README part of AC15)**
+(`step5-checks.log`, 2026-12-28T13:59:48Z, R). Cut to the checked lines (left out: cargo's
+`Compiling`, `Downloading`, `Downloaded` and `Updating crates.io index` lines):
+
+```text
+{"assets":["ontoform-0.1.1-aarch64-apple-darwin.tar.gz","ontoform-0.1.1-x86_64-apple-darwin.tar.gz","ontoform-0.1.1-x86_64-pc-windows-msvc.zip","ontoform-0.1.1-x86_64-unknown-linux-gnu.tar.gz","SHA256SUMS"],"isDraft":true,"tagName":"v0.1.1"}
+1dcccd624aa2943b75eb688793d0957f31393f5d	refs/tags/v0.1.1^{}
+  Installing ontoform v0.1.1
+    Finished `release` profile [optimized] target(s) in 5m 28s
+  Installing /usr/local/cargo/bin/ontoform
+   Installed package `ontoform v0.1.1` (executable `ontoform`)
+ontoform 0.1.1
+ontoform-0.1.1-aarch64-apple-darwin.tar.gz: OK
+ontoform-0.1.1-x86_64-apple-darwin.tar.gz: OK
+ontoform-0.1.1-x86_64-unknown-linux-gnu.tar.gz: OK
+ontoform-0.1.1-x86_64-pc-windows-msvc.zip: OK
+```
+
+The container ran the README's command with `--version 0.1.1`, after step 4, and printed
+`ontoform 0.1.1` (AC15's README part). The release was then published (`step5-publish.log`:
+<https://github.com/DKDVE/ontoform/releases/tag/v0.1.1>).
+
+**Deviation 4 (not as planned).** The plan's step 5 group was to add
+`gh release view v0.1.1 --json name,body`, so the title and notes were recorded before the
+publish; `step5-checks.log` has no such line. The person set the title and the notes from
+`~/ontoform-release-logs/0.1.1/release-notes.md` before publishing (the person, 2026-12-28).
+Claude read them from the published release instead (AC12 below).
+
+**AC12 — the published release and crate**, run by Claude on 2026-12-28T14:07:54Z at R
+(`feat/19-release-0-1-1` cut from `main`; all reads; item 17's AC3 commands with `0.1.1`):
+
+```text
+{"assets":["ontoform-0.1.1-aarch64-apple-darwin.tar.gz","ontoform-0.1.1-x86_64-apple-darwin.tar.gz","ontoform-0.1.1-x86_64-pc-windows-msvc.zip","ontoform-0.1.1-x86_64-unknown-linux-gnu.tar.gz","SHA256SUMS"],"isDraft":false,"name":"ontoform 0.1.1","tagName":"v0.1.1"}
+ontoform-0.1.1-aarch64-apple-darwin.tar.gz: OK
+ontoform-0.1.1-x86_64-apple-darwin.tar.gz: OK
+ontoform-0.1.1-x86_64-unknown-linux-gnu.tar.gz: OK
+ontoform-0.1.1-x86_64-pc-windows-msvc.zip: OK
+200
+207605
+{
+  "git": {
+    "sha1": "1dcccd624aa2943b75eb688793d0957f31393f5d"
+  },
+  "path_in_vcs": ""
+}
+1dcccd624aa2943b75eb688793d0957f31393f5d
+{'num': '0.1.1', 'crate_size': 207605, 'created_at': '2026-12-28T13:58:30.999051Z', 'rust_version': '1.97.1', 'yanked': False}
+```
+
+The archives checked are those in `~/ontoform-release-logs/0.1.1/draft/`, which the person
+downloaded at 14:05 after the publish; its `SHA256SUMS` is byte-identical to the published one
+(checked by the rust-reviewer). In order: the release is published, titled `ontoform 0.1.1`, with the four archives and
+`SHA256SUMS`; every archive matches; crates.io answers 200 for 0.1.1; the published `.crate` is
+207,605 bytes and its `.cargo_vcs_info.json` names R; `git rev-parse 'v0.1.1^{commit}'` is R.
+The release's notes (`gh release view v0.1.1 --json body`) equal `release-notes.md` (`diff`
+shows only the trailing newline `gh` adds):
+
+> A patch release that fixes the GitHub Action on Windows runners.
+>
+> **Fixed:** on Windows, the Action's download step rejected a correct archive. GNU `sha256sum` escapes a file name that contains backslashes and puts a `\` before the hash, so the script compared `\<hash>` with `<hash>`. The script now hashes from standard input, so no file name is involved. The binaries themselves were never affected.
+>
+> **New checks:** a Windows CI job now runs the Action's script tests under Git Bash on every pull request, including a real `.zip` extracted by `7z` and stand-ins that fail on any stray carriage return. The release preflight now checks that the version is new on crates.io and higher than the newest tag.
+>
+> **Install:** `cargo install --locked ontoform`, or download a prebuilt binary below and check it against `SHA256SUMS`. If you pin the Action by commit, use this release's commit with `version: 0.1.1`.
+>
+> Everything else is unchanged from 0.1.0, including the benchmark results and their limits; see the [README](https://github.com/DKDVE/ontoform#readme).
+
+They give no benchmark number, so the model, date, run count and cache rule has nothing to
+apply to; they point to the README for the results. Their statements match this item: the
+`7z` claim is AC3's Windows run, and the CR claim is the stubs' CR check (Measurements).
+
+**AC17 — the v0.1.0 notes**, read by Claude on 2026-12-28 at R:
+`gh release view v0.1.0 --json body --jq .body | grep -F 'releases/tag/v0.1.1'` prints
+`**Update:** fixed in [0.1.1](https://github.com/DKDVE/ontoform/releases/tag/v0.1.1).`, the
+person's line, added after the existing "Known issue" paragraph, which is unchanged. (AC17 is
+recorded here, in S10, not in Stage E as the plan's table put it: the person added the line
+before publishing 0.1.1, so it could be read now.)
+
+**AC14 — no source or dependency change, and the binary size.**
+`git diff --stat v0.1.0 'v0.1.1^{commit}' -- src` is empty (exit 0), and
+`git diff v0.1.0 'v0.1.1^{commit}' -- Cargo.lock` changes only ontoform's own `version` line
+(`0.1.0` to `0.1.1`). `scripts/release/measure-size.sh` (stripped release binary, this machine),
+`v0.1.0` in a scratch worktree and R in this checkout:
+
+| Commit | Date | default | `--no-default-features` |
+|---|---|---:|---:|
+| `85377ca` (`v0.1.0`) | 2026-12-28 | 11,304,408 bytes | 3,539,736 bytes |
+| `1dcccd6` (R, `v0.1.1`) | 2026-12-28 | 11,304,408 bytes | 3,539,736 bytes |
+
+Target `x86_64-unknown-linux-gnu`. The binary's size does not change; only its version string
+does. The two runs' outputs, as printed (2026-12-28):
+
+```text
+date: 2026-12-28
+commit: 85377cad53520e90b50438ec7e03d7c83ddf14e9
+target: x86_64-unknown-linux-gnu
+default: 11304408 bytes
+no-default-features: 3539736 bytes
+date: 2026-12-28
+commit: 1dcccd624aa2943b75eb688793d0957f31393f5d
+target: x86_64-unknown-linux-gnu
+default: 11304408 bytes
+no-default-features: 3539736 bytes
+```
+
+**Criteria after S10.** Met and ticked:
+- AC8: the `git grep` printed nothing (S8), and step 1's `PASS:` lines name `0.1.1`.
+- AC8a: the two tests (S5), the `git grep`, and step 1's log (`version 0.1.1 higher than the newest
+  v* tag`, after `newest tag v0.1.0`; `version 0.1.1 not yet on crates.io`).
+- AC9: version 0.1.1 and `Cargo.lock`, the gate with `--locked` in step 1, and both workflows
+  `success` on R's push (CI 52290546840, Windows 52290546845; Deviation 3).
+- AC11: run 52296692904, four smoke checks.
+- AC12: the commands above, title and notes included.
+- AC13: steps 2, 4 and 5, each check log with date and commit.
+- AC14: the diffs and the two size runs.
+- AC16a: `example_pin_rule_cases` (S6); `example_pinned_to_release` passed on R in the gate
+  (step 1's `gate with --locked`, and CI 52290546840), with `Cargo.toml` 0.1.1 and newest tag
+  `v0.1.0`.
+- AC17: the line above.
+
+Not met yet: AC15 (Stage D) and AC16 (merge 2's CI; checked locally in S12 below).
+
+### Pin commit checks (Stage C, S12)
+
+Run by Claude on 2026-12-28 on `feat/19-release-0-1-1`, cut from `main` at R after step 5
+(C0: `git ls-remote origin 'refs/tags/v0.1.1^{}'` printed R, `gh release view v0.1.1 --json
+isDraft` said `false`, `main` equalled `origin/main` at R, `git fetch --tags origin` brought
+`v0.1.1`, and `git rev-parse 'v0.1.1^{commit}'` is R; the merged local branch was deleted with
+`git branch -d` first).
+
+**The red window, seen locally (S11).** Before the pin, with the local tag `v0.1.1` present,
+`cargo test --no-default-features --test release example_pinned_to_release` failed:
+
+```text
+examples/github-action/ontology-diff.yml: the example pins 85377cad53520e90b50438ec7e03d7c83ddf14e9, not 1dcccd624aa2943b75eb688793d0957f31393f5d, the commit of v0.1.1 (the newest tag at or below 0.1.1):       - uses: DKDVE/ontoform@85377cad53520e90b50438ec7e03d7c83ddf14e9 # v0.1.0
+```
+
+**AC16** after the pin (`189a269`): `grep -c '0\.1\.0' examples/github-action/ontology-diff.yml`
+prints `0`, `grep -c '0\.1\.1'` prints `3` (the comment, the `uses:` line, the `version:` input);
+`test "$(git rev-parse 'v0.1.1^{commit}')" = "$(sed -n 's/.*DKDVE\/ontoform@\([0-9a-f]\{40\}\).*/\1/p'
+examples/github-action/ontology-diff.yml)"` exits 0; `cargo test --test release`: 9 passed,
+`example_pinned_to_release` and `no_placeholder_sha_outside_example` included. No other tracked
+file outside `docs/specs/` names the old SHA (`git grep -n 85377cad -- ':!docs/specs'` prints
+nothing), and none of `README.md`, `examples/`, `action/`, `action.yml` names `v0.1.0`.
+AC16 is ticked.
+
+**`/verify`** after the pin: `verify: all checks passed (fmt, clippy, tests, check build, export
+build, diff build, shipped trees, serve build, MSRV, codes, replay)`.
+
+**Rust-reviewer** on `git diff main...HEAD` (`df3fa8d`, `189a269`): no blocking issue. It checked
+every quoted log line and number against the person's logs, GitHub and crates.io, and the pin.
+Its suggestions were applied in this commit: the source of the release run's two times, where
+AC12's archives came from, AC17 recorded before Stage E, the two size runs' raw output, and
+this record of the red window.
+
+**Criteria.** Met: AC1 to AC14, AC16, AC16a, AC17. Not met: AC15, the five-runner check of
+Stage D (its README part is recorded in step 5). Status stays `In progress`.
+
+**Next, the person (merge 2, then Stage D).** Push this branch, open its pull request, see CI
+pass (the gate now passes `example_pinned_to_release` with `v0.1.1`), and merge it: **the red
+window closes**. Then: `git fetch --tags` in any clone. Stage D: copy the example from `main`
+into `DKDVE/ontoform-action-check` with item 17's three changes, on a new branch and pull
+request; the first run of that workflow at 0.1.1 is AC15's. Send Claude the run URL.
