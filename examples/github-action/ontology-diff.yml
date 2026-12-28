@@ -23,10 +23,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Pinned by commit SHA, so `version` is required. This SHA is the commit of the tag v0.1.0;
+      # Pinned by commit SHA, so `version` is required. This SHA is the commit of the tag v0.1.1;
       # for a later release, use the commit of its tag and its version.
-      - uses: DKDVE/ontoform@85377cad53520e90b50438ec7e03d7c83ddf14e9 # v0.1.0
+      - uses: DKDVE/ontoform@1dcccd624aa2943b75eb688793d0957f31393f5d # v0.1.1
         with:
-          version: 0.1.0
+          version: 0.1.1
           ontology: ontology.toml
           ddl: schema.sql
