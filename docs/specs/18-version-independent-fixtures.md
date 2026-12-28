@@ -1,6 +1,6 @@
 # 18 — Version-independent extract fixtures
 
-**Status:** Plan approved
+**Status:** In progress
 **Backlog item:** 18 · **Depends on:** none (item 19 benefits from it)
 
 Sources cited below: the files of this repository at `main` `9b576c6`, and
