@@ -3,7 +3,9 @@
 //! The YAML files are read as text with line checks, as `tests/ci.rs` does (plan, Answer 5);
 //! each check has a test that it rejects a broken variant. The scripts are run with stub
 //! `ontoform` and `gh` executables (P11), so no test needs the network or GitHub. Running the
-//! scripts needs `bash`, `jq`, `od`, `awk` and `chmod` on the host, as on GitHub-hosted runners.
+//! scripts needs `bash`, `jq`, `od`, `awk`, `chmod`, `tar`, `gzip` and `sha256sum` on the host, as
+//! on GitHub-hosted runners; `unzip` off Windows (the stub `7z`), and the runner's own `7z` on
+//! Windows, where the tests run under Git Bash (spec 19). `shasum` is used where present.
 
 mod workflow_text;
 
@@ -585,6 +587,16 @@ fn own_workflow_pinned() {
 
 /// The stub `ontoform`: logs every call, prints canned output, exits as told.
 const STUB_ONTOFORM: &str = r#"#!/usr/bin/env bash
+# A CR in an argument means a value read from a tool kept its line ending (spec 19, B3).
+for a in "$@"; do
+  case $a in
+    *$'\r'*)
+      printf 'CR in argument\n' >>"$STUB_LOG"
+      echo 'stub got a CR in an argument' >&2
+      exit 97
+      ;;
+  esac
+done
 # ontoform never gets the job's token (decided by the person, 2026-12-27).
 if [ -n "${GH_TOKEN+set}" ]; then
   printf 'GH_TOKEN reached ontoform\n' >&2
@@ -623,8 +635,17 @@ case $1 in
 esac
 "#;
 
-/// The stub `gh`: logs every call; serves the base file, the comment listing and the posts.
+/// The stub `gh`: fails on a CR in any argument, as the other stubs do; logs every call; serves the base file, the comment listing and the posts.
 const STUB_GH: &str = r#"#!/usr/bin/env bash
+for a in "$@"; do
+  case $a in
+    *$'\r'*)
+      printf 'CR in argument\n' >>"$STUB_LOG"
+      echo 'stub got a CR in an argument' >&2
+      exit 97
+      ;;
+  esac
+done
 printf 'gh %s [token:%s]\n' "$*" "${GH_TOKEN:-none}" >>"$STUB_LOG"
 case "$*" in
   *--paginate*) printf '%b' "${STUB_COMMENTS:-}" ;;
@@ -659,6 +680,15 @@ esac
 /// for any other, and fails as `$STUB_CURL` says. Like curl with `--fail`, it exits 22 on an HTTP
 /// error and still prints the status for `-w '%{http_code}'`.
 const STUB_CURL: &str = r#"#!/usr/bin/env bash
+for a in "$@"; do
+  case $a in
+    *$'\r'*)
+      printf 'CR in argument\n' >>"$STUB_LOG"
+      echo 'stub got a CR in an argument' >&2
+      exit 97
+      ;;
+  esac
+done
 out='' url=''
 while [ $# -gt 0 ]; do
   case $1 in
@@ -684,8 +714,8 @@ printf '404'
 exit 22
 "#;
 
-/// The stub `7z`, a stand-in on hosts without it: the test's Windows `.zip` is a gzipped tar
-/// with the same layout, so only the script's `7z x -y -o<dir> <archive>` call is checked.
+/// The stub `7z`, installed off Windows only: it checks the script's `7z x -y -o<dir> <archive>`
+/// call and extracts the test's real `.zip` with `unzip`. On Windows the runner's `7z` runs.
 const STUB_7Z: &str = r#"#!/usr/bin/env bash
 printf '7z %s\n' "$*" >>"$STUB_LOG"
 [ "$1" = x ] || exit 2
@@ -697,8 +727,7 @@ for a in "$@"; do
     *) file=$a ;;
   esac
 done
-# GNU tar unescapes backslashes in -C's argument, so change into the directory instead.
-cd -- "$dir" && tar -xzf "$file"
+unzip -q -o "$file" -d "$dir"
 "#;
 
 /// Spec 19, answer 3: read by non-interactive `bash` before the script when
@@ -721,6 +750,53 @@ fn host_tool(name: &str) -> Option<PathBuf> {
             .map(|n| dir.join(n))
             .find(|p| p.is_file())
     })
+}
+
+/// `name` run with the host's `PATH` set explicitly, rebuilt without any stub directory. On
+/// Windows, Rust searches a `PATH` set for the child before the system directories, so the
+/// tool found is Git Bash's, as in `run_script`, not `System32`'s `tar` or `bash` (spec 19).
+fn host_command(name: &str) -> Command {
+    let mut command = Command::new(name);
+    if let Some(path) = std::env::var_os("PATH") {
+        let joined = std::env::join_paths(std::env::split_paths(&path))
+            .unwrap_or_else(|e| panic!("PATH: {e}"));
+        command.env("PATH", joined);
+    }
+    command
+}
+
+/// `path` in Git Bash's form (`C:\a\b` as `/c/a/b`) on Windows; unchanged elsewhere. A Unix
+/// runner gives a Unix `RUNNER_TEMP`, and GNU `tar` reads `C:\…` as `host:file`.
+fn unix_form(path: &Path) -> String {
+    let text = path.display().to_string();
+    if !cfg!(windows) {
+        return text;
+    }
+    let mut chars = text.chars();
+    match (chars.next(), chars.next()) {
+        (Some(drive), Some(':')) => format!(
+            "/{}{}",
+            drive.to_ascii_lowercase(),
+            chars.as_str().replace('\\', "/")
+        ),
+        _ => text.replace('\\', "/"),
+    }
+}
+
+/// A path as the script wrote it, read back as a host path: Git Bash's `/c/a/b` is `C:/a/b` on
+/// Windows; unchanged elsewhere.
+fn native_path(text: &str) -> PathBuf {
+    if cfg!(windows) {
+        let mut chars = text.chars();
+        if let (Some('/'), Some(drive), Some('/')) = (chars.next(), chars.next(), chars.next()) {
+            return PathBuf::from(format!(
+                "{}:/{}",
+                drive.to_ascii_uppercase(),
+                chars.as_str()
+            ));
+        }
+    }
+    PathBuf::from(text)
 }
 
 /// A logging wrapper for the host's `tool` (spec 19, B2): logs `<logged> <args>` to `$STUB_LOG`,
@@ -777,8 +853,11 @@ fn run_script(script: &str, env: &[(&str, &str)]) -> Outcome {
         ("ontoform", STUB_ONTOFORM.to_string()),
         ("gh", STUB_GH.to_string()),
         ("curl", STUB_CURL.to_string()),
-        ("7z", STUB_7Z.to_string()),
     ];
+    // On Windows, download.sh extracts with the runner's own 7z (spec 19, 19.2, AC3).
+    if !cfg!(windows) {
+        stubs.push(("7z", STUB_7Z.to_string()));
+    }
     // Installed only where the host has the tool, so `command -v` answers as without stubs.
     for (name, logged) in [("sha256sum", "sha256sum"), ("shasum", "shasum")] {
         if let Some(host) = host_tool(name) {
@@ -788,7 +867,7 @@ fn run_script(script: &str, env: &[(&str, &str)]) -> Outcome {
     for (name, text) in &stubs {
         let path = bin.join(name);
         std::fs::write(&path, text).unwrap_or_else(|e| panic!("{e}"));
-        let status = Command::new("chmod")
+        let status = host_command("chmod")
             .arg("+x")
             .arg(&path)
             .status()
@@ -796,7 +875,11 @@ fn run_script(script: &str, env: &[(&str, &str)]) -> Outcome {
         assert!(status.success());
     }
     let file = |name: &str| root.join(name);
-    let system_path = std::env::var("PATH").unwrap_or_default();
+    let system_path = std::env::var_os("PATH").unwrap_or_default();
+    let child_path = std::env::join_paths(
+        std::iter::once(bin.clone()).chain(std::env::split_paths(&system_path)),
+    )
+    .unwrap_or_else(|e| panic!("PATH: {e}"));
     // A RUNNER_TEMP given by the caller replaces the default one (spec 19, AC2).
     let runner = env
         .iter()
@@ -815,7 +898,7 @@ fn run_script(script: &str, env: &[(&str, &str)]) -> Outcome {
                 .join(script),
         )
         .env_clear()
-        .env("PATH", format!("{}:{system_path}", bin.display()))
+        .env("PATH", &child_path)
         .env("STUB_LOG", file("log"))
         .env("STUB_DIR", &root)
         .env("RUNNER_TEMP", &runner)
@@ -827,6 +910,14 @@ fn run_script(script: &str, env: &[(&str, &str)]) -> Outcome {
     if hide {
         command.env("BASH_ENV", &hook);
     }
+    // Native Windows programs, such as 7z.exe, may need these (spec 19, answer 3).
+    if cfg!(windows) {
+        for key in ["SYSTEMROOT", "WINDIR", "TEMP", "TMP"] {
+            if let Some(value) = std::env::var_os(key) {
+                command.env(key, value);
+            }
+        }
+    }
     let output = command
         .output()
         .unwrap_or_else(|e| panic!("running {script}: {e}"));
@@ -835,12 +926,18 @@ fn run_script(script: &str, env: &[(&str, &str)]) -> Outcome {
     let path_binary = path.lines().last().and_then(|dir| {
         ["ontoform", "ontoform.exe"]
             .iter()
-            .find_map(|b| std::fs::read_to_string(Path::new(dir).join(b)).ok())
+            .find_map(|b| std::fs::read_to_string(native_path(dir).join(b)).ok())
     });
+    let log = text("log").unwrap_or_default();
+    // No value a script passes on may keep a CR (spec 19, B3).
+    assert!(
+        !log.contains('\r') && !log.contains("CR in argument"),
+        "{script}: a stub got a CR:\n{log}"
+    );
     Outcome {
         code: output.status.code().unwrap_or(-1),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        log: text("log").unwrap_or_default(),
+        log,
         output: text("output").unwrap_or_default(),
         summary: text("summary").unwrap_or_default(),
         posted: text("posted.md"),
@@ -1232,7 +1329,7 @@ fn ontoform_runs_without_gh_token() {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let stub = dir.path().join("ontoform");
     std::fs::write(&stub, STUB_ONTOFORM).unwrap_or_else(|e| panic!("{e}"));
-    let status = Command::new("bash")
+    let status = host_command("bash")
         .arg(&stub)
         .arg("--version")
         .env("GH_TOKEN", "token")
@@ -1242,9 +1339,89 @@ fn ontoform_runs_without_gh_token() {
     assert_eq!(status.code(), Some(99));
 }
 
+/// The bytes of the stand-in binary for `target`. The Windows one ends in CR LF, so its archive
+/// holds a CR LF pair and a hash read in text mode would differ (spec 19, AC3).
+fn prebuilt(target: &str) -> String {
+    if target == "x86_64-pc-windows-msvc" {
+        format!("prebuilt {target}\r\n")
+    } else {
+        format!("prebuilt {target}\n")
+    }
+}
+
+/// CRC-32 (IEEE), as zip archives use it.
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+/// A zip archive of `entries` (name, bytes), stored without compression; a name ending in `/`
+/// is a directory. Enough for `7z` and `unzip` (spec 19, answer 3: no dependency, no host tool).
+fn zip_archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let u16le = |v: usize| {
+        u16::try_from(v)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .to_le_bytes()
+    };
+    let u32le = |v: usize| {
+        u32::try_from(v)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .to_le_bytes()
+    };
+    let mut out = Vec::new();
+    let mut central = Vec::new();
+    for (name, data) in entries {
+        let offset = out.len();
+        let crc = crc32(data).to_le_bytes();
+        // Version 2.0, no flags, stored, 1980-01-01 00:00.
+        let common = [
+            &u16le(20)[..],
+            &u16le(0),
+            &u16le(0),
+            &u16le(0),
+            &u16le(0x21),
+            &crc,
+            &u32le(data.len()),
+            &u32le(data.len()),
+            &u16le(name.len()),
+            &u16le(0),
+        ]
+        .concat();
+        out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+        out.extend_from_slice(&common);
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(data);
+        let attributes: usize = if name.ends_with('/') { 0x10 } else { 0 };
+        central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+        central.extend_from_slice(&u16le(20));
+        central.extend_from_slice(&common);
+        central.extend_from_slice(&[&u16le(0)[..], &u16le(0), &u16le(0)].concat());
+        central.extend_from_slice(&u32le(attributes));
+        central.extend_from_slice(&u32le(offset));
+        central.extend_from_slice(name.as_bytes());
+    }
+    let central_offset = out.len();
+    out.extend_from_slice(&central);
+    out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    out.extend_from_slice(&[0u8; 4]);
+    out.extend_from_slice(&u16le(entries.len()));
+    out.extend_from_slice(&u16le(entries.len()));
+    out.extend_from_slice(&u32le(central.len()));
+    out.extend_from_slice(&u32le(central_offset));
+    out.extend_from_slice(&u16le(0));
+    out
+}
+
 /// A release directory for `version`: one archive per target with the layout of Answer 3 (one
 /// top-level directory holding the binary and `LICENSE`), and `SHA256SUMS`, its line for
-/// `bad_sum` replaced by another hash.
+/// `bad_sum` replaced by another hash. The Windows archive is a real `.zip` (spec 19, AC3).
 fn release_dir(version: &str, bad_sum: Option<&str>) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let mut sums = String::new();
@@ -1255,24 +1432,35 @@ fn release_dir(version: &str, bad_sum: Option<&str>) -> tempfile::TempDir {
         ("x86_64-pc-windows-msvc", "zip", "ontoform.exe"),
     ] {
         let name = format!("ontoform-{version}-{target}");
-        let staging = dir.path().join("staging");
-        let inner = staging.join(&name);
-        std::fs::create_dir_all(&inner).unwrap_or_else(|e| panic!("{e}"));
-        std::fs::write(inner.join(binary), format!("prebuilt {target}\n"))
-            .unwrap_or_else(|e| panic!("{e}"));
-        std::fs::write(inner.join("LICENSE"), "MIT\n").unwrap_or_else(|e| panic!("{e}"));
         let archive = format!("{name}.{ext}");
-        let status = Command::new("tar")
-            .arg("-czf")
-            .arg(dir.path().join(&archive))
-            .arg("-C")
-            .arg(&staging)
-            .arg(&name)
-            .status()
-            .unwrap_or_else(|e| panic!("tar: {e}"));
-        assert!(status.success());
-        std::fs::remove_dir_all(&staging).unwrap_or_else(|e| panic!("{e}"));
-        let output = Command::new("sha256sum")
+        if ext == "zip" {
+            let top = format!("{name}/");
+            let exe = format!("{name}/{binary}");
+            let license = format!("{name}/LICENSE");
+            let bytes = zip_archive(&[
+                (top.as_str(), b""),
+                (exe.as_str(), prebuilt(target).as_bytes()),
+                (license.as_str(), b"MIT\n"),
+            ]);
+            std::fs::write(dir.path().join(&archive), bytes).unwrap_or_else(|e| panic!("{e}"));
+        } else {
+            let staging = dir.path().join("staging");
+            let inner = staging.join(&name);
+            std::fs::create_dir_all(&inner).unwrap_or_else(|e| panic!("{e}"));
+            std::fs::write(inner.join(binary), prebuilt(target)).unwrap_or_else(|e| panic!("{e}"));
+            std::fs::write(inner.join("LICENSE"), "MIT\n").unwrap_or_else(|e| panic!("{e}"));
+            // Relative names only: Git's GNU tar reads `C:\…` as `host:file` (spec 19).
+            let status = host_command("tar")
+                .current_dir(&staging)
+                .arg("-czf")
+                .arg(format!("../{archive}"))
+                .arg(&name)
+                .status()
+                .unwrap_or_else(|e| panic!("tar: {e}"));
+            assert!(status.success());
+            std::fs::remove_dir_all(&staging).unwrap_or_else(|e| panic!("{e}"));
+        }
+        let output = host_command("sha256sum")
             .arg(&archive)
             .current_dir(dir.path())
             .output()
@@ -1314,7 +1502,15 @@ fn download_cases() {
         ("macOS", "ARM64", "aarch64-apple-darwin", ""),
         ("Windows", "X64", "x86_64-pc-windows-msvc", ".exe"),
     ] {
-        let o = download(os, arch, &[]);
+        // A Unix runner gives a Unix RUNNER_TEMP: on a Windows host, Git Bash's form of one.
+        let unix_temp = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let unix_runner = unix_form(&unix_temp.path().join("runner"));
+        let extra: Vec<(&str, &str)> = if cfg!(windows) && os != "Windows" {
+            vec![("RUNNER_TEMP", unix_runner.as_str())]
+        } else {
+            Vec::new()
+        };
+        let o = download(os, arch, &extra);
         assert_eq!(o.code, 0, "{os}/{arch}: {}", o.stdout);
         assert_eq!(o.output, "downloaded=true\n", "{os}/{arch}");
         let base = "https://github.com/DKDVE/ontoform/releases/download/v0.1.0";
@@ -1337,10 +1533,14 @@ fn download_cases() {
         );
         assert_eq!(
             o.path_binary.as_deref(),
-            Some(format!("prebuilt {target}\n").as_str()),
+            Some(prebuilt(target).as_str()),
             "{os}/{arch}: no ontoform{exe} in the PATH entry"
         );
-        assert_eq!(o.log.contains("7z x -y -o"), !exe.is_empty(), "{}", o.log);
+        // Off Windows the stub logs the Windows target's 7z call; on Windows no stub runs, and
+        // the binary on PATH above shows the runner's 7z extracted it (spec 19, AC3).
+        let stub_7z = !exe.is_empty() && !cfg!(windows);
+        assert_eq!(o.log.contains("7z x -y -o"), stub_7z, "{}", o.log);
+        assert_eq!(o.log.contains("7z "), stub_7z, "{}", o.log);
     }
 
     // An unmapped pair: no download is tried, and cargo install runs.
@@ -1447,4 +1647,75 @@ fn download_hash_ignores_backslash_path() {
         assert!(!hashed[0].starts_with(other), "{branch}: {hashed:?}");
         println!("{branch} branch ran: {}", hashed[0]);
     }
+}
+
+/// Spec 19, AC3: the Windows stand-in is a real zip archive with Answer 3's layout and a CR LF
+/// pair, and `download.sh` extracts it: with the runner's `7z` on Windows (no stub ran), with
+/// the stub's `unzip` elsewhere.
+#[test]
+fn download_windows_zip_extracts() {
+    let target = "x86_64-pc-windows-msvc";
+    let release = release_dir("0.1.1", None);
+    let zip = std::fs::read(release.path().join(format!("ontoform-0.1.1-{target}.zip")))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(zip.starts_with(b"PK\x03\x04"), "not a zip archive");
+    assert!(zip.windows(2).any(|w| w == b"\r\n"), "no CR LF pair");
+    let name = format!("ontoform-0.1.1-{target}");
+    for entry in [
+        format!("{name}/"),
+        format!("{name}/ontoform.exe"),
+        format!("{name}/LICENSE"),
+    ] {
+        let bytes = entry.as_bytes();
+        assert!(
+            zip.windows(bytes.len()).any(|w| w == bytes),
+            "no entry {entry}"
+        );
+    }
+
+    let served = release.path().display().to_string();
+    let o = run_script(
+        "download.sh",
+        &[
+            ("ONTOFORM_VERSION", "0.1.1"),
+            ("RUNNER_OS", "Windows"),
+            ("RUNNER_ARCH", "X64"),
+            ("STUB_RELEASE", served.as_str()),
+        ],
+    );
+    assert_eq!(o.code, 0, "{}\n{}", o.stdout, o.log);
+    assert_eq!(
+        o.path,
+        format!("{}/ontoform-bin/{name}\n", o.runner),
+        "{}",
+        o.log
+    );
+    assert_eq!(
+        o.path_binary.as_deref(),
+        Some(prebuilt(target).as_str()),
+        "ontoform.exe not extracted with its bytes"
+    );
+    if cfg!(windows) {
+        assert!(!o.log.contains("7z "), "the stub 7z ran: {}", o.log);
+        println!("extracted with the runner's 7z");
+    } else {
+        assert!(o.log.contains("7z x -y -o"), "{}", o.log);
+        println!("extracted with the stub 7z (unzip)");
+    }
+}
+
+/// Spec 19, answer 3: on Windows the tests' `bash` is Git Bash, found the way `run_script` and
+/// `host_command` find it, not WSL's launcher.
+#[cfg(windows)]
+#[test]
+fn windows_host_is_git_bash() {
+    let output = host_command("bash")
+        .args(["-c", "uname -s"])
+        .output()
+        .unwrap_or_else(|e| panic!("bash: {e}"));
+    let system = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        system.starts_with("MINGW") || system.starts_with("MSYS"),
+        "bash is not Git Bash: uname -s printed {system:?}"
+    );
 }
