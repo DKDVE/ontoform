@@ -745,8 +745,12 @@ same time and rebuilt the binary without the feature. Run again alone, it passed
 applied: wording in the records above (which log lines are left out, the step 5 image, the
 step 4 file time, "each check log") and the doc comment of `no_placeholder_sha_outside_example`,
 which no longer says the pin is still to come. It also noted that the test's exemption for the
-example's `uses:` line (`tests/release.rs:405-406`) now matches nothing; it is left as it is,
-since removing it is a test change outside this plan's Files touched.
+example's `uses:` line (then `tests/release.rs:405-406`) now matched nothing. At the person's
+request (2026-12-28) it is removed, so `no_placeholder_sha_outside_example` fails on a 40-zero run
+in any tracked text file, the example's `uses:` line included, and checks AC4's first clause by
+itself. The unit cases in `tests/release.rs::checks_reject_bad_variants` follow: a 40-zero SHA on
+the example's `uses:` line is now a hit, and a pinned one is not. `cargo test --test release`:
+6 passed; `cargo clippy --all-targets -- -D warnings` clean.
 
 **Binary size**: `git diff main...HEAD -- src Cargo.toml Cargo.lock` is empty.
 `scripts/release/measure-size.sh` (stripped release binary, x86_64-unknown-linux-gnu):
