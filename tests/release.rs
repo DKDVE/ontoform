@@ -399,7 +399,7 @@ fn example_line(sha: &str) -> String {
 }
 
 /// Every place in `files` (path, text) with a run of exactly 40 `0` characters bounded by
-/// non-hex characters, other than on the example's `uses: DKDVE/ontoform@` line (P9).
+/// non-hex characters (P9; item 17's AC4), the example's `uses:` line included.
 fn placeholder_hits(files: &[(String, String)]) -> Vec<String> {
     // Built at run time, so this file never holds the run it looks for.
     let zeros = "0".repeat(40);
