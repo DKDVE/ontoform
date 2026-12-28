@@ -190,8 +190,8 @@ the moment of release).
   native docker-ce in this WSL distro, and `install-check.sh` passed on 2026-12-28 at `ffce20c`
   (`docs/specs/07-publish-0-1.md:762-764`). (Updated at the person's request, 2026-12-28.) Step 1
   and step 5 each need a clean container and run on this machine. The daemon does not start by
-  itself: after each reboot the person runs `sudo service docker start` before step 1 and step 5
-  (How, step B0).
+  itself: after each reboot the person runs `service docker start` (as root, or with `sudo`)
+  before step 1 and step 5 (How, step B0).
 - **The README is ahead of crates.io** until step 4 (item 07, Plan risks; 17.6): its install
   command fails until then.
 - **Intel macOS runners end in August 2027** (item 07, Risks); not a problem for 0.1.0, released
@@ -238,10 +238,14 @@ runner reference (`docs.github.com/en/actions/reference/runners/github-hosted-ru
    - `ontology.toml`, a copy of `examples/acme/ontology.toml`, and `schema.sql`, a copy of
      `bench/acme/DDL/ACME_small.ddl`, both on its default branch;
    - `.github/workflows/ontology-diff.yml`, the example workflow copied from `main` **after the
-     pin commit is merged** (so the run also checks the copied example), changed in two places
+     pin commit is merged** (so the run also checks the copied example), changed in three places
      only: `runs-on: ${{ matrix.os }}` with `strategy: { fail-fast: false, matrix: { os:
-     [ubuntu-24.04, macos-15-intel, macos-15, windows-2025, ubuntu-24.04-arm] } }`, and one step
-     after the Action, `- run: ontoform --version`.
+     [ubuntu-24.04, macos-15-intel, macos-15, windows-2025, ubuntu-24.04-arm] } }`; one step
+     after the Action, `- run: ontoform --version`; and, before the Action, the
+     `dtolnay/rust-toolchain` step of `.github/workflows/ci.yml` (same SHA, `toolchain: stable`)
+     with `if: matrix.os == 'ubuntu-24.04-arm'`, because the runner reference does not say which
+     images carry `cargo`, and the fallback needs it. On the four other runners no toolchain step
+     runs, so a download there cannot hide behind a build.
    - One pull request that changes `ontology.toml` (for example, one added synonym), so the
      workflow's `paths` filter matches and `ontoform diff` has something to report.
 
@@ -297,7 +301,15 @@ No public API change, no dependency, no change under `src/`, to `Cargo.toml` or 
 
 R is `main`'s head right after merge 1. Every log the person saves goes to
 `~/ontoform-release-logs/`, outside the repository, so the tree stays clean for `preflight.sh`.
-Claude records each log into this spec in Stage C or E, with its date and commit.
+Each saved check is run inside a group that first prints the date and the commit, so the log
+itself carries both (AC5):
+
+```text
+{ date -u +%FT%TZ; git rev-parse HEAD; <check commands>; } 2>&1 | tee ~/ontoform-release-logs/<file>
+```
+
+Below, "logged to `<file>`" means run in that form. Claude records each log into this spec in
+Stage C or E, with the date and commit the log shows.
 
 **Stage A — this branch, spec and plan (merge 1).**
 
@@ -311,18 +323,18 @@ Claude records each log into this spec in Stage C or E, with its date and commit
 
 **Stage B — release, the person's steps 1 to 5, on R.**
 
-- B0. After any reboot: `sudo service docker start`, then `docker info` answers (needed by
-  step 1's install check and step 5's container).
-- **Step 1 (check).** In the checkout at R:
-  `bash scripts/release/preflight.sh 2>&1 | tee ~/ontoform-release-logs/step1-preflight.log`;
-  it must end with `preflight: every check passed`. CI green on R:
-  `gh run list --workflow ci.yml --branch main --limit 1 --json headSha,conclusion,url`
-  shows `headSha` R and `conclusion` `success`.
-- **Step 2 (cannot be undone once step 4 is done).** Right before: step 1 passed and
-  `git rev-parse HEAD` prints R. Then
-  `git tag -a v0.1.0 -m 'ontoform 0.1.0' && git push origin refs/tags/v0.1.0`. Saved:
-  `git rev-parse HEAD 'v0.1.0^{commit}' | tee ~/ontoform-release-logs/step2-tag.log` (both
-  lines R).
+- B0. `mkdir -p ~/ontoform-release-logs`. After any reboot, as root (or with `sudo`):
+  `service docker start`, then `docker info` answers (needed by step 1's install check and
+  step 5's container).
+- **Step 1 (check).** In the checkout at R, logged to `step1-preflight.log`:
+  `bash scripts/release/preflight.sh; gh run list --workflow ci.yml --branch main --event push --limit 1 --json headSha,conclusion,url`.
+  The preflight must end with `preflight: every check passed`; the CI run shows `headSha` R and
+  `conclusion` `success`.
+- **Step 2 (cannot be undone once step 4 is done).** The check right before, logged to
+  `step2-check.log`: `tail -n 1 ~/ontoform-release-logs/step1-preflight.log; git status --short`
+  (the preflight line is `preflight: every check passed`, the status is empty, and the header's
+  commit is R). Then `git tag -a v0.1.0 -m 'ontoform 0.1.0' && git push origin refs/tags/v0.1.0`,
+  and, logged to `step2-tag.log`, `git rev-parse 'v0.1.0^{commit}'` (R).
 - **Step 3 (release workflow).** The push starts `release.yml`. When it ends:
   `gh run list --workflow release.yml --event push --limit 1 --json databaseId,headSha,conclusion,url | tee ~/ontoform-release-logs/step3-run.json`,
   then `gh run view <databaseId> --log > ~/ontoform-release-logs/step3-run.log`. Green means
@@ -337,28 +349,47 @@ Claude records each log into this spec in Stage C or E, with its date and commit
   git clone --branch v0.1.0 https://github.com/DKDVE/ontoform.git ~/ontoform-v0.1.0
   cd ~/ontoform-v0.1.0
   git rev-parse HEAD                                    # R
-  cargo +1.97.1 publish --dry-run --locked 2>&1 | tee ~/ontoform-release-logs/step4-dry-run.log
-  tar -xzOf target/package/ontoform-0.1.0.crate ontoform-0.1.0/.cargo_vcs_info.json \
-    | tee ~/ontoform-release-logs/step4-vcs-info.json   # "sha1" is R, no "dirty"
+  { date -u +%FT%TZ; git rev-parse HEAD
+    cargo +1.97.1 publish --dry-run --locked
+    tar -xzOf target/package/ontoform-0.1.0.crate ontoform-0.1.0/.cargo_vcs_info.json
+  } 2>&1 | tee ~/ontoform-release-logs/step4-dry-run.log   # "sha1" is R, no "dirty"
+  ```
+  and the file list, in the same clone (the header prints the commit of the tag):
+  ```text
+  { date -u +%FT%TZ; git rev-parse HEAD
+    cargo +1.97.1 package --list --locked | sort > ~/ontoform-release-logs/step4-list.txt
+    wc -l < ~/ontoform-release-logs/step4-list.txt                       # 69
+    grep -v '^src/' ~/ontoform-release-logs/step4-list.txt
+    grep -E '^src/[^/]+\.rs$' ~/ontoform-release-logs/step4-list.txt
+    for d in bench check diff export extract ontology schema serve; do
+      printf '%s %s\n' "$d" "$(grep -cE "^src/$d/.*\.rs$" ~/ontoform-release-logs/step4-list.txt)"
+    done; } 2>&1 | tee ~/ontoform-release-logs/step4-list-check.log
   ```
   The checks right before: step 3 green; the dry run ends `aborting upload due to dry run` and
   says `Packaged 69 files`, with the same `warning: ignoring` lines as item 07's record
-  (`docs/specs/07-publish-0-1.md:708-735`); the `.cargo_vcs_info.json` names R. Then, with the
-  person's own crates.io token (`cargo login` beforehand; never in the repository, never shown
-  to Claude): `cargo +1.97.1 publish --locked 2>&1 | tee ~/ontoform-release-logs/step4-publish.log`.
-- **Step 5 (cannot be undone in practice).** The checks right before:
+  (`docs/specs/07-publish-0-1.md:708-735`); the file list is item 07's
+  (`docs/specs/07-publish-0-1.md:700-704`): 69 lines; outside `src/` exactly
+  `.cargo_vcs_info.json`, `Cargo.lock`, `Cargo.toml`, `Cargo.toml.orig`, `LICENSE`, `README.md`;
+  at the top of `src/` exactly `hash.rs`, `json.rs`, `main.rs`, `model_name.rs`, `modules.rs`; and
+  the counts `bench 15`, `check 7`, `diff 5`, `export 6`, `extract 10`, `ontology 5`, `schema 3`,
+  `serve 7`; the `.cargo_vcs_info.json` names R. Any difference stops the sequence before the
+  publish. Then, with the person's own crates.io token (`cargo login` beforehand; never in the
+  repository, never shown to Claude): `cargo +1.97.1 publish --locked 2>&1 | tee ~/ontoform-release-logs/step4-publish.log`.
+- **Step 5 (cannot be undone in practice).** The checks right before, in the checkout at R:
   ```text
+  { date -u +%FT%TZ; git rev-parse HEAD
   gh release view v0.1.0 --json isDraft,tagName,assets --jq '{isDraft, tagName, assets: [.assets[].name]}'
   git ls-remote origin 'refs/tags/v0.1.0^{}'            # R
   docker run --rm rust:1.97.1@sha256:b1b3c9c0d921d7fa0a6d1f9ec7e4eab87f8c8ec97644c3d791450f131dec813f \
     bash -euo pipefail -c 'cargo install --locked ontoform --version 0.1.0 && ontoform --version'
   gh release download v0.1.0 --dir ~/ontoform-release-logs/draft
   (cd ~/ontoform-release-logs/draft && sha256sum -c SHA256SUMS)
+  } 2>&1 | tee ~/ontoform-release-logs/step5-checks.log
   ```
   The first shows `isDraft: true`, `tagName: v0.1.0` and the five files; the second prints R;
   the container prints `ontoform 0.1.0` (the image is `install-check.sh`'s, which has the C
   compiler the default build needs, `scripts/release/install-check.sh:7-10`); every line of
-  `sha256sum -c` says `OK`. All output goes to `~/ontoform-release-logs/step5-checks.log`. Then:
+  `sha256sum -c` says `OK`. Then:
   `gh release edit v0.1.0 --draft=false`. The container run is also AC2's README check: it runs
   the README's command with `--version 0.1.0` (17.10) after step 4, in a clean container.
 
@@ -369,13 +400,16 @@ commit goes on a new branch of the same name, cut from `main` after step 5.
 - C0. Claude, at `/next-feature` (Status `Plan approved`): first checks that the release exists
   (`git ls-remote origin 'refs/tags/v0.1.0^{}'` prints a commit, and
   `gh release view v0.1.0 --json isDraft` says `false`). If not, it stops and tells the person
-  that steps 1 to 5 are pending. Otherwise: `git fetch origin`, `git switch main`, and the
-  person's `git pull --ff-only` state; if a local `feat/17-release-0-1-0` still exists,
+  that steps 1 to 5 are pending. Otherwise: `git fetch origin`, `git switch main`, and checks
+  that `git rev-parse main` equals `git rev-parse origin/main`; if not, it stops and asks the
+  person to run `git pull --ff-only` (Claude does not pull). Then, if a local `feat/17-release-0-1-0` still exists,
   `git branch -d feat/17-release-0-1-0` (which refuses a branch not merged into `main`; if it
   refuses, Claude stops and asks); then `git switch -c feat/17-release-0-1-0 main`.
 - C1 to C4: the Steps below. The branch ends `In progress`, because AC2 waits for Stage D.
 - C5. Person: pushes the branch, opens the pull request, sees CI pass (including
-  `example_pinned_to_release`, now run), and merges it (**merge 2**).
+  `example_pinned_to_release`, now run), and merges it (**merge 2**). The branch is merged at
+  `In progress`, by the person's order: the pin commit is merged before step 7 (17.8, Release
+  sequence), and AC2 is recorded after it (Stage E).
 
 **Stage D — step 7, the person.** After merge 2: creates the test repository of answer 6, with
 the example copied from `main`, and opens its pull request; the five runs of its first workflow
@@ -426,7 +460,9 @@ No LLM call is added or changed, no replay cache is touched, and `ontoform check
 
 No dependency is added and no build input changes (`git diff main...HEAD -- src Cargo.toml
 Cargo.lock` is empty on every branch of this item, checked in C4), so the stripped release binary
-cannot change; the build records that diff instead of a before-and-after measurement. One more
+cannot change. As CLAUDE.md asks, C4 still runs `scripts/release/measure-size.sh` on `main` and on
+the branch and records both outputs (date, commit, bytes for the default and the
+`--no-default-features` build). One more
 test runs in `cargo test` (`example_pinned_to_release`, a file read).
 
 ### Steps
@@ -442,11 +478,13 @@ Claude's commits, each on `feat/17-release-0-1-0`:
 - **C3.** `fix(example): pin the Action to the v0.1.0 commit` — the `#[ignore]` removed (test
   fails), then the SHA and comment (test passes); `cargo check`, `cargo test --test release`.
 - **C4.** `docs(specs): item 17 pin checked` — `/verify` passes; the rust-reviewer on
-  `git diff main...HEAD`, blocking issues fixed; the AC4 commands' output; the empty `src` diff;
+  `git diff main...HEAD`, blocking issues fixed; the AC4 commands' output; the empty `src` diff
+  and the two `measure-size.sh` outputs;
   AC1, AC3, AC4, AC5 ticked with their checks; Status stays `In progress` (AC2 waits for Stage D).
 - **E1.** `docs(specs): item 17 AC2 runs, ready to merge` — on the branch cut again after merge 2:
-  the five runs' URLs and the log lines of answer 6; AC2 ticked; `/verify`; Status
-  `Ready to merge`, index.
+  the five runs' URLs and the log lines of answer 6; AC2 ticked; `/verify`; the rust-reviewer
+  on `git diff main...HEAD` (a spec-only diff), blocking issues fixed; Status `Ready to merge`,
+  index.
 
 ### Plan risks
 
@@ -454,9 +492,18 @@ Claude's commits, each on `feat/17-release-0-1-0`:
   through the person's authenticated `gh`; if either does not find it, `gh release list` shows
   the draft, and the check is done on the asset list it gives. This needs no change to any step.
 - **The fallback log** shows the `cargo install` command with `$VERSION` and the value in the
-  step's `env`, not the expanded command; answer 6 counts both together as showing the command
-  of AC2. An expanded line in the log would need a change to `action.yml`, which this item does
-  not make (Non-goals: no code beyond the pin commit).
+  step's `env`, not the expanded command (`action.yml:75-77`). An expanded line would need a
+  change to `action.yml`, which this item does not make (Non-goals). Whether that counts as the
+  log "showing the fallback command" of AC2 is the person's call: Question for the person below.
 - **The test repository's first run** must be the recorded one (answer 6: the Action's cache).
 - **A failure in Stage D** means a 0.1.1 (Risks: "a failure in AC2's runs needs a 0.1.1"), which
   is a new item, not a re-run of this one.
+
+### Question for the person
+
+1. (plan stage) AC2's fallback log: the `cargo install` step's header shows
+   `cargo install --locked ontoform --version "$VERSION" --no-default-features` and its `env`
+   block shows `VERSION: 0.1.0`, followed by cargo's `Installing ontoform v0.1.0` (Plan risks).
+   The plan counts these together as the log showing AC2's fallback command. If you want the
+   expanded command line itself, that needs a change to `action.yml` and so a 0.1.1, outside
+   this item.
