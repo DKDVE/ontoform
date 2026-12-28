@@ -316,6 +316,25 @@ To settle in the spec:
 - That the generated draft and its exported mapping are used as committed, unedited, and how a
   later re-extraction that changes the draft updates the check.
 
+## 18 — Version-independent extract fixtures
+
+**Goal:** the extract tests ignore the ontoform version in the draft's header line, so a release
+does not require editing the committed fixtures. Added 2026-12-28 by the person: item 07 found
+that `extract` writes `CARGO_PKG_VERSION` into the draft's `# ontoform-version:` line
+(`src/extract/toml_out.rs:47`), so the two committed fixtures
+`tests/fixtures/extract/acme{,-first}/expected.toml` (line 2, `# ontoform-version: 0.1.0`) must
+be bumped with every release (item 07, Build notes 5, `docs/specs/07-publish-0-1.md:841`);
+0.1.1 (item 19) will hit it.
+
+To settle in the spec:
+- How the comparison ignores the version: only the value on the `# ontoform-version:` line, the
+  whole line, or a placeholder in the fixture; and that every other line, the other header lines
+  included, is still compared byte for byte.
+- Which tests compare the draft with these fixtures (`tests/extract.rs`), and whether any test
+  still checks that the header names the running version, so the line cannot silently vanish.
+- That the replay caches beside the fixtures are unchanged and still replay.
+- Whether the fixtures keep `0.1.0` or take a placeholder, and what a later re-recording writes.
+
 ## 19 — Release 0.1.1: the Action's checksum on Windows
 
 **Goal:** the Action of item 06 downloads and checks the prebuilt binary on x86_64 Windows
@@ -338,6 +357,8 @@ What the item includes (the person, 2026-12-28):
 - The 0.1.1 release by item 17's sequence (preflight, tag, release workflow, `cargo publish`,
   release, pin commit).
 - The five-runner check of item 17's AC2 repeated on 0.1.1.
+- The README's "Known issue in 0.1.0" note, added on 2026-12-28 under the Action's description,
+  is removed (the person, 2026-12-28).
 
 To settle in the spec:
 - Which tests run in the windows-2025 job (only the Action's script tests, or more), how long it
@@ -348,4 +369,4 @@ To settle in the spec:
 - What `preflight.sh` and the version checks need for 0.1.1 (they check `0.1.0` today,
   `scripts/release/preflight.sh:34-48`), and whether the extract fixtures' version header changes
   again (item 07, Build notes 5).
-- What the README and the example workflow say about Windows at 0.1.0 until 0.1.1 is out.
+- Whether the example workflow's pin and comment need anything beyond the new tag's commit.

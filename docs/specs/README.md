@@ -45,6 +45,8 @@ settle are in [BACKLOG.md](BACKLOG.md).
 | 06 | `diff` and a GitHub Action | [06-diff-github-action.md](06-diff-github-action.md) | Done |
 | 07 | Publish 0.1 | [07-publish-0-1.md](07-publish-0-1.md) | Done |
 | 17 | Release 0.1.0 | [17-release-0-1-0.md](17-release-0-1-0.md) | Ready to merge |
+| 18 | Version-independent extract fixtures | — | Not started |
+| 19 | Release 0.1.1: the Action's checksum on Windows | — | Not started |
 | 08 | Schema plus ontology arm | — | Not started |
 | 09 | Reference arm mapped to the SQLite copy | — | Not started |
 | 10 | Output-token limit | — | Not started |
@@ -54,4 +56,3 @@ settle are in [BACKLOG.md](BACKLOG.md).
 | 14 | `check`: possible missing relationship | — | Not started |
 | 15 | `search_concepts` matches codes | — | Not started |
 | 16 | R2RML checked against the data | — | Not started |
-| 19 | Release 0.1.1: the Action's checksum on Windows | — | Not started |

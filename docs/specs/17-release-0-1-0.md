@@ -147,6 +147,8 @@ the moment of release).
   `ontoform --version` printing `ontoform 0.1.0`; and the README's command run after step 4 in a
   clean container, with `ontoform --version` printing `ontoform 0.1.0`, its output pasted into
   this spec with date)
+  Met on four of five runners; Windows failed in 0.1.0's Action (see Stage D runs and AC2 (E1));
+  fixed under item 19 (0.1.1). Decided by the person, 2026-12-28.
 - [x] AC3 — The GitHub Release `v0.1.0` is published with the four archives and `SHA256SUMS`;
   crates.io lists `ontoform` 0.1.0; and the published crate was built from the tagged commit.
   (checked by, output pasted into this spec: `gh release view v0.1.0 --json isDraft,tagName,assets`
