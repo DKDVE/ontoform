@@ -1,6 +1,6 @@
 # 18 — Version-independent extract fixtures
 
-**Status:** Approved
+**Status:** Plan in review
 **Backlog item:** 18 · **Depends on:** none (item 19 benefits from it)
 
 Sources cited below: the files of this repository at `main` `9b576c6`, and
@@ -248,8 +248,10 @@ All three functions are private test helpers in `tests/extract.rs`; none is publ
   assertions (no call, unchanged cache) stay.
 - **`acme_draft_replays_offline`** (`tests/extract.rs:2320-2323`): the `assert_eq!` of the
   written bytes with the fixture becomes `assert_matches_acme_draft(&written)`, and one assertion
-  is added: `text.lines().nth(1)` equals `Some("# ontoform-version: " + env!("CARGO_PKG_VERSION"))`
-  (AC4). Its other assertions (exit 0, sampled columns, unchanged cache) stay.
+  is added after it: `text.lines().nth(1)` equals
+  `Some(concat!("# ontoform-version: ", env!("CARGO_PKG_VERSION")))` (AC4). It comes after the
+  byte comparison because `str::lines()` drops a trailing `\r`; the byte comparison is what rules
+  out CRLF on line 2. Its other assertions (exit 0, sampled columns, unchanged cache) stay.
 - **The fixtures.** Line 2 of `tests/fixtures/extract/acme/expected.toml` and of
   `tests/fixtures/extract/acme-first/expected.toml` goes back to `# ontoform-version: 0.0.0`
   (18.2, 18.3). Nothing else in either file changes, and nothing else in `acme-first/` (18.5).
@@ -279,7 +281,7 @@ No public API changes: `src/` is not touched (AC6).
 
 | Test | Criterion |
 |---|---|
-| `only_the_version_value_is_ignored` (new, `#[test]`, no I/O beyond reading the fixture through `acme_draft_bytes`) | AC3. From the fixture's bytes it builds each case of AC3 and requires `same_but_version(&case, &fixture)` to be `Err`: one byte changed on lines 1, 3, 4 and 5; one body byte changed (the last byte before the final `\n`); `ontoform-version` misspelled on line 2; the space after `:` removed; line 2 removed; a second `# ontoform-version: 0.0.0` line inserted after line 2; `# extra` inserted after line 5; CRLF on line 1, on line 2 and on one body line; an empty version value. It requires `Ok` for the fixture itself, for the value replaced by `0.1.1` and by `10.20.30-rc.1+build.5`, and with the two arguments swapped in one changed-value case. |
+| `only_the_version_value_is_ignored` (new, `#[test]`, no I/O beyond reading the fixture through `acme_draft_bytes`) | AC3. From the fixture's bytes it builds each case of AC3 and requires `same_but_version(&case, &fixture)` to be `Err`: a middle byte (not the `\n`) changed on each of lines 1, 3, 4 and 5; one body byte changed (the last byte before the final `\n`); `ontoform-version` misspelled on line 2; the space after `:` removed; line 2 removed; a second `# ontoform-version: 0.0.0` line inserted after line 2; `# extra` inserted after line 5; CRLF on each line of the file in turn, every header line and the last line included; an empty version value. It requires `Ok` for the fixture itself, for the value replaced by `0.1.1` and by `10.20.30-rc.1+build.5`, and with the two arguments swapped in one changed-value case. |
 | `no_call_bypasses_cache` (changed) | AC2, AC5 (cache bytes unchanged, as today) |
 | `acme_draft_replays_offline` (changed) | AC2, AC4, AC5 |
 | `header_names_version_model_cache`, `src/extract/toml_out.rs::tests::header_forms` (unchanged) | AC4 |
@@ -295,8 +297,8 @@ repository is not changed:
 ```bash
 git worktree add <scratch>/ac1 HEAD
 sed -i 's/^version = "0.1.0"$/version = "0.1.1"/' <scratch>/ac1/Cargo.toml
-(cd <scratch>/ac1 && CARGO_TARGET_DIR=<scratch>/ac1-target cargo test --test extract)
-git worktree remove --force <scratch>/ac1
+(cd <scratch>/ac1 && CARGO_TARGET_DIR=<scratch>/ac1-target cargo test --test extract); status=$?
+git worktree remove --force <scratch>/ac1; exit $status
 ```
 
 `cargo test` rewrites `Cargo.lock`'s ontoform line in the worktree only (AC1's text). The result
@@ -315,9 +317,9 @@ version is written by the header after the pipeline, `src/extract/toml_out.rs:47
 ### Binary size and build time
 
 No dependency is added and `src/` is unchanged, so the binary should not change. Per CLAUDE.md the
-build still measures the stripped release binary before and after (`cargo build --release` at
-`main` and at the branch tip, then `strip` and `stat -c %s`) and records both numbers in Build
-notes. Build time is unchanged apart from one more small test.
+build still measures the stripped release binary before and after, with the default features:
+`cargo build --release` in a scratch worktree at `main` (made as for AC1) and at the branch tip,
+then `strip` and `stat -c %s` on each `target/release/ontoform`. Both numbers go in Build notes. Build time is unchanged apart from one more small test.
 
 ### Steps
 
@@ -325,7 +327,8 @@ Each step is one commit, tests first.
 
 1. **`test(extract): compare ACME drafts ignoring only the version value (spec 18, AC3)`.** Add
    `only_the_version_value_is_ignored` calling `same_but_version` and `acme_draft_bytes`; it
-   fails to compile. Add the two functions; it passes. `cargo check --tests`.
+   fails to compile. Add the two functions;
+   `cargo test --test extract only_the_version_value_is_ignored` passes. `cargo check --tests`.
 2. **`test(extract): route ACME draft comparisons through the shared comparison (spec 18, AC2,
    AC4)`.** Add `assert_matches_acme_draft`; reroute the two comparisons; add AC4's assertion.
    All `tests/extract.rs` tests pass with the fixture still at `0.1.0`, the running version.
@@ -338,13 +341,16 @@ Each step is one commit, tests first.
 5. **`docs(specs): item 18 build notes`.** Run AC1's command and the commands of AC2, AC5, AC6,
    AC8, AC9, AC10 and AC11, measure the binary, run `bash .claude/scripts/verify.sh` (AC7), run
    the rust-reviewer, and record each result in a `### Build notes` section; tick the criteria
-   with their tests or commands.
+   with their tests or commands. Status becomes `Ready to merge` only if every criterion is
+   ticked; otherwise it stays `In progress`, with the open ones named.
 
 ### Plan risks
 
 - **The fixture read moves out of the two tests.** After step 2, the two tests no longer name the
   fixture themselves. AC2's second grep (`grep -n 'assert_matches_acme_draft(' tests/extract.rs`
-  lists the definition and one call in each test) is what keeps them tied to it.
+  lists the definition and one call in each test) is what keeps them tied to it. No doc comment
+  writes `assert_matches_acme_draft(` or `acme_fixture("expected.toml")`, so neither grep picks
+  up a comment.
 - **The version-byte set.** A future version string with a byte outside `[0-9A-Za-z.+-]` would
   fail step 2 of `same_but_version`. Cargo accepts only SemVer versions, whose characters are
   exactly that set, so this cannot happen without Cargo changing.
