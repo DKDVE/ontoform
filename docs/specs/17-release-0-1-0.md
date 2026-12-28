@@ -261,7 +261,9 @@ runner reference (`docs.github.com/en/actions/reference/runners/github-hosted-ru
    - On `ubuntu-24.04-arm`: `no prebuilt ontoform for Linux/ARM64; installing with cargo install`
      (`action/download.sh:23,34`), then the `cargo install` step, whose header shows the command
      with `$VERSION` and whose `env` shows `VERSION: 0.1.0`, cargo's `Installing ontoform
-     v0.1.0`, and `ontoform 0.1.0`. This must be the **first** run in that repository: a re-run
+     v0.1.0` and ``Installed package `ontoform v0.1.0` `` lines, and `ontoform 0.1.0`. These
+     three together are AC2's evidence of the fallback command (Question 1 below, decided by the
+     person, 2026-12-28). This must be the **first** run in that repository: a re-run
      restores the binary from the Action's cache (`action.yml:64-72`) and shows no install.
 
 7. **The exact commands of AC3 and step 4 (Open question 7).** Both are written out below:
@@ -511,8 +513,8 @@ Claude's commits, each on `feat/17-release-0-1-0`:
   the draft, and the check is done on the asset list it gives. This needs no change to any step.
 - **The fallback log** shows the `cargo install` command with `$VERSION` and the value in the
   step's `env`, not the expanded command (`action.yml:75-77`). An expanded line would need a
-  change to `action.yml`, which this item does not make (Non-goals). Whether that counts as the
-  log "showing the fallback command" of AC2 is the person's call: Question for the person below.
+  change to `action.yml`, which this item does not make (Non-goals). The person decided that
+  this counts as the log showing AC2's fallback command (Question 1 below, 2026-12-28).
 - **The test repository's first run** must be the recorded one (answer 6: the Action's cache).
 - **A gate step runs for the first time.** Once `v0.1.0` exists, `verify.sh`'s "codes stable
   since the last release" step compares `tests/fixtures/codes.txt` with the tag's copy
@@ -525,9 +527,16 @@ Claude's commits, each on `feat/17-release-0-1-0`:
 
 ### Question for the person
 
-1. (plan stage) AC2's fallback log: the `cargo install` step's header shows
+1. (plan stage, **decided by the person, 2026-12-28**) AC2's fallback log: the `cargo install` step's header shows
    `cargo install --locked ontoform --version "$VERSION" --no-default-features` and its `env`
    block shows `VERSION: 0.1.0`, followed by cargo's `Installing ontoform v0.1.0` (Plan risks).
    The plan counts these together as the log showing AC2's fallback command. If you want the
    expanded command line itself, that needs a change to `action.yml` and so a 0.1.1, outside
    this item, and AC2 cannot be ticked in this item.
+
+   **Decision (the person, 2026-12-28):** accepted. AC2's log evidence for the fallback run is
+   these three together: the fallback command as written in the step's header
+   (`cargo install --locked ontoform --version "$VERSION" --no-default-features`),
+   `VERSION: 0.1.0` in the step's settings, and cargo's own `Installing ontoform v0.1.0` and
+   ``Installed package `ontoform v0.1.0` `` lines. No change to `action.yml`. E1 records all
+   three from the fallback job's log.
