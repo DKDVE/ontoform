@@ -15,8 +15,9 @@ version written in the draft's header, and compare every other byte as before. A
 still requires that a replayed draft names the version that is running, so the header line cannot
 silently disappear or go stale. `ontoform extract` itself does not change: it still writes the
 running version into the header. The two committed ACME drafts get back the version that recorded
-them, `0.0.0`, so each is again exactly the file `extract` wrote, and their READMEs say that the
-version on line 2 is not compared.
+them, `0.0.0`, so each is again exactly the file `extract` wrote, and the `acme` fixture's README
+says that the version on line 2 is not compared (whether `acme-first`'s README says so too is Open
+question 1).
 
 ## Why
 
@@ -138,12 +139,12 @@ the two fixtures is byte-identical to its version before commit `1361401`
   tests/fixtures/extract/acme-first/expected.toml` is empty. (checked by: command)
 - [ ] AC9 — The eval's input is untouched and the README's claim holds (18.4):
   `git diff main -- bench/generated/` is empty, and `cmp tests/fixtures/extract/acme/expected.toml
-  bench/generated/acme-ontology.toml` exits 0. (checked by: command)
-- [ ] AC10 — `tests/fixtures/extract/acme/README.md` and
-  `tests/fixtures/extract/acme-first/README.md` each say that the version on line 2 of
-  `expected.toml` is the version that recorded it and is not compared, and that a re-recording
-  writes the running version (18.4). (checked by: `grep -l 'not compared'` on both files lists
-  both)
+  bench/generated/acme-ontology.toml` exits 0. (checked by: command, once, at this item; a later
+  re-recording may end the match, see Risks)
+- [ ] AC10 — `tests/fixtures/extract/acme/README.md` exists and says that the version on line 2 of
+  `expected.toml` is not compared (18.4). (checked by: `grep -c 'not compared'
+  tests/fixtures/extract/acme/README.md` prints at least 1) If Open question 1 is answered "yes",
+  the same check applies to `tests/fixtures/extract/acme-first/README.md`.
 
 ## Constraints from CLAUDE.md
 
@@ -187,9 +188,15 @@ the two fixtures is byte-identical to its version before commit `1361401`
 
 Questions 1 to 4 of the first review round are settled by 18.1 to 18.4 (the person, 2026-12-28).
 
-1. (plan stage) Whether the comparison lives in `tests/extract.rs` only or in a shared test
+1. Does 18.4's "the fixture READMEs say that line 2's version is not compared" include
+   `tests/fixtures/extract/acme-first/README.md`? 18.3 puts `acme-first` in scope "only to restore
+   its line 2", and the Non-goals follow 18.3, so as written only `acme`'s new README gets the note.
+   No test reads `acme-first` at all (`tests/fixtures/extract/acme-first/README.md`, last
+   paragraph). If the answer is yes, 18.3's wording is the person's to widen; AC10 and the
+   Non-goal then follow.
+2. (plan stage) Whether the comparison lives in `tests/extract.rs` only or in a shared test
    module, its name, and the name of the new test of AC3.
-2. (plan stage) Which test checks AC4's exact version line: `acme_draft_replays_offline` or a new
+3. (plan stage) Which test checks AC4's exact version line: `acme_draft_replays_offline` or a new
    one.
 
 ## How
