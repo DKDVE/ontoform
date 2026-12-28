@@ -200,4 +200,153 @@ question by 18.5 (the person, 2026-12-28).
 
 ## How
 
-_Left empty until Status is `Approved`._
+Plan written 2026-12-28 on `feat/18-version-independent-fixtures` at `bef2900` (Status
+`Approved`). Every change is under `tests/` and `docs/specs/`; `src/`, `Cargo.toml`,
+`Cargo.lock`, `.github/` and `bench/` are untouched.
+
+### Answers to the plan-stage questions
+
+- **Open question 1 (where the comparison lives, its name, the AC3 test's name).** In
+  `tests/extract.rs`, next to `acme_fixture` (`tests/extract.rs:2255-2258`). It is specific to the
+  ACME draft's header, and `tests/common_extract/mod.rs` is used only by `tests/extract.rs`
+  (`tests/extract.rs:4`), so a shared module gains nothing. The pieces, together "the shared
+  comparison" of AC2 and AC3, are `acme_draft_bytes`, `same_but_version` and
+  `assert_matches_acme_draft` (Design). The AC3 test is `only_the_version_value_is_ignored`.
+- **Open question 2 (which test checks AC4).** `acme_draft_replays_offline`, which already
+  replays the committed cache through the binary (`tests/extract.rs:2296-2316`): one assertion is
+  added on line 2 of the draft it writes. No new test.
+
+### Design
+
+All three functions are private test helpers in `tests/extract.rs`; none is public API.
+
+- **`fn acme_draft_bytes() -> Vec<u8>`** reads `acme_fixture("expected.toml")` with
+  `std::fs::read`. It is the only reader of the fixture used for comparing, so AC2's first grep
+  lists it, `acme_model` and `acme_draft_passes_check`, and nothing else.
+- **`fn same_but_version(actual: &[u8], expected: &[u8]) -> Result<(), String>`** works on bytes,
+  so line endings stay compared (Risks, "Line endings"). For each side it:
+  1. splits off the first two lines at the first two `\n` bytes (each line keeps its `\n`);
+     fewer than two `\n` is an error;
+  2. requires line 2 to be exactly `# ontoform-version: ` (with its one space), then a non-empty
+     version value, then `\n`, where the value is made only of the bytes `0-9`, `A-Z`, `a-z`,
+     `.`, `+` and `-` (the characters of a SemVer version, which is what `CARGO_PKG_VERSION`
+     holds); otherwise it is an error naming the side and quoting line 2;
+  3. rebuilds the text with the value replaced by the fixed token `<version>`.
+  It returns `Ok(())` when the two rebuilt texts are equal byte for byte. Otherwise it returns an
+  error naming the first differing line number and quoting both lines (lossy UTF-8), so a failing
+  test says where the drafts differ.
+
+  How AC3's cases fail: a changed byte on lines 1, 3, 4 or 5 or in the body, a doubled version
+  line and an extra header line all leave a difference after step 3. A misspelled prefix, a
+  missing space, a removed line 2 (line 2 is then `# model: …`) and CRLF on line 2 (`\r` is not
+  a version byte) fail step 2. CRLF on any other line is a changed byte. Only a different value
+  of the version passes (18.1).
+- **`fn assert_matches_acme_draft(actual: &[u8])`** calls `same_but_version(actual,
+  &acme_draft_bytes())` and panics with its error message.
+- **`no_call_bypasses_cache`** (`tests/extract.rs:582-585`): the `assert_eq!` of the draft with
+  the fixture becomes `assert_matches_acme_draft(extraction.draft.as_bytes())`. Its other
+  assertions (no call, unchanged cache) stay.
+- **`acme_draft_replays_offline`** (`tests/extract.rs:2320-2323`): the `assert_eq!` of the
+  written bytes with the fixture becomes `assert_matches_acme_draft(&written)`, and one assertion
+  is added: `text.lines().nth(1)` equals `Some("# ontoform-version: " + env!("CARGO_PKG_VERSION"))`
+  (AC4). Its other assertions (exit 0, sampled columns, unchanged cache) stay.
+- **The fixtures.** Line 2 of `tests/fixtures/extract/acme/expected.toml` and of
+  `tests/fixtures/extract/acme-first/expected.toml` goes back to `# ontoform-version: 0.0.0`
+  (18.2, 18.3). Nothing else in either file changes, and nothing else in `acme-first/` (18.5).
+- **`tests/fixtures/extract/acme/README.md`** (new, 18.4, 18.5). A short README in the style of
+  `acme-first/README.md`. It says what the directory holds (the recording of spec 02's AC12
+  block, `docs/specs/02-extract.md:1504-1513`, and the draft `extract` wrote from it); that
+  `expected.toml`'s line 2 is the version that recorded it; and that the tests compare
+  everything except that version value, which is not compared (spec 18, 18.1). It also says that
+  `bench/generated/acme-ontology.toml` is a byte-for-byte copy of `expected.toml` at commit
+  `1d55b1d`. It restates no number that a test does not check, and copies no line of the
+  recording block.
+
+### Files touched
+
+| File | Change |
+|---|---|
+| `tests/extract.rs` | three helpers; two comparisons rerouted; one assertion added (AC4); new test `only_the_version_value_is_ignored` |
+| `tests/fixtures/extract/acme/expected.toml` | line 2 `0.1.0` → `0.0.0` |
+| `tests/fixtures/extract/acme-first/expected.toml` | line 2 `0.1.0` → `0.0.0` |
+| `tests/fixtures/extract/acme/README.md` | new |
+| `docs/specs/18-version-independent-fixtures.md` | this plan; Build notes; ticked criteria |
+| `docs/specs/README.md` | the index row's status |
+
+No public API changes: `src/` is not touched (AC6).
+
+### Test plan
+
+| Test | Criterion |
+|---|---|
+| `only_the_version_value_is_ignored` (new, `#[test]`, no I/O beyond reading the fixture through `acme_draft_bytes`) | AC3. From the fixture's bytes it builds each case of AC3 and requires `same_but_version(&case, &fixture)` to be `Err`: one byte changed on lines 1, 3, 4 and 5; one body byte changed (the last byte before the final `\n`); `ontoform-version` misspelled on line 2; the space after `:` removed; line 2 removed; a second `# ontoform-version: 0.0.0` line inserted after line 2; `# extra` inserted after line 5; CRLF on line 1, on line 2 and on one body line; an empty version value. It requires `Ok` for the fixture itself, for the value replaced by `0.1.1` and by `10.20.30-rc.1+build.5`, and with the two arguments swapped in one changed-value case. |
+| `no_call_bypasses_cache` (changed) | AC2, AC5 (cache bytes unchanged, as today) |
+| `acme_draft_replays_offline` (changed) | AC2, AC4, AC5 |
+| `header_names_version_model_cache`, `src/extract/toml_out.rs::tests::header_forms` (unchanged) | AC4 |
+| `acme_draft_passes_check` (unchanged) | still passes on the restored fixture |
+| Commands, run at step 5 and recorded in Build notes | AC1 (scratch copy at 0.1.1), AC2 (both greps), AC5, AC6, AC8, AC9, AC10, AC11, AC7 (`verify.sh`) |
+
+No proptest: the input is one committed file plus a fixed list of cases, and AC3 names exactly
+which cases count.
+
+AC1's command, run in a throwaway worktree under the session's scratch directory so the
+repository is not changed:
+
+```bash
+git worktree add <scratch>/ac1 HEAD
+sed -i 's/^version = "0.1.0"$/version = "0.1.1"/' <scratch>/ac1/Cargo.toml
+(cd <scratch>/ac1 && CARGO_TARGET_DIR=<scratch>/ac1-target cargo test --test extract)
+git worktree remove --force <scratch>/ac1
+```
+
+`cargo test` rewrites `Cargo.lock`'s ontoform line in the worktree only (AC1's text). The result
+(pass, test count) goes in Build notes.
+
+### Cache and determinism
+
+No LLM call is added or changed. The two changed tests replay the committed
+`tests/fixtures/extract/acme/cache.jsonl` exactly as today: `no_call_bypasses_cache` through a
+failing inner executor, `acme_draft_replays_offline` through the binary with no API key and no
+`--record`. The fixture edit touches only line 2 of `expected.toml`, which no cache key reads (the
+version is written by the header after the pipeline, `src/extract/toml_out.rs:47`). The header's
+`cache-sha256` line still equals the cache's hash, because the cache does not change (AC5).
+`acme-first` has no test that replays it, before or after.
+
+### Binary size and build time
+
+No dependency is added and `src/` is unchanged, so the binary should not change. Per CLAUDE.md the
+build still measures the stripped release binary before and after (`cargo build --release` at
+`main` and at the branch tip, then `strip` and `stat -c %s`) and records both numbers in Build
+notes. Build time is unchanged apart from one more small test.
+
+### Steps
+
+Each step is one commit, tests first.
+
+1. **`test(extract): compare ACME drafts ignoring only the version value (spec 18, AC3)`.** Add
+   `only_the_version_value_is_ignored` calling `same_but_version` and `acme_draft_bytes`; it
+   fails to compile. Add the two functions; it passes. `cargo check --tests`.
+2. **`test(extract): route ACME draft comparisons through the shared comparison (spec 18, AC2,
+   AC4)`.** Add `assert_matches_acme_draft`; reroute the two comparisons; add AC4's assertion.
+   All `tests/extract.rs` tests pass with the fixture still at `0.1.0`, the running version.
+3. **`test(fixtures): restore the recording version 0.0.0 on ACME drafts' line 2 (spec 18, AC8)`.**
+   Edit line 2 of both fixtures. Before step 2 this edit would fail both comparisons; after it, the
+   extract tests pass while the fixture says `0.0.0` and the binary `0.1.0`, which already shows
+   the version value is not compared.
+4. **`docs(fixtures): README for the ACME extract recording (spec 18, AC10)`.** Add
+   `tests/fixtures/extract/acme/README.md`.
+5. **`docs(specs): item 18 build notes`.** Run AC1's command and the commands of AC2, AC5, AC6,
+   AC8, AC9, AC10 and AC11, measure the binary, run `bash .claude/scripts/verify.sh` (AC7), run
+   the rust-reviewer, and record each result in a `### Build notes` section; tick the criteria
+   with their tests or commands.
+
+### Plan risks
+
+- **The fixture read moves out of the two tests.** After step 2, the two tests no longer name the
+  fixture themselves. AC2's second grep (`grep -n 'assert_matches_acme_draft(' tests/extract.rs`
+  lists the definition and one call in each test) is what keeps them tied to it.
+- **The version-byte set.** A future version string with a byte outside `[0-9A-Za-z.+-]` would
+  fail step 2 of `same_but_version`. Cargo accepts only SemVer versions, whose characters are
+  exactly that set, so this cannot happen without Cargo changing.
+- **`acme-first` stays untested.** Step 3 edits it by hand. AC8 checks that edit once; nothing
+  catches a later one (Risks, "`acme-first` is not tested").
