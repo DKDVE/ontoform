@@ -482,3 +482,137 @@ fn example_pinned_to_release() {
     );
     assert_eq!(&after[40..], format!(" # v{version}"), "{line}");
 }
+
+/// Runs `bash scripts/release/<script> <args>` with `stdin` and, if given, `stub_dir` first on
+/// `PATH`; returns the exit code and stdout and stderr together.
+fn run_release_script(
+    script: &str,
+    args: &[&str],
+    stdin: &str,
+    stub_dir: Option<&Path>,
+    env: &[(&str, &str)],
+) -> (i32, String) {
+    use std::io::Write;
+    let mut command = Command::new("bash");
+    command
+        .arg(Path::new(ROOT).join("scripts/release").join(script))
+        .args(args)
+        .current_dir(ROOT)
+        .envs(env.iter().copied())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    if let Some(dir) = stub_dir {
+        let host = std::env::var_os("PATH").unwrap_or_default();
+        let path = std::env::join_paths(
+            std::iter::once(dir.to_path_buf()).chain(std::env::split_paths(&host)),
+        )
+        .unwrap_or_else(|e| panic!("PATH: {e}"));
+        command.env("PATH", path);
+    }
+    let mut child = command
+        .spawn()
+        .unwrap_or_else(|e| panic!("running {script}: {e}"));
+    if let Some(mut pipe) = child.stdin.take() {
+        pipe.write_all(stdin.as_bytes())
+            .unwrap_or_else(|e| panic!("stdin: {e}"));
+    }
+    let output = child
+        .wait_with_output()
+        .unwrap_or_else(|e| panic!("{script}: {e}"));
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (output.status.code().unwrap_or(-1), text)
+}
+
+/// Spec 19, 19.7 and AC8a: the version must be strictly higher than the newest `v*` tag, by
+/// numbers per component; no tag yet passes; any malformed tag or version fails.
+#[test]
+fn version_newer_cases() {
+    let cases: [(&str, &str, bool); 14] = [
+        ("v0.1.0\n", "0.1.1", true),
+        ("v0.1.0\n", "0.2.0", true),
+        ("v0.1.0\n", "1.0.0", true),
+        ("v0.1.0\n", "0.1.0", false),
+        ("v0.1.0\n", "0.0.9", false),
+        // A string comparison would put 0.10.0 below 0.9.0.
+        ("v0.9.0\n", "0.10.0", true),
+        ("v0.1.0\nv0.10.0\nv0.9.0\n", "0.10.1", true),
+        ("v0.1.0\nv0.10.0\nv0.9.0\n", "0.10.0", false),
+        ("v0.1.0\nv0.10.0\nv0.9.0\n", "0.9.1", false),
+        ("", "0.1.1", true),
+        ("vnext\n", "0.1.1", false),
+        ("v0.1.0\nv1.0\n", "1.0.1", false),
+        ("v0.1.0\n", "0.1.1-rc.1", false),
+        ("v0.1.0\n", "", false),
+    ];
+    for (tags, version, passes) in cases {
+        let (code, out) = run_release_script("version-newer.sh", &[version], tags, None, &[]);
+        assert_eq!(
+            code == 0,
+            passes,
+            "tags {tags:?}, version {version:?}: exit {code}\n{out}"
+        );
+        if tags.is_empty() && passes {
+            assert!(out.contains("no v* tag yet"), "{out}");
+        }
+    }
+}
+
+/// The stub `curl` of `crates_io_check_cases`: logs its arguments, one per line, and answers as
+/// `STUB_CODE` says; `network` fails as curl does with no answer.
+const STUB_CRATES_CURL: &str = r#"#!/usr/bin/env bash
+for a in "$@"; do printf '%s\n' "$a" >>"$STUB_LOG"; done
+case $STUB_CODE in
+  network) echo 'curl: (6) Could not resolve host: crates.io' >&2; exit 6 ;;
+  *) printf '%s' "$STUB_CODE" ;;
+esac
+"#;
+
+/// Spec 19, 19.7 and AC8a: the crates.io check passes only on HTTP 404 for this version, sent
+/// with an identifying User-Agent; any other answer, or none, fails it. No network: a stub curl.
+#[test]
+fn crates_io_check_cases() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let stub = dir.path().join("curl");
+    std::fs::write(&stub, STUB_CRATES_CURL).unwrap_or_else(|e| panic!("{e}"));
+    let status = Command::new("chmod")
+        .arg("+x")
+        .arg(&stub)
+        .status()
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(status.success());
+    for (answer, passes, shown) in [
+        ("404", true, ""),
+        ("200", false, "HTTP 200"),
+        ("500", false, "HTTP 500"),
+        ("network", false, "HTTP 000"),
+    ] {
+        let log = dir.path().join(format!("log-{answer}"));
+        let log_text = log.display().to_string();
+        let (code, out) = run_release_script(
+            "crates-io-version-free.sh",
+            &["0.1.1"],
+            "",
+            Some(dir.path()),
+            &[("STUB_CODE", answer), ("STUB_LOG", log_text.as_str())],
+        );
+        assert_eq!(code == 0, passes, "{answer}: exit {code}\n{out}");
+        assert!(out.contains(shown), "{answer}: {out}");
+        let args = std::fs::read_to_string(&log).unwrap_or_else(|e| panic!("{answer}: {e}"));
+        let args: Vec<&str> = args.lines().collect();
+        assert!(
+            args.contains(&"https://crates.io/api/v1/crates/ontoform/0.1.1"),
+            "{answer}: {args:?}"
+        );
+        assert!(
+            args.contains(
+                &"User-Agent: ontoform-release-preflight (https://github.com/DKDVE/ontoform)"
+            ),
+            "{answer}: {args:?}"
+        );
+    }
+}
