@@ -9,7 +9,9 @@ mod workflow_text;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use workflow_text::{check_no_expressions_in_run, indent, is_pinned, top_level_block, uses_lines};
+use workflow_text::{
+    check_no_expressions_in_run, first_pin_by_tag, indent, is_pinned, top_level_block, uses_lines,
+};
 
 /// The repository root.
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
@@ -287,8 +289,8 @@ fn checks_reject_bad_variants() {
     }
 
     assert_eq!(check_pinned(&release), Ok(()));
-    let by_tag = release.replace("@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2", "@v8");
-    assert_ne!(by_tag, release);
+    let by_tag = first_pin_by_tag(&release).expect("release.yml pins an action by SHA");
+    assert_ne!(by_tag, release, "by tag: the variant changes nothing");
     assert!(check_pinned(&by_tag).is_err(), "by tag");
 
     let others = vec![
