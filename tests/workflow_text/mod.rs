@@ -56,6 +56,19 @@ pub fn is_pinned(line: &str) -> bool {
     hex && rest.starts_with(" # v") && rest[4..].starts_with(|c: char| c.is_ascii_digit())
 }
 
+/// `text` with its first SHA-pinned `uses:` line pinned by tag instead: `@<sha> # v6.1.0`
+/// becomes `@v6`. It starts from whatever the file pins today, so a test that builds this bad
+/// variant keeps working when Dependabot bumps a pin. `None` if no `uses:` line is pinned.
+pub fn first_pin_by_tag(text: &str) -> Option<String> {
+    let line = uses_lines(text).into_iter().find(|line| is_pinned(line))?;
+    let (_, after) = line.split_once('@')?;
+    let pin = after.trim_end();
+    // `pin` is "<40-hex sha> # v<version>"; the version starts after those 44 characters.
+    let major = pin.get(44..)?.split('.').next()?;
+    let tagged = line.replacen(&format!("@{pin}"), &format!("@v{major}"), 1);
+    Some(text.replacen(line, &tagged, 1))
+}
+
 /// The number of leading spaces.
 pub fn indent(line: &str) -> usize {
     line.len() - line.trim_start_matches(' ').len()

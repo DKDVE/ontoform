@@ -12,7 +12,9 @@ mod workflow_text;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use workflow_text::{check_no_expressions_in_run, indent, is_pinned, top_level_block, uses_lines};
+use workflow_text::{
+    check_no_expressions_in_run, first_pin_by_tag, indent, is_pinned, top_level_block, uses_lines,
+};
 
 /// The Action.
 const ACTION: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/action.yml");
@@ -372,9 +374,9 @@ fn checks_reject_bad_variants() {
         assert!(check_action_shape(&bad).is_err(), "{what}");
     }
 
-    let sha = "caa296126883cff596d87d8935842f9db880ef25";
     assert_eq!(check_pinned(&action), Ok(()));
-    let by_tag = action.replace(&format!("@{sha} # v5.1.0"), "@v5");
+    let by_tag = first_pin_by_tag(&action).expect("action.yml pins an action by SHA");
+    assert_ne!(by_tag, action, "by tag: the variant changes nothing");
     assert!(check_pinned(&by_tag).is_err(), "by tag");
     assert_eq!(check_pinned("      - uses: ./\n"), Ok(()));
     assert!(
@@ -1715,5 +1717,28 @@ fn windows_host_is_git_bash() {
     assert!(
         system.starts_with("MINGW") || system.starts_with("MSYS"),
         "bash is not Git Bash: uname -s printed {system:?}"
+    );
+}
+
+/// `first_pin_by_tag` turns the first SHA pin into a tag pin, whatever version is pinned, and
+/// leaves every other line alone.
+#[test]
+fn first_pin_by_tag_cases() {
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    let text = format!(
+        "steps:\n      - uses: ./\n      - uses: a/b@{sha} # v12.3.4\n      - uses: c/d@{sha} # v1.0.0\n"
+    );
+    assert_eq!(
+        first_pin_by_tag(&text).as_deref(),
+        Some(
+            format!(
+                "steps:\n      - uses: ./\n      - uses: a/b@v12\n      - uses: c/d@{sha} # v1.0.0\n"
+            )
+            .as_str()
+        )
+    );
+    assert_eq!(
+        first_pin_by_tag("steps:\n      - uses: ./\n      - uses: a/b@v1\n"),
+        None
     );
 }
